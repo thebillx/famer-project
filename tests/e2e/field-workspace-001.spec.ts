@@ -109,6 +109,16 @@ const previewPng = Buffer.from(
   "base64"
 );
 
+const ndviBeforePng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGMQafrwHx9mGBkKAMT2oUH/iZdxAAAAAElFTkSuQmCC",
+  "base64"
+);
+
+const ndviAfterPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGN4FiD3Hx9mGBkKALVclMFhB9qwAAAAAElFTkSuQmCC",
+  "base64"
+);
+
 const ndviSummary = (observation: Observation): ObservationNdviSummary => ({
   observation_id: observation.observation_id,
   field_id: field.id,
@@ -221,6 +231,7 @@ type Operation = "preview" | "ndvi-summary" | "ndvi-raster" | "ndvi-raster/image
 type MockOptions = {
   observations?: Observation[];
   rasterBounds?: ObservationRaster["bounds"];
+  rasterImages?: Record<string, Buffer>;
   requestGates?: Map<string, Promise<void>>;
   summaryErrors?: Record<string, ErrorResponse>;
   changeResponse?: FieldChange | ErrorResponse;
@@ -290,9 +301,8 @@ async function mockFieldWorkspace(page: Page, options: MockOptions = {}) {
       if (operation === "ndvi-raster") calls.raster[observationId] = (calls.raster[observationId] ?? 0) + 1;
       if (operation === "ndvi-raster/image") calls.image[observationId] = (calls.image[observationId] ?? 0) + 1;
       if (gate) await gate;
-      if (operation === "preview" || operation === "ndvi-raster/image") {
-        return route.fulfill({ status: 200, contentType: "image/png", body: previewPng });
-      }
+      if (operation === "preview") return route.fulfill({ status: 200, contentType: "image/png", body: previewPng });
+      if (operation === "ndvi-raster/image") return route.fulfill({ status: 200, contentType: "image/png", body: options.rasterImages?.[observationId] ?? previewPng });
       if (operation === "ndvi-summary") {
         const error = options.summaryErrors?.[observationId];
         if (error) return apiError(route, error);
@@ -349,6 +359,18 @@ async function renderedLandmarks(page: Page) {
 
 function distance(left: { x: number; y: number }, right: { x: number; y: number }) {
   return Math.hypot(left.x - right.x, left.y - right.y);
+}
+
+async function renderedPixel(page: Page, horizontalRatio: number) {
+  return map(page).locator("canvas[data-evidence-canvas='true']").evaluate((node, ratio) => {
+    const canvas = node as HTMLCanvasElement;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("evidence canvas context unavailable");
+    const x = Math.min(canvas.width - 1, Math.max(0, Math.floor(canvas.width * ratio)));
+    const y = Math.floor(canvas.height * 0.5);
+    const pixel = context.getImageData(x, y, 1, 1).data;
+    return [pixel[0], pixel[1], pixel[2], pixel[3]];
+  }, horizontalRatio);
 }
 
 test("[mocked-api] acquired, eligible, measured, poor-quality, cold-cache, and last-good states stay distinct", async ({ page }) => {
@@ -626,6 +648,46 @@ test(`[mocked-api] compare at ${width}px keeps evidence and slider readable with
   await captureVisual(page, `field-compare-layout-${width}`);
 });
 }
+
+test("[mocked-api] compare keeps the base map without true-colour previews and slides distinct NDVI rasters", async ({ page }) => {
+  const demoBefore = { ...before, imagery_available: false };
+  const demoAfter = { ...after, imagery_available: false };
+  const calls = await mockFieldWorkspace(page, {
+    observations: [demoAfter, demoBefore],
+    rasterImages: {
+      [demoBefore.observation_id]: ndviBeforePng,
+      [demoAfter.observation_id]: ndviAfterPng
+    }
+  });
+
+  await page.goto(`/fields/${field.id}/compare?before=${demoBefore.observation_id}&after=${demoAfter.observation_id}`);
+  await expect(map(page)).toHaveAttribute("data-map-ready", "true");
+  await expect(page.getByText("แสดงแผนที่ฐาน · ยังไม่มีภาพถ่ายดาวเทียมครบทั้งสองวันให้เลื่อนเปรียบเทียบ")).toBeVisible();
+  await expect(page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" })).toHaveCount(0);
+  expect(calls.preview[demoBefore.observation_id] ?? 0).toBe(0);
+  expect(calls.preview[demoAfter.observation_id] ?? 0).toBe(0);
+
+  await page.getByRole("button", { name: "NDVI", exact: true }).click();
+  await expect.poll(() => calls.image[demoBefore.observation_id] ?? 0).toBe(1);
+  await expect.poll(() => calls.image[demoAfter.observation_id] ?? 0).toBe(1);
+  await expect(map(page)).toHaveAttribute("data-image-ready", "true");
+  await expect(map(page)).toHaveAttribute("data-spatial-extent", "98.98,18.79,98.99,18.8");
+
+  const slider = page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" });
+  await expect(slider).toBeVisible();
+  const beforeColor = await renderedPixel(page, 0.25);
+  const afterColor = await renderedPixel(page, 0.75);
+  expect(beforeColor).not.toEqual(afterColor);
+
+  const splitColor = await renderedPixel(page, 0.505);
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveValue("51");
+  await expect.poll(() => renderedPixel(page, 0.505)).not.toEqual(splitColor);
+
+  expect(calls.preview[demoBefore.observation_id] ?? 0).toBe(0);
+  expect(calls.preview[demoAfter.observation_id] ?? 0).toBe(0);
+});
 
 test("[mocked-api] map initialization errors remain visible until a real retry succeeds", async ({ page }) => {
   let styleFailed = true;

@@ -164,7 +164,6 @@ export default function LoginPage() {
       <main id="main-content" className="as-auth-main" tabIndex={-1}>
         <div className="as-auth-layout">
           <section className="as-auth-form-panel" aria-labelledby="auth-title">
-            <p className="as-kicker">พื้นที่ทำงาน AgriScope</p>
             <h1 id="auth-title" className="as-auth-title">
               {mode === "register" ? "สร้างบัญชี AgriScope" : "เข้าสู่ระบบ AgriScope"}
             </h1>
@@ -207,7 +206,6 @@ export default function LoginPage() {
                   inputMode="email"
                   autoComplete="email"
                   aria-required="true"
-                  hint="ใช้สำหรับเข้าสู่ระบบ"
                   error={registerForm.formState.errors.email?.message}
                   disabled={pending}
                   {...registerForm.register("email")}
@@ -226,7 +224,6 @@ export default function LoginPage() {
                   label="ชื่อของคุณ"
                   autoComplete="name"
                   aria-required="true"
-                  hint="ชื่อที่จะแสดงในพื้นที่ทำงาน"
                   error={registerForm.formState.errors.display_name?.message}
                   disabled={pending}
                   {...registerForm.register("display_name")}
@@ -287,28 +284,12 @@ export default function LoginPage() {
           </section>
 
           <aside className="as-auth-proof" aria-labelledby="sample-title">
-            <p className="as-kicker">ข้อมูลตัวอย่าง</p>
-            <h2 id="sample-title">ขอบเขตแปลงที่อ่านง่ายในพื้นที่ทำงานเดียว</h2>
-            <p>
-              ภาพประกอบนี้แสดงรูปแบบการจัดวางเท่านั้น ไม่ใช่ข้อมูลฟาร์มจริงหรือผลวิเคราะห์จากดาวเทียม
-            </p>
-            <div
-              className="as-sample-map"
-              role="img"
-              aria-label="ภาพประกอบขอบเขตแปลงตัวอย่างบนพื้นผิวแผนที่"
-            >
-              <svg viewBox="0 0 560 360" focusable="false" aria-hidden="true">
-                <path className="as-sample-road" d="M-20 285C115 235 170 270 264 206c78-53 164-39 318-136" />
-                <path className="as-sample-water" d="M32-24c78 96 44 156 132 214 72 47 128 31 198 131" />
-                <path className="as-sample-boundary" d="m156 72 221 25 57 129-99 79-208-42-35-108Z" />
-                <path className="as-sample-row" d="m148 108 227 27M128 150l268 34M120 197l290 37M136 244l225 30" />
-              </svg>
-              <span>ตัวอย่างขอบเขตแปลง</span>
+            <div className="as-sample-map" role="img" aria-label="ภาพประกอบขอบเขตแปลงตัวอย่างบนพื้นผิวแผนที่" />
+            <div className="as-auth-caption">
+              <p className="as-kicker">ข้อมูลตัวอย่าง</p>
+              <h2 id="sample-title">ขอบเขตแปลงนา</h2>
+              <p>ภาพประกอบการวาดขอบเขตแปลง</p>
             </div>
-            <ul className="as-proof-list">
-              <li>จัดเก็บขอบเขตแปลงที่บันทึกไว้</li>
-              <li>ตรวจข้อมูลเมทาดาทา Sentinel-2 ตามคำขอ</li>
-            </ul>
           </aside>
         </div>
       </main>

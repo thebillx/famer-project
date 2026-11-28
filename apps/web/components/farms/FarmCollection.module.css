@@ -12,21 +12,25 @@
 
 .tableViewport {
   display: none;
+  overflow: hidden;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-lg);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-sm);
 }
 
 .table {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  border: 1px solid var(--as-border);
+  border: 0;
   border-radius: var(--as-radius-lg);
   background: var(--as-surface);
-  box-shadow: var(--as-shadow-sm);
   overflow: hidden;
 }
 
 .table caption {
-  padding: 12px 18px;
+  padding: 15px 18px;
   text-align: left;
   color: var(--as-ink-muted);
   background: var(--as-surface-soft);
@@ -48,6 +52,14 @@
   background: var(--as-bg-elevated);
   font-size: 0.8125rem;
   font-weight: 800;
+}
+
+.table tbody tr {
+  transition: background 160ms ease;
+}
+
+.table tbody tr:hover {
+  background: var(--as-surface-soft);
 }
 
 .table tbody tr:last-child th,
@@ -99,6 +111,10 @@
   min-width: 0;
 }
 
+.card:hover {
+  border-color: var(--as-border-strong);
+}
+
 .cardName {
   font-size: 1.125rem;
 }
@@ -130,6 +146,17 @@
 .cardAction {
   width: 100%;
   min-height: 44px;
+}
+
+@media (max-width: 639px) {
+  .card {
+    gap: 16px;
+    padding: 18px;
+  }
+
+  .metadata div {
+    grid-template-columns: minmax(78px, 0.4fr) minmax(0, 1fr);
+  }
 }
 
 @media (min-width: 1024px) {

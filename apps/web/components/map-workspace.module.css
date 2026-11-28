@@ -1,14 +1,16 @@
 .page {
-  --agri-surface-page: #f4f2ec;
-  --agri-surface-panel: #faf9f4;
-  --agri-map-base: #dde3d5;
-  --agri-line-subtle: #c9cec5;
-  --agri-line-quiet: #d6d9d1;
-  --agri-ink-strong: #202a24;
-  --agri-ink-muted: #68736c;
-  --agri-brand-olive: #3d543b;
-  --agri-semantic-clay: #ab7d4a;
-  --agri-neutral-field: #8a978c;
+  --agri-surface-page: #f6f6ef;
+  --agri-surface-panel: #f6f6ef;
+  --agri-map-base: #dfe8d7;
+  --agri-line-subtle: rgba(25, 45, 36, 0.16);
+  --agri-line-quiet: rgba(25, 45, 36, 0.1);
+  --agri-ink-strong: #192d24;
+  --agri-ink-muted: #5c6b62;
+  --agri-brand-olive: #204a37;
+  --agri-semantic-clay: #a7653e;
+  --agri-neutral-field: #7f9184;
+  --agri-glass-panel-fallback: #f6f6ef;
+  --agri-glass-chrome-fallback: #204a37;
   --as-primary: var(--agri-brand-olive);
   --as-primary-strong: #2f4430;
   min-height: 100dvh;
@@ -41,8 +43,9 @@
   grid-template-columns: minmax(190px, 1fr) auto minmax(190px, 1fr);
   align-items: center;
   gap: 20px;
-  border-bottom: 1px solid #c9cec5;
-  background: #faf9f4;
+  border-bottom: 1px solid var(--as-glass-edge);
+  background: var(--agri-glass-chrome-fallback);
+  box-shadow: var(--as-glass-shadow);
   padding: 10px 28px;
 }
 
@@ -60,8 +63,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 9px;
-  background: var(--agri-brand-olive);
-  color: #faf9f4;
+  background: #d8c868;
+  color: var(--agri-ink-strong);
 }
 
 .brandMark svg {
@@ -78,12 +81,13 @@
 }
 
 .brandText strong {
+  color: #f6f6ef;
   font-size: 20px;
   line-height: 24px;
 }
 
 .brandText small {
-  color: #68736c;
+  color: rgba(246, 246, 239, 0.76);
   font-size: 12px;
   line-height: 16px;
 }
@@ -93,7 +97,7 @@
   align-items: center;
   justify-content: center;
   gap: 28px;
-  color: #68736c;
+  color: rgba(246, 246, 239, 0.76);
   font-size: 14px;
   font-weight: 600;
 }
@@ -105,14 +109,9 @@
   border-bottom: 2px solid transparent;
 }
 
-.nav a[aria-current="page"] {
-  border-color: var(--agri-brand-olive);
-  color: #202a24;
-}
-
-.nav a[data-active="true"] {
-  border-color: var(--agri-brand-olive);
-  color: #202a24;
+.nav a[aria-current] {
+  border-color: #d8c868;
+  color: #f6f6ef;
 }
 
 .account {
@@ -121,7 +120,7 @@
   min-height: 44px;
   align-items: center;
   gap: 9px;
-  color: #202a24;
+  color: #f6f6ef;
   font-size: 14px;
   font-weight: 600;
 }
@@ -152,7 +151,8 @@
 .rail,
 .inspector {
   min-width: 0;
-  background: color-mix(in srgb, var(--agri-surface-panel) 97%, transparent);
+  background: var(--agri-glass-panel-fallback);
+  box-shadow: var(--as-glass-shadow);
 }
 
 .rail {
@@ -271,13 +271,13 @@
   min-width: 44px;
   min-height: 44px;
   place-items: center;
-  color: var(--agri-brand-olive);
+  color: #204a37;
   font-size: 18px;
   font-weight: 700;
 }
 
 .fieldOpenLink:hover {
-  background: var(--agri-surface-page);
+  background: color-mix(in srgb, #204a37 8%, #f6f6ef);
 }
 
 .fieldButton::before {
@@ -296,12 +296,12 @@
 }
 
 .fieldButton:hover {
-  background: var(--agri-surface-page);
+  background: color-mix(in srgb, #204a37 8%, #f6f6ef);
 }
 
 .fieldButton[aria-pressed="true"] {
-  border-left-color: var(--agri-ink-strong);
-  background: var(--agri-surface-page);
+  border-left-color: #204a37;
+  background: color-mix(in srgb, #204a37 8%, #f6f6ef);
 }
 
 .fieldDot {
@@ -465,8 +465,10 @@
 
 .emptyCard {
   width: min(100%, 560px);
-  border: 1px solid var(--agri-line-subtle);
-  background: var(--agri-surface-panel);
+  border: 1px solid var(--as-glass-edge);
+  border-radius: 16px;
+  background: #f6f6ef;
+  box-shadow: var(--as-glass-shadow);
   padding: 28px;
 }
 
@@ -535,20 +537,23 @@
   display: grid;
   gap: 2px;
   min-width: 190px;
-  border: 1px solid var(--agri-line-subtle);
-  background: color-mix(in srgb, var(--agri-surface-panel) 94%, transparent);
+  border: 1px solid var(--as-glass-edge);
+  border-radius: 14px;
+  background: #204a37;
+  box-shadow: var(--as-glass-shadow);
+  color: #f6f6ef;
   padding: 9px 12px;
 }
 
 .mapContext strong {
-  color: var(--agri-ink-strong);
+  color: #f6f6ef;
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
 }
 
 .mapContext span {
-  color: var(--agri-ink-muted);
+  color: rgba(246, 246, 239, 0.78);
   font-size: 12px;
   line-height: 16px;
 }
@@ -617,17 +622,18 @@
 
 .mapPane :global(.maplibregl-ctrl-group) {
   overflow: hidden;
-  border: 1px solid var(--agri-line-subtle);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--agri-surface-panel) 92%, transparent);
-  box-shadow: none;
+  border: 1px solid var(--as-glass-edge);
+  border-radius: 14px;
+  background: #204a37;
+  box-shadow: var(--as-glass-shadow);
 }
 
 .mapPane :global(.maplibregl-ctrl-group button) {
-  width: 36px;
-  height: 36px;
-  border-bottom-color: var(--agri-line-subtle);
+  width: 44px;
+  height: 44px;
+  border-bottom-color: rgba(246, 246, 239, 0.2);
   background-color: transparent;
+  color: #f6f6ef;
 }
 
 .mapPane :global(.maplibregl-ctrl-group button:last-child) {
@@ -637,10 +643,10 @@
 .mapPane :global(.agri-map-controls) {
   display: grid;
   overflow: hidden;
-  border: 1px solid var(--agri-line-subtle);
-  border-radius: 22px;
-  background: color-mix(in srgb, var(--agri-surface-panel) 94%, transparent);
-  box-shadow: none;
+  border: 1px solid var(--as-glass-edge);
+  border-radius: 14px;
+  background: #204a37;
+  box-shadow: var(--as-glass-shadow);
 }
 
 .mapPane :global(.agri-map-controls button) {
@@ -649,9 +655,9 @@
   height: 44px;
   place-items: center;
   border: 0;
-  border-bottom: 1px solid var(--agri-line-subtle);
+  border-bottom: 1px solid rgba(246, 246, 239, 0.2);
   background: transparent;
-  color: var(--agri-ink-strong);
+  color: #f6f6ef;
   font-size: 20px;
   line-height: 1;
 }
@@ -662,7 +668,7 @@
 
 .mapPane :global(.agri-map-controls button:hover),
 .mapPane :global(.agri-map-controls button:focus-visible) {
-  background: var(--agri-surface-page);
+  background: rgba(246, 246, 239, 0.14);
 }
 
 @media (min-width: 1101px) {
@@ -684,9 +690,10 @@
 .notice {
   position: absolute;
   z-index: 4;
-  border: 1px solid rgba(201, 206, 197, 0.92);
-  background: rgba(250, 249, 244, 0.94);
-  box-shadow: 0 8px 22px rgba(32, 42, 36, 0.12);
+  border: 1px solid var(--as-glass-edge);
+  border-radius: 16px;
+  background: #f6f6ef;
+  box-shadow: var(--as-glass-shadow);
   top: 50%;
   left: 50%;
   width: min(620px, calc(100% - 40px));
@@ -717,8 +724,8 @@
   z-index: 8;
   display: grid;
   place-items: center;
-  background: rgba(244, 242, 236, 0.82);
-  color: #41553c;
+  background: rgba(246, 246, 239, 0.9);
+  color: #204a37;
   font-weight: 650;
 }
 
@@ -802,6 +809,43 @@
     order: -1;
   }
 
+  .mapContext {
+    top: 14px;
+    right: 68px;
+    left: 10px;
+    min-width: 0;
+    max-width: none;
+    padding: 8px 10px;
+  }
+
+  .mapPane :global(.maplibregl-ctrl-top-right) {
+    top: 8px;
+    right: 8px;
+  }
+
+  /* Keep map credits in the visible part of the map when the bottom sheet is open. */
+  .workspace[data-has-inspector="true"] .mapPane :global(.maplibregl-ctrl-bottom-right) {
+    top: clamp(84px, calc(44dvh - 140px), 220px);
+    right: auto;
+    bottom: auto;
+    left: 0;
+    max-width: calc(100% - 72px);
+  }
+
+  .page :global(.maplibregl-ctrl-attrib.maplibregl-compact) {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-right: 44px;
+    align-content: center;
+  }
+
+  .page :global(.maplibregl-ctrl-attrib-button) {
+    width: 44px;
+    height: 44px;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+
   .notice {
     top: 47%;
     z-index: 7;
@@ -845,4 +889,98 @@
   color: var(--agri-ink-muted);
   font-size: 12px;
   line-height: 18px;
+}
+
+/* Liquid Glass treatment: keep the map live and let only the chrome float above it. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .header {
+    background: var(--as-glass-chrome);
+    -webkit-backdrop-filter: var(--as-glass-blur);
+    backdrop-filter: var(--as-glass-blur);
+  }
+
+  .rail,
+  .inspector {
+    background: var(--as-glass-panel);
+    -webkit-backdrop-filter: var(--as-glass-blur);
+    backdrop-filter: var(--as-glass-blur);
+  }
+}
+
+@media (max-width: 720px) {
+  .header {
+    box-shadow: var(--as-glass-shadow);
+  }
+
+  .rail {
+    background: var(--agri-glass-panel-fallback);
+    box-shadow: none;
+  }
+
+  .inspector {
+    border-color: var(--as-glass-edge);
+    border-radius: 20px 20px 0 0;
+    background: var(--agri-glass-panel-fallback);
+    box-shadow: 0 -18px 42px rgba(25, 45, 36, 0.2);
+  }
+
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .inspector {
+      background: var(--as-glass-panel);
+      -webkit-backdrop-filter: var(--as-glass-blur);
+      backdrop-filter: var(--as-glass-blur);
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .page,
+  .header,
+  .rail,
+  .inspector,
+  .emptySurface,
+  .emptyCard,
+  .notice,
+  .loading {
+    background: Canvas;
+    border-color: ButtonText;
+    box-shadow: none;
+    color: CanvasText;
+  }
+
+  .brandMark,
+  .brandText strong,
+  .brandText small,
+  .nav,
+  .nav a[aria-current="page"],
+  .nav a[data-active="true"],
+  .account {
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .fieldButton[aria-pressed="true"],
+  .mapPane :global(.agri-map-controls button:focus-visible) {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .mapContext,
+  .mapPane :global(.maplibregl-ctrl-group),
+  .mapPane :global(.agri-map-controls) {
+    background: Canvas;
+    border-color: ButtonText;
+    box-shadow: none;
+    color: CanvasText;
+  }
+
+  .mapContext strong,
+  .mapContext span,
+  .mapPane :global(.agri-map-controls button) {
+    color: CanvasText;
+  }
+
+  .mapPane :global(.agri-map-controls button) {
+    border-color: ButtonText;
+  }
 }

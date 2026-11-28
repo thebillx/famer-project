@@ -423,7 +423,9 @@ test("farm smoke routes retain active navigation and loading, permission, and er
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/farms/${farm.id}`);
   await expect(page.locator("main#main-content")).toHaveCount(1);
-  await expect(page.getByRole("link", { name: "ฟาร์ม", exact: true })).toHaveAttribute("aria-current", "page");
+  const farmsSection = page.getByRole("link", { name: "ฟาร์ม", exact: true });
+  await expect(farmsSection).toHaveAttribute("href", "/farms");
+  await expect(farmsSection).toHaveAttribute("aria-current", "location");
   await expect(page.getByText("ยังไม่มีขอบเขตแปลงที่บันทึกไว้")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 

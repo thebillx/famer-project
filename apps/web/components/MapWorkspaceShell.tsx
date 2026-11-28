@@ -21,7 +21,9 @@ export function MapWorkspaceShell({
           <span className={styles.brandMark} aria-hidden="true">⌁</span>
           <span className={styles.brandText}><strong>AgriScope</strong><small>พื้นที่ทำงานแผนที่</small></span>
         </Link>
-        <nav className={styles.nav} aria-label="เมนูพื้นที่ทำงาน"><Link href="/farms">ฟาร์ม</Link></nav>
+        <nav className={styles.nav} aria-label="เมนูพื้นที่ทำงาน">
+          <Link href="/farms" aria-current="location">ฟาร์ม</Link>
+        </nav>
         <div className={styles.account}>
           <span role="status" aria-label={`บัญชีที่กำลังใช้งาน ${accountLabel}`}><span className={styles.accountDot} aria-hidden="true" />{accountLabel}</span>
           {showAccountSwitch ? <Link href="/login" aria-label="เปลี่ยนบัญชี">เปลี่ยนบัญชี</Link> : null}
