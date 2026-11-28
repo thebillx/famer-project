@@ -68,6 +68,15 @@ Run only checks that prove affected behavior. Report command, PASS/FAIL/NOT_RUN,
 one-line result, and tool/log reference. A new proven failure boundary or Human Gate
 stops unsupported expansion.
 
+For user-facing changes, capture the original and revised experience at matching
+desktop and mobile sizes using the same data and actions. Inspect the images
+before sharing them. Exercise the actual user flow and verify displayed values
+and permissions against their source, including relevant missing-data states.
+Ask the owner's designated visual reviewer to challenge the result independently
+within the authorized sharing scope. Fix reproducible in-scope findings and
+repeat the affected checks until no actionable finding remains. Report the
+before/after preview, outstanding limitations and any checks requiring real users.
+
 ## Ponytail LOCAL_NATIVE
 
 Ponytail/`code_review` reviews the exact final diff for correctness, regression,

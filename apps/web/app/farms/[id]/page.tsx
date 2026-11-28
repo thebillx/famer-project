@@ -44,7 +44,9 @@ const thaiDate = (value: string) =>
 
 function inspectionListLabel(item: FarmInspectionOverviewItem | undefined) {
   if (!item) return "กำลังอ่านหลักฐาน…";
-  if (item.status === "NEEDS_INSPECTION") return "ควรตรวจ · " + (item.changed_area_rai?.toFixed(2) ?? "0.00") + " ไร่";
+  if (item.status === "NEEDS_INSPECTION") {
+    return item.changed_area_rai === null ? "ควรตรวจ" : "ควรตรวจ · " + item.changed_area_rai.toFixed(2) + " ไร่";
+  }
   if (item.status === "MEASURED") return "มีผลเปรียบเทียบ";
   if (item.status === "NOT_ASSESSABLE") return "ข้อมูลยังไม่พอ";
   if (item.status === "FIRST_OBSERVATION") return "รอข้อมูลเปรียบเทียบ";
@@ -53,11 +55,13 @@ function inspectionListLabel(item: FarmInspectionOverviewItem | undefined) {
 
 function inspectionTitle(item: FarmInspectionOverviewItem | undefined) {
   if (!item) return "กำลังอ่านหลักฐานล่าสุด…";
-  if (item.status === "NEEDS_INSPECTION") return "พบพื้นที่ควรตรวจ";
-  if (item.status === "MEASURED") {
-    if (item.direction === "increased") return "NDVI ล่าสุดเพิ่มขึ้น";
-    if (item.direction === "decreased") return "NDVI ล่าสุดลดลง";
-    return "NDVI ล่าสุดไม่เปลี่ยน";
+  if (item.status === "NEEDS_INSPECTION" || item.status === "MEASURED") {
+    const delta = item.ndvi_delta;
+    if (delta === null) return "มีผลเปรียบเทียบสองวัน";
+    if (delta === 0) return "ดัชนีพืชพรรณ (NDVI) เท่าเดิม";
+    const magnitude = Math.abs(delta);
+    const value = magnitude < 0.001 ? "น้อยกว่า 0.001" : new Intl.NumberFormat("th-TH", { maximumFractionDigits: 3 }).format(magnitude);
+    return `ดัชนีพืชพรรณ (NDVI) ${delta < 0 ? "ลดลง" : "เพิ่มขึ้น"} ${value}`;
   }
   if (item.status === "NOT_ASSESSABLE") return "ข้อมูลยังไม่พอสำหรับเปรียบเทียบ";
   if (item.status === "FIRST_OBSERVATION") return "รอข้อมูลเปรียบเทียบอีกครั้ง";
@@ -65,7 +69,7 @@ function inspectionTitle(item: FarmInspectionOverviewItem | undefined) {
 }
 
 function inspectionDetail(item: FarmInspectionOverviewItem | undefined) {
-  if (!item) return "กำลังอ่านเฉพาะผลวัดที่บันทึกไว้ โดยไม่เรียกผู้ให้บริการดาวเทียมเพิ่ม";
+  if (!item) return "กำลังอ่านผลวัดที่บันทึกไว้";
   if (item.status === "NO_ANALYSIS") {
     return "ยังไม่มีผล NDVI ที่ผ่านเกณฑ์และบันทึกไว้สำหรับขอบเขตปัจจุบัน";
   }
@@ -83,13 +87,10 @@ function inspectionDetail(item: FarmInspectionOverviewItem | undefined) {
   const dates = item.previous_acquired_at && item.latest_acquired_at
     ? thaiDate(item.previous_acquired_at) + " → " + thaiDate(item.latest_acquired_at)
     : "คู่ภาพล่าสุด";
-  const delta = item.ndvi_delta === null
-    ? ""
-    : " · ΔNDVI " + (item.ndvi_delta >= 0 ? "+" : "") + item.ndvi_delta.toFixed(3);
-  if (item.status === "NEEDS_INSPECTION") {
-    return "พบพื้นที่ที่ NDVI ลดลงถึงเกณฑ์ " + (item.changed_area_rai?.toFixed(2) ?? "0.00") + " ไร่ · " + dates + delta;
-  }
-  return "วัดการเปลี่ยนแปลงจาก " + dates + delta + " โดยยังไม่ตีความว่าเป็นสาเหตุหรือสุขภาพพืช";
+  const area = item.status === "NEEDS_INSPECTION" && item.changed_area_rai !== null
+    ? " · พื้นที่ที่ค่าลดลงถึงเกณฑ์ " + item.changed_area_rai.toFixed(2) + " ไร่"
+    : "";
+  return dates + " · เทียบเฉพาะพื้นที่ที่วัดได้ทั้งสองวัน" + area;
 }
 export default function FarmDetailPage() {
   const params = useParams<{ id: string }>();
@@ -97,6 +98,7 @@ export default function FarmDetailPage() {
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
   const [satelliteTerminalAuth, setSatelliteTerminalAuth] = useState(false);
   const [fieldSearch, setFieldSearch] = useState("");
+  const mapPaneRef = useRef<HTMLElement>(null);
   const fieldRowRefs = useRef<Record<string, HTMLLIElement | null>>({});
 
   const identity = useQuery({
@@ -153,6 +155,10 @@ export default function FarmDetailPage() {
     ? fields.data.find((field) => field.id === selectedFieldId) ?? null
     : null;
   const selectedInspection = selectedField ? inspectionByField.get(selectedField.id) : undefined;
+  const selectedComparisonHref = selectedInspection?.latest_observation_id && selectedInspection.previous_observation_id
+    && (selectedInspection.status === "MEASURED" || selectedInspection.status === "NEEDS_INSPECTION")
+    ? `/fields/${selectedField?.id}/compare?before=${selectedInspection.previous_observation_id}&after=${selectedInspection.latest_observation_id}`
+    : null;
   const visibleFields = useMemo(() => {
     const query = fieldSearch.trim().toLocaleLowerCase("th-TH");
     if (!query) return orderedFields;
@@ -165,6 +171,11 @@ export default function FarmDetailPage() {
     enabled: identitySettled && Boolean(selectedField),
     retry: false
   });
+  const latestIsDemo = satelliteLatest.data?.status === "available"
+    && satelliteLatest.data.field_id === selectedField?.id
+    && satelliteLatest.data.acquisition.provider === "agriscope-demo"
+    && selectedInspection?.latest_acquired_at
+    && Date.parse(satelliteLatest.data.acquisition.acquired_at) === Date.parse(selectedInspection.latest_acquired_at);
   const terminalAuth = satelliteTerminalAuth || [identity.error, farm.error, fields.error, permission.error, satelliteLatest.error, inspectionOverview.error].some(isTerminalAuthError);
   const accountLabel = identitySettled && !terminalAuth
     ? identity.data.display_name
@@ -172,6 +183,9 @@ export default function FarmDetailPage() {
   const selectField = (fieldId: string) => {
     if (fieldSearch.trim() && !visibleFields.some((field) => field.id === fieldId)) setFieldSearch("");
     setSelectedFieldId(fieldId);
+    if (window.matchMedia("(max-width: 720px)").matches) {
+      mapPaneRef.current?.scrollIntoView({ block: "start" });
+    }
   };
   const handleSatelliteTerminalAuth = useCallback(() => setSatelliteTerminalAuth(true), []);
 
@@ -190,7 +204,7 @@ export default function FarmDetailPage() {
       || !overviewSettled
       || fieldSearch.trim()
     ) return;
-    if (window.matchMedia("(max-width: 720px)").matches) return;
+    if (window.matchMedia("(max-width: 960px)").matches) return;
     queryClient.setQueryData(DEFAULT_SELECTION_KEY, true);
     setSelectedFieldId((current) => current ?? (
       inspectionOverview.isSuccess
@@ -224,7 +238,8 @@ export default function FarmDetailPage() {
   }, [fieldSearch, selectedFieldId, visibleFields]);
 
   useEffect(() => {
-    if (selectedFieldId) fieldRowRefs.current[selectedFieldId]?.scrollIntoView({ block: "nearest" });
+    if (!selectedFieldId || window.matchMedia("(max-width: 720px)").matches) return;
+    fieldRowRefs.current[selectedFieldId]?.scrollIntoView({ block: "nearest" });
   }, [selectedFieldId, visibleFields]);
 
   useEffect(() => {
@@ -386,7 +401,7 @@ export default function FarmDetailPage() {
             <Link href="/farms" className={styles.railBackLink}>← กลับรายการฟาร์ม</Link>
           </aside>
 
-          <section className={styles.mapPane} aria-label="แผนที่ฟาร์มและแปลง">
+          <section ref={mapPaneRef} className={styles.mapPane} aria-label="แผนที่ฟาร์มและแปลง">
             {fields.isPending ? (
               <div className={styles.mapState} role="status">กำลังโหลดแปลงที่บันทึกไว้...</div>
             ) : fields.isError ? (
@@ -402,10 +417,10 @@ export default function FarmDetailPage() {
                 ariaLabel="Field map"
                 visibleFieldIds={filteredFieldIds}
                 priorityFieldIds={priorityFieldIds}
-                contextLabel={selectedField ? `${farm.data.name} · ${selectedField.name}` : farm.data.name}
+                contextLabel={selectedField ? undefined : farm.data.name}
                 contextDetail={
                   selectedField
-                    ? `${selectedField.area_rai} ไร่`
+                    ? undefined
                     : fieldSearch.trim()
                       ? `${visibleFields.length} จาก ${fields.data?.length ?? 0} แปลง`
                       : `${fields.data?.length ?? 0} แปลง`
@@ -438,7 +453,7 @@ export default function FarmDetailPage() {
                 ปิด
               </button>
               <p className={styles.eyebrow}>แปลงที่เลือก</p>
-              <h2 className={styles.title}>แปลง {selectedField.name}</h2>
+              <h2 className={styles.title}>{selectedField.name}</h2>
               <p className={styles.meta}>{farm.data.name} · {selectedField.area_rai} ไร่</p>
               <div className={styles.rule} />
               <section
@@ -446,7 +461,7 @@ export default function FarmDetailPage() {
                 data-inspection-status={selectedInspection?.status ?? (inspectionOverview.isError ? "ERROR" : "LOADING")}
                 aria-label="แนวโน้มล่าสุด"
               >
-                <p className={styles.eyebrow}>แนวโน้มล่าสุด</p>
+                <p className={styles.eyebrow}>{latestIsDemo ? "แนวโน้มล่าสุด · ผลวัดล่าสุดเป็นข้อมูลสาธิต" : "แนวโน้มล่าสุด"}</p>
                 <strong>
                   {inspectionOverview.isError && !isTerminalAuthError(inspectionOverview.error)
                     ? "ยังอ่านหลักฐานรวมไม่ได้"
@@ -458,6 +473,12 @@ export default function FarmDetailPage() {
                     : inspectionDetail(selectedInspection)}
                 </p>
               </section>
+              <Link
+                href={selectedComparisonHref ?? `/fields/${selectedField.id}`}
+                className={styles.inspectorAction}
+              >
+                {selectedComparisonHref ? "เปิดการเปรียบเทียบ" : "เปิดรายละเอียดแปลง"} <span aria-hidden="true">→</span>
+              </Link>
               <div className={styles.rule} />
               <dl className={styles.metricList}>
                 <div className={styles.metricRow}>

@@ -111,19 +111,18 @@ test("manager sees truthful Thai farm data in response order without fabricated 
   await page.goto("/farms");
 
   await expect(page.getByRole("heading", { level: 1, name: "ฟาร์มของคุณ" })).toBeVisible();
-  await expect(page.getByText("ฟาร์มที่เข้าถึงได้ 2 แห่ง")).toBeVisible();
+  await expect(page.getByText("2 แห่ง", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "สร้างฟาร์ม" })).toHaveAttribute("href", "/farms/new");
-  const table = page.getByRole("table");
-  await expect(table).toBeVisible();
-  await expect(page.getByRole("list", { name: "รายการฟาร์มที่เข้าถึงได้" })).not.toBeVisible();
-  const rowNames = await table.getByRole("rowheader").allTextContents();
-  expect(rowNames).toEqual(farms.map((farm) => farm.name));
-  await expect(table.getByText("ยังไม่ได้ระบุ")).toBeVisible();
-  await expect(table.getByText(organizations[0].name)).toBeVisible();
-  await expect(table.getByText("ยังไม่พบชื่อองค์กร")).toBeVisible();
-  await expect(table.locator("img")).toHaveCount(0);
-  await expect(table.getByRole("link", { name: farms[0].name })).toHaveAttribute("href", `/farms/${farms[0].id}`);
-  await expect(table.getByRole("link", { name: farms[1].name })).toHaveAttribute("href", `/farms/${farms[1].id}`);
+  const cards = page.getByRole("list", { name: "รายการฟาร์ม" });
+  await expect(cards).toBeVisible();
+  const cardNames = await cards.locator("h3").allTextContents();
+  expect(cardNames).toEqual(farms.map((farm) => farm.name));
+  await expect(cards.getByText("ยังไม่ได้ระบุ")).toBeVisible();
+  await expect(cards.getByText(organizations[0].name)).toBeVisible();
+  await expect(cards.getByText("ยังไม่พบชื่อองค์กร")).toBeVisible();
+  await expect(cards.locator("img")).toHaveCount(0);
+  await expect(cards.getByRole("link", { name: `เปิดฟาร์ม ${farms[0].name}` })).toHaveAttribute("href", `/farms/${farms[0].id}`);
+  await expect(cards.getByRole("link", { name: `เปิดฟาร์ม ${farms[1].name}` })).toHaveAttribute("href", `/farms/${farms[1].id}`);
 
   expect(counts.get("/api/v1/auth/me")).toBe(1);
   expect(counts.get("/api/v1/organizations")).toBe(1);
@@ -132,18 +131,17 @@ test("manager sees truthful Thai farm data in response order without fabricated 
   expect(externalRequests).toEqual([]);
 });
 
-test("mobile uses one visible card collection with minimum-size open actions", async ({ page }) => {
+test("responsive collection keeps one visible card list with minimum-size open actions", async ({ page }) => {
   await mockWorkspace(page, { role: "viewer" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/farms");
 
-  await expect(page.getByRole("table")).not.toBeVisible();
-  const cards = page.getByRole("list", { name: "รายการฟาร์มที่เข้าถึงได้" });
+  const cards = page.getByRole("list", { name: "รายการฟาร์ม" });
   await expect(cards).toBeVisible();
   await expect(cards.getByRole("listitem")).toHaveCount(2);
   await expect(page.getByText("สิทธิ์สำหรับการดูข้อมูล")).toBeVisible();
   await expect(page.getByRole("link", { name: "สร้างฟาร์ม" })).toHaveCount(0);
-  for (const action of await cards.getByRole("link", { name: "เปิดฟาร์ม" }).all()) {
+  for (const action of await cards.getByRole("link").all()) {
     const size = await action.evaluate((element) => {
       const rect = element.getBoundingClientRect();
       return { width: rect.width, height: rect.height };
@@ -154,13 +152,11 @@ test("mobile uses one visible card collection with minimum-size open actions", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
   await page.setViewportSize({ width: 768, height: 1024 });
-  await expect(page.getByRole("table")).not.toBeVisible();
   await expect(cards).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
   await page.setViewportSize({ width: 1024, height: 768 });
-  await expect(page.getByRole("table")).toBeVisible();
-  await expect(cards).not.toBeVisible();
+  await expect(cards).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 

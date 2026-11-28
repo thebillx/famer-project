@@ -120,11 +120,11 @@ test("public auth frame is Thai-first, sample-safe, and separate from app naviga
   await expect(page.locator(".as-sidebar")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "ฟาร์ม", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1, name: "สร้างบัญชี AgriScope" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "เริ่มติดตามแปลงของคุณ" })).toBeVisible();
   await expect(page.getByRole("button", { name: "สร้างบัญชี" }).first()).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "เข้าสู่ระบบ" }).first()).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByText("ข้อมูลตัวอย่าง", { exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: "ภาพประกอบขอบเขตแปลงตัวอย่างบนพื้นผิวแผนที่" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "ภาพประกอบขอบเขตแปลงตัวอย่างบนพื้นผิวแผนที่" })).toHaveCount(0);
+  await expect(page.getByText("สร้างบัญชี แล้วเริ่มที่รายการฟาร์มของคุณ", { exact: true })).toBeVisible();
   await expect(page.locator("main .as-auth-layout > :first-child")).toHaveClass(/as-auth-form-panel/);
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(248, 247, 239)");
   await expect(page.locator(".as-auth-modes")).toHaveCSS("background-color", "rgb(239, 238, 229)");

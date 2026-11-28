@@ -44,6 +44,8 @@
   --as-auth-glass: rgba(16, 37, 25, 0.79);
   --as-auth-input: rgba(12, 29, 20, 0.52);
   --as-auth-error: #ffb9c2;
+  --as-auth-header: rgba(7, 31, 24, 0.48);
+  --as-auth-panel: rgba(8, 35, 27, 0.88);
   --as-control-surface: rgba(255, 255, 255, 0.8);
   --as-selection-highlight: rgba(77, 155, 95, 0.22);
   --as-card-border: rgba(217, 226, 216, 0.92);
@@ -736,7 +738,7 @@ button:disabled {
   min-height: 64px;
   align-items: center;
   padding-inline: clamp(16px, 4vw, 64px);
-  background: var(--as-primary-strong);
+  background: var(--as-auth-header);
   border-bottom: 1px solid var(--as-glass-edge);
 }
 
@@ -753,14 +755,11 @@ button:disabled {
   display: grid;
   align-items: center;
   min-height: calc(100svh - 64px);
-  padding: clamp(44px, 12vw, 92px) 12px 20px;
+  padding: clamp(36px, 8vw, 84px) 16px 28px;
 }
 
 .as-auth-layout {
-  display: grid;
-  align-items: end;
-  gap: 16px;
-  width: min(100%, 1300px);
+  width: min(100%, 470px);
   margin-inline: auto;
 }
 
@@ -768,18 +767,18 @@ button:disabled {
   min-width: 0;
   border: 1px solid var(--as-glass-edge);
   border-radius: var(--as-radius-xl);
-  background: var(--as-primary-strong);
+  background: var(--as-auth-panel);
   color: var(--as-on-primary);
-  padding: clamp(22px, 4vw, 36px);
+  padding: clamp(24px, 4vw, 42px);
   box-shadow: var(--as-glass-shadow);
 }
 
 .as-auth-title {
   min-width: 0;
-  max-width: 18ch;
+  max-width: 20ch;
   margin: 0;
   color: inherit;
-  font-size: clamp(2rem, 4vw, 2.5rem);
+  font-size: clamp(1.9rem, 4vw, 2.5rem);
   font-weight: 780;
   letter-spacing: -0.025em;
   line-height: 1.15;
@@ -789,7 +788,7 @@ button:disabled {
 
 .as-auth-intro {
   max-width: 55ch;
-  margin: 14px 0 0;
+  margin: 16px 0 0;
   color: var(--as-proof-text-strong);
   line-height: 1.65;
 }
@@ -847,7 +846,7 @@ button:disabled {
 .as-auth-form {
   display: grid;
   gap: 14px;
-  margin-top: 24px;
+  margin-top: 22px;
 }
 
 .as-auth-form .as-label { color: inherit; }
@@ -884,50 +883,8 @@ button:disabled {
   }
 }
 
-.as-auth-proof {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  justify-self: start;
-  max-width: 100%;
-  padding: 10px 20px 10px 10px;
-  border: 1px solid var(--as-glass-edge);
-  border-radius: var(--as-radius-lg);
-  background: var(--as-primary-strong);
-  color: var(--as-on-primary);
-  box-shadow: var(--as-glass-shadow);
-}
-
-.as-sample-map {
-  width: clamp(76px, 8vw, 104px);
-  aspect-ratio: 1.2;
-  flex: none;
-  border: 1px solid var(--as-glass-edge);
-  border-radius: var(--as-radius-sm);
-  background: var(--as-map-deep) url("/product/sample-field.webp") center / cover;
-}
-
-.as-auth-caption .as-kicker {
-  margin: 0;
-  color: var(--as-map-boundary);
-}
-
-.as-auth-caption h2 {
-  margin: 3px 0;
-  color: inherit;
-  font-size: 1.15rem;
-  font-weight: 740;
-  line-height: 1.35;
-}
-
-.as-auth-caption > p:last-child {
-  margin: 0;
-  color: var(--as-proof-text-strong);
-  font-size: 0.875rem;
-}
-
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .as-auth-header, .as-auth-proof {
+  .as-auth-header {
     background-color: var(--as-glass-chrome);
     -webkit-backdrop-filter: var(--as-glass-blur);
     backdrop-filter: var(--as-glass-blur);
@@ -947,13 +904,13 @@ button:disabled {
     --as-glass-blur: none;
     --as-glass-shadow: none;
   }
-  .as-auth-header, .as-auth-proof, .as-auth-form-panel {
+  .as-auth-header, .as-auth-form-panel {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     box-shadow: none;
   }
 
-  .as-auth-header, .as-auth-proof { background-color: var(--as-primary-strong); }
+  .as-auth-header { background-color: var(--as-primary-strong); }
   .as-auth-form-panel { background-color: var(--as-primary-strong); }
 }
 
@@ -962,20 +919,7 @@ button:disabled {
     padding: 28px 24px 48px;
   }
 
-  .as-auth-main { padding: 32px clamp(32px, 5vw, 80px); }
-  .as-auth-layout { max-width: 650px; }
-}
-
-@media (min-width: 60rem) {
-  .as-auth-layout {
-    max-width: none;
-    grid-template-columns: minmax(0, 1fr) minmax(380px, 490px);
-    grid-template-areas: "proof form";
-    gap: clamp(32px, 6vw, 104px);
-  }
-
-  .as-auth-form-panel { grid-area: form; }
-  .as-auth-proof { grid-area: proof; }
+  .as-auth-main { padding: 44px clamp(32px, 5vw, 80px); }
 }
 
 @media (min-width: 64rem) {

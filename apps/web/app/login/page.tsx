@@ -165,12 +165,12 @@ export default function LoginPage() {
         <div className="as-auth-layout">
           <section className="as-auth-form-panel" aria-labelledby="auth-title">
             <h1 id="auth-title" className="as-auth-title">
-              {mode === "register" ? "สร้างบัญชี AgriScope" : "เข้าสู่ระบบ AgriScope"}
+              {mode === "register" ? "เริ่มติดตามแปลงของคุณ" : "เข้าสู่ระบบ AgriScope"}
             </h1>
             <p className="as-auth-intro">
               {mode === "register"
-                ? "เริ่มจัดเก็บฟาร์มและขอบเขตแปลงในพื้นที่ทำงานขององค์กรคุณ"
-                : "กลับไปยังฟาร์มและขอบเขตแปลงที่องค์กรของคุณจัดเก็บไว้"}
+                ? "สร้างบัญชี แล้วเริ่มที่รายการฟาร์มของคุณ"
+                : "เปิดดูฟาร์มและขอบเขตแปลงที่องค์กรของคุณจัดเก็บไว้"}
             </p>
 
             <div className="as-auth-modes" role="group" aria-label="เลือกรูปแบบการเข้าใช้งาน">
@@ -282,15 +282,6 @@ export default function LoginPage() {
               </form>
             )}
           </section>
-
-          <aside className="as-auth-proof" aria-labelledby="sample-title">
-            <div className="as-sample-map" role="img" aria-label="ภาพประกอบขอบเขตแปลงตัวอย่างบนพื้นผิวแผนที่" />
-            <div className="as-auth-caption">
-              <p className="as-kicker">ข้อมูลตัวอย่าง</p>
-              <h2 id="sample-title">ขอบเขตแปลงนา</h2>
-              <p>ภาพประกอบการวาดขอบเขตแปลง</p>
-            </div>
-          </aside>
         </div>
       </main>
     </div>

@@ -126,11 +126,11 @@ export default function FarmsPage() {
             <p className="as-kicker">พื้นที่ทำงานฟาร์ม</p>
             <h1 className="as-heading mt-3">ฟาร์มของคุณ</h1>
             <p className="mt-4 text-[var(--as-ink-muted)]">
-              เลือกฟาร์มเพื่อดูแปลงที่บันทึกไว้ หรือสร้างฟาร์มใหม่เมื่อบัญชีของคุณมีสิทธิ์
+              เลือกฟาร์มที่บัญชีนี้เปิดดูได้เพื่อดูแปลงที่บันทึกไว้
             </p>
-            {farmData && !(farms.isError && farmData.length === 0) ? (
+            {farmData && farmData.length > 0 ? (
               <p className="mt-4 font-bold text-[var(--as-primary)]" aria-live="polite">
-                ฟาร์มที่เข้าถึงได้ {farmData.length} แห่ง
+                {farmData.length} แห่ง
               </p>
             ) : null}
           </div>
@@ -242,7 +242,7 @@ export default function FarmsPage() {
           ) : canCreateFarm ? (
             <StatePanel
               title="ยังไม่มีฟาร์ม"
-              description="เริ่มสร้างพื้นที่ทำงานฟาร์มแรกขององค์กรที่คุณมีสิทธิ์จัดการ"
+              description="ตั้งชื่อฟาร์มแรก แล้วระบบจะพาไปเพิ่มขอบเขตแปลงในขั้นตอนถัดไป"
               action={<Link href="/farms/new" className={buttonClassName()}>สร้างฟาร์มแรก</Link>}
             />
           ) : (

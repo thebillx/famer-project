@@ -131,6 +131,12 @@
   font-size: 13px;
   font-weight: 600;
   line-height: 18px;
+  text-decoration: none;
+}
+
+.scope:hover,
+.scope:focus-visible {
+  background: #192d24;
 }
 
 .scope small {
@@ -513,6 +519,64 @@
   min-height: calc(100dvh - 64px);
 }
 
+.compareSummary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 470px);
+  align-items: center;
+  gap: 12px 28px;
+  padding: 20px clamp(16px, 3vw, 44px);
+  color: var(--as-on-primary);
+  background: var(--as-primary-strong);
+}
+
+.compareSummaryIntro h1,
+.compareSummaryIntro p,
+.compareSummaryBlock dd,
+.compareMeasures,
+.uniformNotice {
+  margin: 0;
+}
+
+.compareSummaryIntro h1 {
+  font-size: clamp(20px, 2vw, 28px);
+  line-height: 1.4;
+}
+
+.compareSummaryIntro p,
+.uniformNotice,
+.compareSummaryBlock dt {
+  color: var(--as-proof-text-strong);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.compareMeasures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.compareSummaryBlock {
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--as-glass-edge);
+}
+
+.compareSummaryBlock dd {
+  color: var(--as-map-boundary);
+  font-size: 32px;
+  line-height: 1.2;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.compareSummaryBlock small {
+  display: block;
+}
+
+.uniformNotice {
+  grid-column: 1 / -1;
+}
+
 .compareViewport {
   position: relative;
 }
@@ -610,19 +674,10 @@
   padding: 14px;
 }
 
-.evidence small,
-.evidence strong {
-  display: block;
-}
-
-.evidence small {
-  color: rgba(246, 246, 239, 0.76);
-  font-size: 11px;
-}
-
-.evidence strong {
-  margin-top: 4px;
-  font-size: 13px;
+.evidence h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
 }
 
 .evidence dl {
@@ -733,6 +788,11 @@
     background: var(--agri-surface-panel, #faf9f4);
   }
 
+  .compareCanvas .uncertainty,
+  .compareCanvas .evidence {
+    color: var(--agri-ink-muted, #68736c);
+  }
+
   .compareCanvas .swipe {
     bottom: 56px;
     width: calc(100% - 20px);
@@ -748,6 +808,16 @@
 }
 
 @media (max-width: 560px) {
+  .compareSummary {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .compareSummaryBlock dd {
+    font-size: 28px;
+  }
+
   .scope {
     left: 10px;
     top: 10px;
@@ -798,6 +868,88 @@
 
 }
 
+/* A uniform demo has no spatial contrast. Keep its controls and evidence in reading order. */
+.compareCanvas[data-uniform-demo="true"] {
+  --report-width: 880px;
+  background: var(--agri-surface-panel, #faf9f4);
+}
+
+.compareCanvas[data-uniform-demo="true"] .compareSummary {
+  padding-inline: max(20px, calc((100% - var(--report-width)) / 2));
+}
+
+.compareCanvas[data-uniform-demo="true"] .compareViewport,
+.compareCanvas[data-uniform-demo="true"] .evidence,
+.compareCanvas[data-uniform-demo="true"] .uncertainty {
+  position: static;
+  width: min(calc(100% - 32px), var(--report-width));
+  max-width: none;
+  margin-inline: auto;
+}
+
+.compareCanvas[data-uniform-demo="true"] .compareViewport {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 0;
+  padding-block: 16px;
+}
+
+.compareCanvas[data-uniform-demo="true"] .scope,
+.compareCanvas[data-uniform-demo="true"] .modeControl {
+  position: static;
+  max-width: 100%;
+}
+
+.compareCanvas[data-uniform-demo="true"] .scope {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--as-primary-strong);
+  background: transparent;
+  box-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.compareCanvas[data-uniform-demo="true"] .uncertainty,
+.compareCanvas[data-uniform-demo="true"] .evidence {
+  border: 0;
+  border-top: 1px solid var(--agri-line-subtle, #c9cec5);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+  text-align: start;
+  color: var(--agri-ink-strong, #202a24);
+  padding: 16px 0;
+}
+
+.compareCanvas[data-uniform-demo="true"] .uncertainty,
+.compareCanvas[data-uniform-demo="true"] .evidence dl > div {
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.compareCanvas[data-uniform-demo="true"] .evidence h2 {
+  font-size: 20px;
+}
+
+.compareCanvas[data-uniform-demo="true"] .evidence dl > div {
+  padding-block: 12px;
+}
+
+@media (max-width: 560px) {
+  .compareCanvas[data-uniform-demo="true"] .modeControl {
+    width: 100%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .modeControl button,
   .timelineDates button,
@@ -830,6 +982,8 @@
   .fieldRail,
   .inspector,
   .timeline,
+  .compareSummary,
+  .compareSummaryBlock,
   .scope,
   .modeControl,
   .legend,
@@ -849,11 +1003,14 @@
   }
 
   .scope small,
+  .compareSummaryIntro p,
+  .compareSummaryBlock dt,
+  .compareSummaryBlock dd,
+  .uniformNotice,
   .beforeLabel span,
   .afterLabel span,
   .legend span,
   .uncertainty,
-  .evidence small,
   .insufficient p,
   .mapError p,
   .modeControl button {

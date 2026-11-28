@@ -171,6 +171,7 @@ test("field selection synchronizes hierarchy, map, inspector, search, and keyboa
   await a02.click();
   await expect(a02).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-id", fields[1].id);
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "selected");
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-priority", "false");
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true");
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก").getByRole("heading", { name: "A02" })).toBeVisible();
@@ -183,6 +184,7 @@ test("field selection synchronizes hierarchy, map, inspector, search, and keyboa
   await closeInspector.click();
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toHaveCount(0);
   await expect(page.getByLabel("Field map")).not.toHaveAttribute("data-selected-field-id");
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "overview");
 
   await page.getByRole("button", { name: /A01/ }).focus();
   await page.keyboard.press("Enter");
@@ -233,12 +235,19 @@ test("farm inspection overview prioritizes cached evidence across list map and i
   await page.getByRole("button", { name: /A02/ }).click();
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-priority", "true");
   const trend = page.getByLabel("แนวโน้มล่าสุด");
-  await expect(trend).toContainText("พบพื้นที่ควรตรวจ");
+  await expect(trend).toContainText("ดัชนีพืชพรรณ (NDVI) ลดลง 0.15");
   await expect(trend).toContainText("0.75 ไร่");
-  await expect(trend).toContainText("ΔNDVI -0.150");
+  await expect(trend).toContainText("12 ส.ค. 2569 → 22 ส.ค. 2569");
+  await expect(trend).toContainText("เทียบเฉพาะพื้นที่ที่วัดได้ทั้งสองวัน");
   await expect(trend).not.toContainText("สุขภาพดี");
   await expect(trend).not.toContainText("โรค");
   await expect(trend).not.toContainText("สาเหตุคือ");
+  const comparison = page.getByRole("link", { name: "เปิดการเปรียบเทียบ" });
+  await expect(comparison).toBeVisible();
+  await expect(comparison).toHaveAttribute(
+    "href",
+    `/fields/${fields[1].id}/compare?before=10000000-0000-0000-0000-000000000001&after=10000000-0000-0000-0000-000000000002`
+  );
 });
 
 test("inspection overview failure keeps farm geometry usable", async ({ page }) => {
@@ -341,6 +350,7 @@ test("mobile farm keeps the map dominant and opens selected details as a bottom 
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toHaveCount(0);
 
   await page.getByRole("button", { name: /A02/ }).click();
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "selected");
   const geometry = await page.evaluate(() => {
     const map = document.querySelector<HTMLElement>("[aria-label='แผนที่ฟาร์มและแปลง']");
     const inspector = document.querySelector<HTMLElement>("[aria-label='รายละเอียดแปลงที่เลือก']");
@@ -366,6 +376,151 @@ test("mobile farm keeps the map dominant and opens selected details as a bottom 
   await expect(page.getByRole("button", { name: "ปิดรายละเอียดแปลง" })).toBeVisible();
 });
 
+test("typing in mobile field search keeps the input in view and clears a filtered-out selection", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockWorkspace(page);
+  await page.goto(`/farms/${farm.id}`);
+  await page.getByRole("button", { name: /A02/ }).click();
+  const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
+  await expect(inspector).toContainText("A02");
+
+  const search = page.getByPlaceholder("ค้นหาแปลง...");
+  await search.evaluate((input) => {
+    input.scrollIntoView({ block: "start" });
+    input.focus({ preventScroll: true });
+  });
+  const searchTop = () => search.evaluate((input) => input.getBoundingClientRect().top);
+  const originalTop = await searchTop();
+  await search.pressSequentially("A");
+  await expect(inspector).toContainText("A02");
+  await expect(search).toBeFocused();
+  expect(Math.abs(await searchTop() - originalTop)).toBeLessThan(2);
+
+  await search.pressSequentially("01");
+  await expect(inspector).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /A01/ })).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(search).toBeInViewport();
+});
+
+test("landscape mobile keeps the selected polygon visible above the bottom inspector", async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await mockWorkspace(page);
+  await page.goto(`/farms/${farm.id}`);
+
+  await page.getByRole("button", { name: /A02/ }).click();
+  const map = page.getByLabel("Field map");
+  const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
+  await expect(map).toHaveAttribute("data-map-fit-mode", "selected");
+  await expect(map).toHaveAttribute("data-map-layers-ready", "true");
+  await expect(inspector).toBeVisible();
+  const zoomOut = page.getByRole("button", { name: "ย่อแผนที่" });
+  await expect(zoomOut).toBeVisible();
+  await zoomOut.click({ trial: true });
+
+  const mapBox = await map.boundingBox();
+  const inspectorBox = await inspector.boundingBox();
+  if (!mapBox || !inspectorBox) throw new Error("Map and inspector geometry must be measurable");
+  expect(inspectorBox.y).toBeGreaterThanOrEqual(0);
+  expect(inspectorBox.y).toBeLessThan(mapBox.y + mapBox.height);
+  expect(inspectorBox.y + inspectorBox.height).toBeLessThanOrEqual(376);
+
+  const scanScreenshot = async (screenshot: Buffer, scanBottom: number) => page.evaluate(async ({ pngBase64, mapRect, scanBottom }) => {
+    const response = await fetch(`data:image/png;base64,${pngBase64}`);
+    const bitmap = await createImageBitmap(await response.blob());
+    const width = bitmap.width;
+    const height = bitmap.height;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas 2D context is unavailable");
+    context.drawImage(bitmap, 0, 0);
+    const image = context.getImageData(0, 0, width, height);
+    const scaleX = width / window.innerWidth;
+    const scaleY = height / window.innerHeight;
+    const left = Math.max(0, Math.floor(mapRect.x * scaleX));
+    const right = Math.min(width, Math.ceil((mapRect.x + mapRect.width) * scaleX));
+    const top = Math.max(0, Math.floor(mapRect.y * scaleY));
+    const bottom = Math.min(height, Math.ceil(scanBottom * scaleY));
+    let gold = 0;
+    let dark = 0;
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = top; y < bottom; y += 1) {
+      for (let x = left; x < right; x += 1) {
+        const offset = (y * width + x) * 4;
+        const red = image.data[offset];
+        const green = image.data[offset + 1];
+        const blue = image.data[offset + 2];
+        const warmGold = red > 115 && red > green * 0.96 && green > blue * 1.08 && red - blue > 20;
+        const darkCasing = red < 80 && green < 100 && blue < 90;
+        if (warmGold) {
+          gold += 1;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
+        }
+        if (darkCasing) dark += 1;
+      }
+    }
+    bitmap.close();
+    return { gold, dark, bounds: { minX, minY, maxX, maxY }, width, height };
+  }, { pngBase64: screenshot.toString("base64"), mapRect: mapBox, scanBottom });
+
+  const visiblePixels = await scanScreenshot(await page.screenshot(), inspectorBox.y);
+  expect(visiblePixels.gold).toBeGreaterThan(300);
+  expect(visiblePixels.dark).toBeGreaterThan(300);
+  expect(visiblePixels.bounds.maxX - visiblePixels.bounds.minX).toBeGreaterThan(20);
+  expect(visiblePixels.bounds.maxY - visiblePixels.bounds.minY).toBeGreaterThan(20);
+
+  await inspector.evaluate((element) => { element.style.visibility = "hidden"; });
+  const unmaskedPixels = await scanScreenshot(await page.screenshot(), mapBox.y + mapBox.height);
+  expect(unmaskedPixels.gold).toBeGreaterThan(300);
+  expect(unmaskedPixels.bounds.maxY).toBeLessThan(Math.ceil(inspectorBox.y * (unmaskedPixels.height / 375)));
+});
+
+test("desktop inspector occupies its own map row at intermediate and wide widths", async ({ page }) => {
+  await mockWorkspace(page);
+  for (const viewport of [
+    { width: 820, height: 800 },
+    { width: 1024, height: 800 },
+    { width: 1280, height: 800 },
+    { width: 1440, height: 900 }
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto(`/farms/${farm.id}`);
+    await page.getByRole("button", { name: /A02/ }).click();
+    const geometry = await page.evaluate(() => {
+      const workspace = document.querySelector<HTMLElement>("[data-has-inspector='true']");
+      const rail = document.querySelector<HTMLElement>("[aria-label='แปลงในฟาร์ม']");
+      const map = document.querySelector<HTMLElement>("[aria-label='แผนที่ฟาร์มและแปลง']");
+      const inspector = document.querySelector<HTMLElement>("[aria-label='รายละเอียดแปลงที่เลือก']");
+      if (!workspace || !rail || !map || !inspector) return null;
+      const workspaceRect = workspace.getBoundingClientRect();
+      const mapRect = map.getBoundingClientRect();
+      const inspectorRect = inspector.getBoundingClientRect();
+      return {
+        workspaceTop: workspaceRect.top,
+        mapWidth: mapRect.width,
+        mapRight: mapRect.right,
+        inspectorLeft: inspectorRect.left,
+        inspectorTop: inspectorRect.top,
+        inspectorPosition: getComputedStyle(inspector).position,
+        railDisplay: getComputedStyle(rail).display
+      };
+    });
+    expect(geometry?.mapWidth).toBeGreaterThan(300);
+    expect(geometry?.inspectorPosition).toBe("relative");
+    expect(geometry?.inspectorTop).toBeCloseTo(geometry?.workspaceTop ?? Number.NaN, 0);
+    expect(geometry?.mapRight).toBeLessThanOrEqual((geometry?.inspectorLeft ?? 0) + 1);
+    expect(geometry?.railDisplay).toBe(viewport.width < 961 ? "none" : "flex");
+  }
+});
+
 test("map selection opens the inspector and scrolls the matching field row", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => {
@@ -381,6 +536,8 @@ test("map selection opens the inspector and scrolls the matching field row", asy
   await mockWorkspace(page);
   await page.goto(`/farms/${farm.id}`);
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true");
+  await page.getByRole("button", { name: "ปิดรายละเอียดแปลง" }).click();
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "overview");
   await page.locator(".maplibregl-canvas").click({ position: { x: 820, y: 450 } });
   await expect(page.getByRole("button", { name: /A02/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
@@ -468,6 +625,8 @@ test("map lifecycle keeps the latest selection and exposes style failure without
   await mockWorkspace(page, { styleError: true });
   await page.goto(`/farms/${farm.id}`);
   await expect(page.getByRole("heading", { name: "โหลดแผนที่พื้นฐานไม่สำเร็จ" })).toBeVisible();
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-style-fallback", "true");
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true");
   await expect(page.getByText("กำลังโหลดแผนที่...")).toHaveCount(0);
 });
 

@@ -1,12 +1,19 @@
 "use client";
 
-import maplibregl, { LngLatBounds, type ExpressionSpecification, type IControl, type Map } from "maplibre-gl";
+import maplibregl, {
+  LngLatBounds,
+  type ExpressionSpecification,
+  type IControl,
+  type Map,
+  type StyleSpecification
+} from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import type { FieldBoundary } from "../lib/types";
 import styles from "./map-workspace.module.css";
 
 const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const EMPTY_PRIORITY_FIELD_IDS: string[] = [];
+const FALLBACK_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [] };
 
 export function FarmOverviewMap({
   fields,
@@ -38,8 +45,11 @@ export function FarmOverviewMap({
   const selectedFieldIdRef = useRef(selectedFieldId);
   const visibleFieldIdsRef = useRef(visibleFieldIds);
   const priorityFieldIdsRef = useRef(priorityFieldIds);
+  const fallbackStyleUsedRef = useRef(false);
+  const cameraFitKeyRef = useRef<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
+  const [fallbackStyleUsed, setFallbackStyleUsed] = useState(false);
   const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? DEFAULT_STYLE_URL;
   const selected = fields.find((field) => field.id === selectedFieldId) ?? null;
   const selectedIsPriority = selected ? priorityFieldIds.includes(selected.id) : false;
@@ -58,6 +68,11 @@ export function FarmOverviewMap({
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+    fallbackStyleUsedRef.current = false;
+    cameraFitKeyRef.current = null;
+    setLoaded(false);
+    setError(false);
+    setFallbackStyleUsed(false);
     const firstPoint = fields[0]?.geometry.coordinates[0]?.[0];
     const map = new maplibregl.Map({
       container: containerRef.current,
@@ -69,17 +84,26 @@ export function FarmOverviewMap({
     map.addControl(new FieldWorkspaceControl(fieldsRef), "top-right");
     map.on("load", () => {
       map.resize();
-      setError(false);
+      if (!map.getSource("farm-fields") || !map.getLayer("farm-fields-fill")) {
+        installFieldLayers(
+          map,
+          fieldsRef.current,
+          selectedFieldIdRef.current,
+          visibleFieldIdsRef.current,
+          priorityFieldIdsRef.current
+        );
+      }
+      setError(fallbackStyleUsedRef.current);
       setLoaded(true);
-      installFieldLayers(
-        map,
-        fieldsRef.current,
-        selectedFieldIdRef.current,
-        visibleFieldIdsRef.current,
-        priorityFieldIdsRef.current
-      );
-      fitFields(map, fieldsRef.current, selectedFieldIdRef.current);
+      const cameraKey = fieldCameraKey(fieldsRef.current, selectedFieldIdRef.current);
+      if (cameraFitKeyRef.current !== cameraKey) {
+        fitFields(map, fieldsRef.current, selectedFieldIdRef.current);
+        cameraFitKeyRef.current = cameraKey;
+      }
       markMapSynchronized(containerRef.current, map, selectedFieldIdRef.current);
+    });
+    map.on("resize", () => {
+      if (map.getSource("farm-fields")) fitFields(map, fieldsRef.current, selectedFieldIdRef.current);
     });
     map.on("click", "farm-fields-fill", (event) => {
       const id = event.features?.[0]?.properties?.id;
@@ -92,12 +116,26 @@ export function FarmOverviewMap({
       map.getCanvas().style.cursor = "";
     });
     map.on("error", () => {
-      if (!map.isStyleLoaded()) setError(true);
+      if (!map.getStyle()) {
+        setError(true);
+        if (!fallbackStyleUsedRef.current) {
+          fallbackStyleUsedRef.current = true;
+          setFallbackStyleUsed(true);
+          cameraFitKeyRef.current = null;
+          try {
+            map.setStyle(FALLBACK_STYLE, { diff: false });
+          } catch {
+            // Keep the recoverable warning visible when the style cannot be replaced.
+          }
+        }
+      }
     });
     mapRef.current = map;
     return () => {
       map.remove();
       mapRef.current = null;
+      fallbackStyleUsedRef.current = false;
+      cameraFitKeyRef.current = null;
     };
   }, [styleUrl]);
 
@@ -112,9 +150,21 @@ export function FarmOverviewMap({
     updateFieldSource(map, fields, visibleFieldIds, priorityFieldIds);
     setSelectedPaint(map, selectedFieldId);
     map.resize();
-    fitFields(map, fields, selectedFieldId);
     markMapSynchronized(containerRef.current, map, selectedFieldId);
   }, [fields, priorityFieldIds, selectedFieldId, visibleFieldIds]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.getSource("farm-fields")) return;
+    const cameraKey = fieldCameraKey(fields, selectedFieldId);
+    if (cameraFitKeyRef.current === cameraKey) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (mapRef.current !== map || cameraFitKeyRef.current === cameraKey) return;
+      fitFields(map, fields, selectedFieldId);
+      cameraFitKeyRef.current = cameraKey;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [fields, selectedFieldId]);
 
   return (
     <div className={styles.mapFill}>
@@ -124,6 +174,8 @@ export function FarmOverviewMap({
         aria-label={ariaLabel}
         data-field-count={fields.length}
         data-selected-field-id={selectedFieldId ?? undefined}
+        data-map-fit-mode={selectedFieldId ? "selected" : "overview"}
+        data-style-fallback={fallbackStyleUsed ? "true" : undefined}
         data-vertex-count={selectedVertexCount}
         data-visible-field-count={visibleFieldIds?.length ?? fields.length}
         data-priority-field-count={priorityFieldIds.length}
@@ -143,7 +195,7 @@ export function FarmOverviewMap({
       ) : null}
       {!loaded && !error ? <div className={styles.loading} role="status">กำลังโหลดแผนที่...</div> : null}
       {error ? (
-        <div className={styles.notice} role="alert">
+        <div className={`${styles.notice} ${fallbackStyleUsed ? styles.noticeCompact : ""}`} role="alert">
           <h2>โหลดแผนที่พื้นฐานไม่สำเร็จ</h2>
           <p>ข้อมูลแปลงยังอยู่ครบ กรุณาตรวจสอบการเชื่อมต่อแผนที่แล้วลองใหม่</p>
         </div>
@@ -250,6 +302,17 @@ function installFieldLayers(
     }
   });
   map.addLayer({
+    id: "farm-fields-selected-outline",
+    type: "line",
+    source: "farm-fields",
+    paint: {
+      "line-color": "#202a24",
+      "line-width": selectedOutlineWidthExpression(selectedFieldId),
+      "line-opacity": selectedOutlineOpacityExpression(selectedFieldId),
+      "line-blur": 0.35
+    }
+  });
+  map.addLayer({
     id: "farm-fields-line",
     type: "line",
     source: "farm-fields",
@@ -299,6 +362,18 @@ function setSelectedPaint(map: Map, selectedFieldId: string | null) {
   if (!map.getLayer("farm-fields-fill")) return;
   map.setPaintProperty("farm-fields-fill", "fill-color", fieldColorExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-fill", "fill-opacity", fieldFillOpacityExpression(selectedFieldId));
+  if (map.getLayer("farm-fields-selected-outline")) {
+    map.setPaintProperty(
+      "farm-fields-selected-outline",
+      "line-width",
+      selectedOutlineWidthExpression(selectedFieldId)
+    );
+    map.setPaintProperty(
+      "farm-fields-selected-outline",
+      "line-opacity",
+      selectedOutlineOpacityExpression(selectedFieldId)
+    );
+  }
   map.setPaintProperty("farm-fields-line", "line-color", fieldLineColorExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-line", "line-width", fieldLineWidthExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-line", "line-opacity", fieldLineOpacityExpression(selectedFieldId));
@@ -319,22 +394,22 @@ function priorityExpression(): ExpressionSpecification {
 }
 
 function fieldColorExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), "#ab7d4a", priorityExpression(), "#ab7d4a", "#8a978c"];
+  return ["case", selectedExpression(selectedFieldId), "#d0a143", priorityExpression(), "#ab7d4a", "#8a978c"];
 }
 
 function fieldFillOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
   return [
     "case",
     ["get", "dimmed"], 0.012,
-    ["all", selectedExpression(selectedFieldId), priorityExpression()], 0.18,
-    selectedExpression(selectedFieldId), 0.12,
+    ["all", selectedExpression(selectedFieldId), priorityExpression()], 0.24,
+    selectedExpression(selectedFieldId), 0.24,
     priorityExpression(), 0.08,
     0.025
   ];
 }
 
 function fieldLineColorExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), "#202a24", priorityExpression(), "#ab7d4a", "#8a978c"];
+  return ["case", selectedExpression(selectedFieldId), "#f3d16f", priorityExpression(), "#ab7d4a", "#8a978c"];
 }
 
 function fieldLineWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
@@ -349,12 +424,59 @@ function fieldLabelOpacityExpression(selectedFieldId: string | null): Expression
   return ["case", ["get", "dimmed"], 0.24, selectedExpression(selectedFieldId), 1, 0.78];
 }
 
+function selectedOutlineWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
+  return ["case", selectedExpression(selectedFieldId), 6, 0];
+}
+
+function selectedOutlineOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
+  return ["case", selectedExpression(selectedFieldId), 0.92, 0];
+}
+
+function fieldCameraKey(fields: FieldBoundary[], selectedFieldId: string | null): string {
+  const selected = fields.find((field) => field.id === selectedFieldId);
+  const candidates = selected ? [selected] : fields;
+  return `${selectedFieldId ?? "overview"}:${candidates
+    .map((field) => `${field.id}:${JSON.stringify(field.geometry)}`)
+    .sort()
+    .join("|")}`;
+}
+
 function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | null) {
   const selected = fields.find((field) => field.id === selectedFieldId);
-  const candidates = fields.length > 1 ? fields : selected ? [selected] : fields;
+  const candidates = selected ? [selected] : fields;
   const points = candidates.flatMap((field) => field.geometry.coordinates[0] ?? []);
   if (!points.length) return;
   const bounds = new LngLatBounds([points[0][0], points[0][1]], [points[0][0], points[0][1]]);
   points.forEach(([longitude, latitude]) => bounds.extend([longitude, latitude]));
-  map.fitBounds(bounds, { padding: selected ? 120 : 80, maxZoom: 16, duration: 0 });
+  const container = map.getContainer();
+  const rect = container.getBoundingClientRect();
+  const { width, height } = rect;
+  const compact = window.matchMedia("(max-width: 720px)").matches;
+  const horizontalPadding = Math.max(48, Math.round(width * 0.1));
+  const padding = selected
+    ? compact
+      ? mobileFitPadding(container, rect)
+      : {
+          top: Math.max(72, Math.round(height * 0.12)),
+          right: horizontalPadding,
+          bottom: Math.max(72, Math.round(height * 0.12)),
+          left: horizontalPadding
+        }
+    : Math.max(48, Math.min(84, Math.round(Math.min(width, height) * 0.12)));
+  map.fitBounds(bounds, { padding, maxZoom: selected ? 17.5 : 16, duration: 0 });
+}
+
+function mobileFitPadding(container: HTMLElement, rect: DOMRectReadOnly) {
+  const { width, height } = rect;
+  const top = Math.min(72, Math.max(48, Math.round(height * 0.28)));
+  const inspector = container.closest(`.${styles.workspace}`)?.querySelector(`.${styles.inspector}`);
+  const bottom = inspector
+    ? rect.bottom - inspector.getBoundingClientRect().top + 12
+    : height * 0.45;
+  return {
+    top,
+    right: Math.max(72, Math.round(width * 0.1)),
+    bottom: Math.max(24, Math.min(Math.round(bottom), height - top - 24)),
+    left: Math.max(36, Math.round(width * 0.1))
+  };
 }
