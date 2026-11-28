@@ -392,13 +392,19 @@ test("typing in mobile field search keeps the input in view and clears a filtere
   const searchTop = () => search.evaluate((input) => input.getBoundingClientRect().top);
   const originalTop = await searchTop();
   await search.pressSequentially("A");
-  await expect(inspector).toContainText("A02");
+  await expect(page.getByRole("button", { name: /A02/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(inspector).toBeHidden();
   await expect(search).toBeFocused();
   expect(Math.abs(await searchTop() - originalTop)).toBeLessThan(2);
 
-  await search.pressSequentially("01");
+  await page.getByRole("button", { name: /A01/ }).click();
+  await expect(inspector).toBeVisible();
+  await expect(inspector).toContainText("A01");
+  await expect(search).toHaveValue("A");
+  await search.focus();
+  await search.pressSequentially("02");
   await expect(inspector).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /A01/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /A02/ })).toBeVisible();
   await expect(search).toBeFocused();
   await expect(search).toBeInViewport();
 });

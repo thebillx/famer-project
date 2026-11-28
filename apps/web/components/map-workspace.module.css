@@ -856,6 +856,10 @@
     max-height: none;
   }
 
+  .workspace[data-browsing-field-list="true"] > .inspector {
+    display: none;
+  }
+
   .inspector.scrollPane {
     max-height: min(56dvh, 560px);
   }

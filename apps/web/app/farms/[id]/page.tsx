@@ -98,6 +98,7 @@ export default function FarmDetailPage() {
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
   const [satelliteTerminalAuth, setSatelliteTerminalAuth] = useState(false);
   const [fieldSearch, setFieldSearch] = useState("");
+  const [browsingFieldList, setBrowsingFieldList] = useState(false);
   const mapPaneRef = useRef<HTMLElement>(null);
   const fieldRowRefs = useRef<Record<string, HTMLLIElement | null>>({});
 
@@ -182,6 +183,7 @@ export default function FarmDetailPage() {
     : "บัญชีของฉัน";
   const selectField = (fieldId: string) => {
     if (fieldSearch.trim() && !visibleFields.some((field) => field.id === fieldId)) setFieldSearch("");
+    setBrowsingFieldList(false);
     setSelectedFieldId(fieldId);
     if (window.matchMedia("(max-width: 720px)").matches) {
       mapPaneRef.current?.scrollIntoView({ block: "start" });
@@ -193,6 +195,7 @@ export default function FarmDetailPage() {
     setSelectedFieldId(null);
     setSatelliteTerminalAuth(false);
     setFieldSearch("");
+    setBrowsingFieldList(false);
   }, [params.id]);
 
   useEffect(() => {
@@ -285,7 +288,7 @@ export default function FarmDetailPage() {
         />
       ) : null}
       {!terminalAuth && identitySettled && farm.isSuccess ? (
-        <div className={styles.workspace} data-has-inspector={selectedField ? "true" : "false"}>
+        <div className={styles.workspace} data-has-inspector={selectedField ? "true" : "false"} data-browsing-field-list={browsingFieldList || undefined}>
           <aside className={`${styles.rail} ${styles.scrollPane}`} aria-label="แปลงในฟาร์ม">
             <h1 className={styles.title}>{farm.data.name}</h1>
             <p className={styles.meta}>
@@ -321,6 +324,7 @@ export default function FarmDetailPage() {
                   className={styles.fieldSearch}
                   type="search"
                   value={fieldSearch}
+                  onFocus={() => setBrowsingFieldList(true)}
                   onChange={(event) => setFieldSearch(event.target.value)}
                   placeholder="ค้นหาแปลง..."
                 />
