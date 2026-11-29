@@ -59,10 +59,15 @@ function inspectionTitle(item: FarmInspectionOverviewItem | undefined) {
   if (item.status === "NEEDS_INSPECTION" || item.status === "MEASURED") {
     const delta = item.ndvi_delta;
     if (delta === null) return "มีผลเปรียบเทียบสองวัน";
-    if (delta === 0) return "ดัชนีพืชพรรณ (NDVI) เท่าเดิม";
+
     const magnitude = Math.abs(delta);
     const value = magnitude < 0.001 ? "น้อยกว่า 0.001" : new Intl.NumberFormat("th-TH", { maximumFractionDigits: 3 }).format(magnitude);
-    return `ดัชนีพืชพรรณ (NDVI) ${delta < 0 ? "ลดลง" : "เพิ่มขึ้น"} ${value}`;
+    return <>
+      <span className={styles.readingLabel}>ดัชนีพืชพรรณ (NDVI)</span>{" "}
+      <span className={styles.reading}>{delta === 0 ? "เท่าเดิม" : <>
+        <span className={styles.direction}>{delta < 0 ? "ลดลง" : "เพิ่มขึ้น"}</span>{" "}{value}
+      </>}</span>
+    </>;
   }
   if (item.status === "NOT_ASSESSABLE") return "ข้อมูลยังไม่พอสำหรับเปรียบเทียบ";
   if (item.status === "FIRST_OBSERVATION") return "รอข้อมูลเปรียบเทียบอีกครั้ง";
@@ -312,7 +317,7 @@ export default function FarmDetailPage() {
       {!terminalAuth && identitySettled && farm.isSuccess ? (
         <div className={styles.workspace} data-has-inspector={selectedField ? "true" : "false"} data-browsing-field-list={browsingFieldList || undefined}>
           <aside className={`${styles.rail} ${styles.scrollPane}`} aria-label="แปลงในฟาร์ม">
-            <h1 className={styles.title}>{farm.data.name}</h1>
+            <h1 className={styles.farmTitle}>{farm.data.name}</h1>
             <p className={styles.meta}>
               {fieldSearch.trim()
                 ? `ค้นหาแปลง · ${visibleFields.length} จาก ${fields.data?.length ?? 0} แปลง`
@@ -477,7 +482,7 @@ export default function FarmDetailPage() {
                 aria-label="ปิดรายละเอียดแปลง"
                 onClick={() => setSelectedFieldId(null)}
               >
-                ปิด
+                <span aria-hidden="true">×</span>
               </button>
               <p className={styles.eyebrow}>แปลงที่เลือก</p>
               <h2 className={styles.title}>{selectedField.name}</h2>
@@ -512,12 +517,11 @@ export default function FarmDetailPage() {
               >
                 {selectedComparisonHref ? "เปิดการเปรียบเทียบ" : "เปิดรายละเอียดแปลง"} <span aria-hidden="true">→</span>
               </Link>
-              <div className={styles.rule} />
               <dl className={styles.metricList}>
                 <div className={styles.metricRow}>
                   <dt>พื้นที่คำนวณโดยเซิร์ฟเวอร์</dt>
                   <dd>
-                    {selectedField.area_sqm} ตร.ม. / {selectedField.area_rai} ไร่
+                    {selectedField.area_rai} ไร่ <small>{selectedField.area_sqm} ตร.ม.</small>
                   </dd>
                 </div>
                 <div className={styles.metricRow}>
@@ -528,6 +532,7 @@ export default function FarmDetailPage() {
               <div className={styles.rule} />
               <p className={styles.eyebrow}>ข้อมูลภาพ</p>
               <SatelliteStatusCard
+                className={styles.satelliteEvidence}
                 fieldId={selectedField.id}
                 identityId={identity.data.id}
                 onTerminalAuth={handleSatelliteTerminalAuth}

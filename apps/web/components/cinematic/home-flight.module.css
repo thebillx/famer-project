@@ -21,7 +21,7 @@
   border-bottom: 1px solid var(--rule);
 }
 
-.headerInner, .headerInner nav, .headerInner a, .brand {
+.headerInner, .headerInner nav, .headerInner a {
   display: flex;
   align-items: center;
 }
@@ -43,37 +43,6 @@
 .headerInner a:hover, .textLink:hover {
   text-decoration: underline;
 }
-.brand {
-  gap: 10px;
-  font: 640 23px/1 system-ui, sans-serif;
-  letter-spacing: -.055em;
-}
-.brandMark {
-  position: relative;
-  width: 25px;
-  height: 25px;
-  border-radius: 50%;
-  border: 1.6px solid var(--forest);
-  display: grid;
-  place-items: center;
-}
-.brandMark::before {
-  content: "";
-  width: 13px;
-  height: 13px;
-  background: var(--forest);
-  border-radius: 50%;
-}
-.brandMark::after {
-  content: "";
-  position: absolute;
-  width: 30px;
-  height: 11px;
-  border: 1.4px solid var(--forest);
-  border-radius: 50%;
-  transform: rotate(-42deg);
-}
-
 .journey {
   padding-block: clamp(29px, 3.5vw, 52px) 48px;
 }
@@ -234,13 +203,6 @@
   }
   .headerInner a {
     font-size: 13px;
-  }
-  .brand {
-    font-size: 20px;
-    gap: 8px;
-  }
-  .brandMark {
-    transform: scale(.88);
   }
   .journey {
     padding-block: 19px 24px;

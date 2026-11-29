@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { AgriScopeWordmark } from "../AgriScopeWordmark";
 import styles from "./home-flight.module.css";
 
 const mediaRoot = "/cinematic/home-flight";
@@ -126,7 +127,7 @@ export function HomeFlight({ evidence, children }: { evidence: ReactNode; childr
     <>
       <header className={styles.masthead}>
         <div className={`${styles.shell} ${styles.headerInner}`}>
-          <span className={styles.brand} lang="en"><span className={styles.brandMark} aria-hidden="true" />AgriScope</span>
+          <AgriScopeWordmark />
           <nav aria-label="เมนูหลัก">
             <a href="#results" onClick={(event) => { event.preventDefault(); showField({ focus: true, scroll: true }); }}>
               {showResults ? "ดูผลเปรียบเทียบ" : "ข้ามไปดูแปลงตัวอย่าง"} <span aria-hidden="true">↓</span>
