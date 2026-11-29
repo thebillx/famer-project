@@ -3,75 +3,28 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { clearTenantAuthCache, emailSchema, schemaResolver } from "../../lib/auth-forms";
 import { useForm } from "react-hook-form";
-import type { FieldError, FieldErrors, FieldValues, Resolver } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "../../components/Button";
 import { AgriScopeWordmark } from "../../components/AgriScopeWordmark";
 import { FormInput } from "../../components/Primitives";
+import {
+  RegistrationFields,
+  useRegistrationForm
+} from "../../components/RegistrationForm";
 import { apiFetch } from "../../lib/api";
 
 const LOGIN_FAILURE = "เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบข้อมูลและลองอีกครั้ง";
-const REGISTER_FAILURE = "สร้างบัญชีไม่สำเร็จ กรุณาตรวจสอบข้อมูลและลองอีกครั้ง";
-
-const TENANT_QUERY_ROOTS = new Set([
-  "current-user",
-  "organizations",
-  "organization-members",
-  "farms",
-  "farm",
-  "fields",
-  "field",
-  "satellite-latest",
-  "observations"
-]);
-
-const emailSchema = z.string().trim().min(1, "กรุณากรอกอีเมล").email("กรุณากรอกอีเมลให้ถูกต้อง");
-
-const registerSchema = z.object({
-  email: emailSchema,
-  password: z
-    .string()
-    .min(12, "รหัสผ่านต้องมีอย่างน้อย 12 ตัวอักษร")
-    .regex(/[A-Z]/, "รหัสผ่านต้องมีตัวพิมพ์ใหญ่อย่างน้อย 1 ตัว")
-    .regex(/[a-z]/, "รหัสผ่านต้องมีตัวพิมพ์เล็กอย่างน้อย 1 ตัว")
-    .regex(/[0-9]/, "รหัสผ่านต้องมีตัวเลขอย่างน้อย 1 ตัว"),
-  display_name: z.string().trim().min(1, "กรุณากรอกชื่อของคุณ"),
-  organization_name: z.string().trim().min(1, "กรุณากรอกชื่อองค์กร")
-});
 
 const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, "กรุณากรอกรหัสผ่าน")
 });
 
-type RegisterForm = z.infer<typeof registerSchema>;
 type LoginForm = z.infer<typeof loginSchema>;
 type AuthMode = "register" | "login";
-
-function clearTenantAuthCache(queryClient: QueryClient) {
-  const isTenantQuery = (query: { queryKey: readonly unknown[] }) =>
-    typeof query.queryKey[0] === "string" && TENANT_QUERY_ROOTS.has(query.queryKey[0]);
-  queryClient.removeQueries({ predicate: isTenantQuery });
-}
-
-function schemaResolver<T extends FieldValues>(schema: z.ZodType<T>): Resolver<T> {
-  return async (values) => {
-    const result = schema.safeParse(values);
-    if (result.success) return { values: result.data, errors: {} };
-
-    const errors: FieldErrors<T> = {};
-    for (const issue of result.error.issues) {
-      const fieldName = String(issue.path[0] ?? "");
-      const fieldErrors = errors as Record<string, FieldError | undefined>;
-      if (fieldName && !fieldErrors[fieldName]) {
-        fieldErrors[fieldName] = { type: issue.code, message: issue.message };
-      }
-    }
-    return { values: {} as T, errors };
-  };
-}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -81,17 +34,7 @@ export default function LoginPage() {
     if (new URLSearchParams(window.location.search).get("mode") === "login") setMode("login");
   }, []);
   const [serverError, setServerError] = useState<string | null>(null);
-  const registerForm = useForm<RegisterForm>({
-    resolver: schemaResolver(registerSchema),
-    mode: "onBlur",
-    reValidateMode: "onChange",
-    defaultValues: {
-      email: "",
-      password: "",
-      display_name: "",
-      organization_name: ""
-    }
-  });
+  const registerForm = useRegistrationForm();
   const loginForm = useForm<LoginForm>({
     resolver: schemaResolver(loginSchema),
     mode: "onBlur",
@@ -106,20 +49,6 @@ export default function LoginPage() {
     registerForm.clearErrors();
     loginForm.clearErrors();
     setMode(nextMode);
-  }
-
-  async function register(values: RegisterForm) {
-    setServerError(null);
-    try {
-      await apiFetch("/api/v1/auth/register", {
-        method: "POST",
-        body: JSON.stringify(values)
-      });
-      clearTenantAuthCache(queryClient);
-      router.push("/farms");
-    } catch {
-      setServerError(REGISTER_FAILURE);
-    }
   }
 
   async function login(values: LoginForm) {
@@ -160,6 +89,7 @@ export default function LoginPage() {
                 : "เปิดดูฟาร์มและขอบเขตแปลงที่องค์กรของคุณจัดเก็บไว้"}
             </p>
 
+            <noscript><p className="as-auth-intro">เปิด JavaScript เพื่อสมัครสมาชิกหรือเข้าสู่ระบบ</p></noscript>
             <div className="as-auth-modes" role="group" aria-label="เลือกรูปแบบการเข้าใช้งาน">
               <button
                 type="button"
@@ -179,63 +109,16 @@ export default function LoginPage() {
               </button>
             </div>
 
-            {serverError ? (
+            {mode === "login" && serverError ? (
               <p className="as-server-error" role="alert">
                 {serverError}
               </p>
             ) : null}
 
             {mode === "register" ? (
-              <form className="as-auth-form" noValidate onSubmit={registerForm.handleSubmit(register)}>
-                <FormInput
-                  label="อีเมล"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  aria-required="true"
-                  error={registerForm.formState.errors.email?.message}
-                  disabled={pending}
-                  {...registerForm.register("email")}
-                />
-                <FormInput
-                  label="รหัสผ่าน"
-                  type="password"
-                  autoComplete="new-password"
-                  aria-required="true"
-                  hint="อย่างน้อย 12 ตัวอักษร พร้อมตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข"
-                  error={registerForm.formState.errors.password?.message}
-                  disabled={pending}
-                  {...registerForm.register("password")}
-                />
-                <FormInput
-                  label="ชื่อของคุณ"
-                  autoComplete="name"
-                  aria-required="true"
-                  error={registerForm.formState.errors.display_name?.message}
-                  disabled={pending}
-                  {...registerForm.register("display_name")}
-                />
-                <FormInput
-                  label="ชื่อองค์กร"
-                  autoComplete="organization"
-                  aria-required="true"
-                  hint="ชื่อฟาร์มหรือองค์กรของคุณ"
-                  error={registerForm.formState.errors.organization_name?.message}
-                  disabled={pending}
-                  {...registerForm.register("organization_name")}
-                />
-                <Button
-                  className="as-auth-submit"
-                  type="submit"
-                  size="lg"
-                  isLoading={registerForm.formState.isSubmitting}
-                  loadingLabel="กำลังสร้างบัญชี…"
-                >
-                  สร้างบัญชี
-                </Button>
-              </form>
+              <RegistrationFields form={registerForm} />
             ) : (
-              <form className="as-auth-form" noValidate onSubmit={loginForm.handleSubmit(login)}>
+              <form className="as-auth-form" method="post" noValidate onSubmit={loginForm.handleSubmit(login)}>
                 <FormInput
                   label="อีเมล"
                   type="email"

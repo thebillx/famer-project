@@ -107,11 +107,12 @@ test("global app colors are declared in the root token block", async () => {
   expect(rawColors).toEqual([]);
 });
 
-test("public auth frame is Thai-first, sample-safe, and separate from app navigation", async ({ page }) => {
+test("public auth frame is Thai-first, sample-safe, and separate from app navigation", async ({ page, baseURL }) => {
+  const appOrigin = new URL(baseURL!).origin;
   const offOriginRequests: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.origin !== "http://localhost:3000") offOriginRequests.push(request.url());
+    if (url.origin !== appOrigin) offOriginRequests.push(request.url());
   });
 
   await page.goto("/login");

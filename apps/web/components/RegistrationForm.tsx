@@ -1,0 +1,132 @@
+"use client";
+
+import { clearTenantAuthCache, emailSchema, schemaResolver } from "../lib/auth-forms";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { useForm, type UseFormReturn } from "react-hook-form";
+import { z } from "zod";
+import { Button } from "./Button";
+import { FormInput } from "./Primitives";
+import { apiFetch } from "../lib/api";
+
+const REGISTER_FAILURE = "สร้างบัญชีไม่สำเร็จ กรุณาตรวจสอบข้อมูลและลองอีกครั้ง";
+
+const registrationSchema = z.object({
+  email: emailSchema,
+  password: z
+    .string()
+    .min(12, "รหัสผ่านต้องมีอย่างน้อย 12 ตัวอักษร")
+    .regex(/[A-Z]/, "รหัสผ่านต้องมีตัวพิมพ์ใหญ่อย่างน้อย 1 ตัว")
+    .regex(/[a-z]/, "รหัสผ่านต้องมีตัวพิมพ์เล็กอย่างน้อย 1 ตัว")
+    .regex(/[0-9]/, "รหัสผ่านต้องมีตัวเลขอย่างน้อย 1 ตัว"),
+  display_name: z.string().trim().min(1, "กรุณากรอกชื่อของคุณ"),
+  organization_name: z.string().trim().min(1, "กรุณากรอกชื่อองค์กร")
+});
+
+type RegistrationValues = z.infer<typeof registrationSchema>;
+
+export function useRegistrationForm(): UseFormReturn<RegistrationValues> {
+  return useForm<RegistrationValues>({
+    resolver: schemaResolver(registrationSchema),
+    mode: "onBlur",
+    reValidateMode: "onChange",
+    defaultValues: {
+      email: "",
+      password: "",
+      display_name: "",
+      organization_name: ""
+    }
+  });
+}
+
+type PendingProps = { onPendingChange?: (pending: boolean) => void };
+
+export function RegistrationForm(props: PendingProps) {
+  const form = useRegistrationForm();
+  return <RegistrationFields form={form} {...props} />;
+}
+
+export function RegistrationFields({ form, onPendingChange }: PendingProps & { form: UseFormReturn<RegistrationValues> }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const pending = form.formState.isSubmitting;
+
+  useEffect(() => {
+    onPendingChange?.(pending);
+  }, [onPendingChange, pending]);
+
+  async function register(values: RegistrationValues) {
+    form.clearErrors("root.server");
+    try {
+      await apiFetch("/api/v1/auth/register", {
+        method: "POST",
+        body: JSON.stringify(values)
+      });
+      clearTenantAuthCache(queryClient);
+      router.push("/farms");
+    } catch {
+      form.setError("root.server", { type: "server", message: REGISTER_FAILURE });
+    }
+  }
+
+  const serverError = form.formState.errors.root?.server?.message;
+
+  return (
+    <form className="as-auth-form" method="post" noValidate onSubmit={form.handleSubmit(register)}>
+      <div className="as-registration-fields">
+        <FormInput
+          label="อีเมล"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          aria-required="true"
+          error={form.formState.errors.email?.message}
+          disabled={pending}
+          {...form.register("email")}
+        />
+        <FormInput
+          label="รหัสผ่าน"
+          type="password"
+          autoComplete="new-password"
+          aria-required="true"
+          hint="อย่างน้อย 12 ตัวอักษร พร้อมตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข"
+          error={form.formState.errors.password?.message}
+          disabled={pending}
+          {...form.register("password")}
+        />
+        <FormInput
+          label="ชื่อของคุณ"
+          autoComplete="name"
+          aria-required="true"
+          error={form.formState.errors.display_name?.message}
+          disabled={pending}
+          {...form.register("display_name")}
+        />
+        <FormInput
+          label="ชื่อองค์กร"
+          autoComplete="organization"
+          aria-required="true"
+          hint="ชื่อฟาร์มหรือองค์กรของคุณ"
+          error={form.formState.errors.organization_name?.message}
+          disabled={pending}
+          {...form.register("organization_name")}
+        />
+        {serverError ? (
+          <p className="as-server-error" role="alert">
+            {serverError}
+          </p>
+        ) : null}
+      </div>
+      <Button
+        className="as-auth-submit"
+        type="submit"
+        size="lg"
+        isLoading={pending}
+        loadingLabel="กำลังสร้างบัญชี…"
+      >
+        สร้างบัญชี
+      </Button>
+    </form>
+  );
+}

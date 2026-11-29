@@ -11,7 +11,7 @@ export type FlightMode = "static" | "loading" | "live" | "failed";
 
 const reloadKey = "agriscope.home-flight.position";
 const sceneUrl = "/cinematic/home-scene.js";
-const protectedInput = "input,textarea,select,button,summary,[contenteditable]:not([contenteditable=false]),[role=slider]";
+const protectedInput = "input,textarea,select,button:not([data-signup-trigger]),summary,[contenteditable]:not([contenteditable=false]),[role=slider]";
 
 function evidenceFragment() {
   return location.hash === "#results" || location.hash === "#field";
@@ -50,6 +50,7 @@ export function bindHomeFlight(
   let approachingEvidence = false;
   let touch: { id: number; x: number; y: number; owned: boolean } | null = null;
 
+  const modalOpen = () => document.querySelector("dialog[open]") !== null;
   const canAnimate = () => !staticRequested && !reduced.matches && !failed;
   const stageAtTop = () => Math.abs(section.getBoundingClientRect().top) <= 1;
   const zoomed = () => Math.abs((window.visualViewport?.scale ?? 1) - 1) > .01;
@@ -121,6 +122,7 @@ export function bindHomeFlight(
   }
 
   function onScroll() {
+    if (modalOpen()) return;
     if (stageAtTop()) {
       approachingEvidence = false;
       // After returning with the mouse, navigation keys belong to the visible story.
@@ -153,13 +155,13 @@ export function bindHomeFlight(
     stopScene();
     updateProgress(0);
     onMode(failed ? "failed" : "static");
-    if (midStory) openEvidence();
+    if (midStory && !modalOpen()) openEvidence();
   }
 
   // Return how much of this event belongs to the story. A crossing gesture's
   // remaining distance is carried into the document without an extra wheel tick.
   function advance(change: number, pixels: number, event: Event) {
-    if (!event.cancelable || !change || !canAnimate() || !stageAtTop() || zoomed()) return false;
+    if (!event.cancelable || !change || modalOpen() || !canAnimate() || !stageAtTop() || zoomed()) return false;
     if (change > 0 && progress === 1) { approachingEvidence = true; return false; }
     if (change < 0 && progress === 0) return false;
     event.preventDefault();
@@ -197,10 +199,14 @@ export function bindHomeFlight(
       if (!(target instanceof Element) || target.closest(protectedInput) ||
           target.getBoundingClientRect().top < window.innerHeight || !stageAtTop()) return;
     }
-    if (event.key === " " && event.target instanceof Element && event.target.closest("a")) return;
+    if (event.key === " " && event.target instanceof Element && event.target.closest("a,button")) return;
     const steps: Record<string, number> = { ArrowDown: .04, ArrowUp: -.04, PageDown: .2, PageUp: -.2, " ": event.shiftKey ? -.2 : .2 };
     const change = steps[event.key];
-    if (change) advance(change, Math.sign(change) * (Math.abs(change) === .04 ? 40 : .875 * section.clientHeight), event);
+    if (change && advance(change, Math.sign(change) * (Math.abs(change) === .04 ? 40 : .875 * section.clientHeight), event)) {
+      if (change < 0 && event.target instanceof Element && event.target.closest("[data-signup-trigger]")) {
+        section.querySelector<HTMLElement>("#main-content")?.focus({ preventScroll: true });
+      }
+    }
   }
 
   function startTouch(event: TouchEvent) {
@@ -210,7 +216,7 @@ export function bindHomeFlight(
   }
 
   function moveTouch(event: TouchEvent) {
-    if (!touch || event.defaultPrevented || event.touches.length !== 1 || !canAnimate() || zoomed()) { touch = null; return; }
+    if (!touch || event.defaultPrevented || event.touches.length !== 1 || modalOpen() || !canAnimate() || zoomed()) { touch = null; return; }
     const point = event.touches[0];
     if (point.identifier !== touch.id) return;
     const pixels = touch.y - point.clientY;
@@ -260,10 +266,14 @@ export function bindHomeFlight(
     openEvidence();
     const fragment = location.hash;
     // Some browsers perform the initial native fragment jump after hydration.
-    // Only correct their focus on the fragment itself, never a reader's later choice.
+    // A history traversal may also restore the previous registration link's scroll
+    // after pageshow while focus stays on the archive heading.
     function settleInitialFragment() {
       fragmentFrame = window.requestAnimationFrame(() => {
-        if (location.hash === fragment && document.activeElement === document.getElementById(fragment.slice(1))) openEvidence();
+        const focused = document.activeElement;
+        if (location.hash === fragment && (focused === document.getElementById(fragment.slice(1)) || focused === heading())) {
+          openEvidence();
+        }
       });
     }
     if (document.readyState === "complete") settleInitialFragment();

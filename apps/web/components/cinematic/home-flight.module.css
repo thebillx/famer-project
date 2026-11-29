@@ -176,6 +176,194 @@
   font-size: .875rem;
 }
 
+.fieldActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem 1.15rem;
+  margin-top: 1rem;
+}
+
+.fieldActions .signupAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  min-height: 46px;
+  padding: .55rem 1.2rem;
+  border: 1px solid transparent;
+  border-radius: 99rem;
+  background: var(--as-map-boundary);
+  color: var(--as-primary-strong);
+  text-shadow: none;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fieldActions .signupAction:hover {
+  background: #fff2bc;
+}
+
+.fieldLink {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  font-size: .9rem;
+  text-decoration: underline;
+  text-underline-offset: .24em;
+}
+
+.journey[data-registering] .overlay {
+  opacity: 0;
+}
+
+:global(html):has(.signupDialog[open]) {
+  overflow: hidden;
+}
+
+.signupDialog {
+  --panel-space: clamp(1.25rem, 2.5vw, 2rem);
+  width: clamp(20rem, 30vw, 23rem);
+  max-height: calc(var(--keyboard-height, 100dvh) - 2rem);
+  bottom: var(--keyboard-inset, 0px);
+  margin: auto clamp(1rem, 2vw, 2rem) auto auto;
+  padding: 0;
+  border: 1px solid var(--as-glass-edge);
+  border-radius: var(--as-radius-xl);
+  box-shadow: var(--as-glass-shadow);
+  background: var(--as-auth-panel);
+  color: var(--as-on-primary);
+  font-family: var(--as-font-ui);
+  overflow: hidden;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.signupDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--panel-space) max(var(--panel-space), env(safe-area-inset-bottom));
+}
+
+.signupDialog::backdrop {
+  background: rgb(3 15 11 / 24%);
+}
+
+.dialogHeader {
+  display: flex;
+  flex: none;
+  padding: var(--panel-space) var(--panel-space) 0;
+  justify-content: space-between;
+  gap: .75rem;
+  align-items: center;
+}
+
+.dialogHeader h2 {
+  margin: 0;
+  font-size: clamp(1.65rem, 2.5vw, 2.1rem);
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--as-glass-edge);
+  border-radius: 50%;
+  color: inherit;
+  font: 1.5rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.dialogIntro {
+  margin: .25rem 0 0;
+  color: var(--as-proof-text-strong);
+  font-size: .9375rem;
+  line-height: 1.55;
+}
+
+.signupDialog :global(.as-auth-form) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 1rem;
+  gap: .75rem;
+}
+
+.signupDialog :global(.as-registration-fields) {
+  min-height: 0;
+  padding: 5px;
+  margin: -5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.signupDialog :global(.as-auth-submit) {
+  flex: none;
+}
+
+.signupCredit {
+  position: absolute;
+  z-index: 2;
+  left: max(var(--gutter), env(safe-area-inset-left));
+  bottom: max(1.5rem, env(safe-area-inset-bottom));
+  padding: .2rem .65rem;
+  border-radius: 99rem;
+  background: rgb(4 19 14 / 80%);
+  color: #fff2c6;
+  font-size: .875rem;
+}
+
+@media (min-width: 23rem) and (max-width: 42rem) {
+  .signupDialog :global(.as-registration-fields) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .signupDialog :global(.as-registration-fields) > * { grid-column: 1 / -1; }
+  .signupDialog :global(.as-field:has(input[autocomplete="name"])),
+  .signupDialog :global(.as-field:has(input[autocomplete="organization"])) { grid-column: auto; }
+}
+
+@media (max-width: 42rem) {
+  .signupDialog {
+    inset: auto 0 var(--keyboard-inset, 0px);
+    width: 100%;
+    max-width: none;
+    max-height: min(61dvh, calc(var(--keyboard-height, 100dvh) - 2rem));
+    margin: 0;
+    border-radius: 1.25rem 1.25rem 0 0;
+  }
+}
+
+/* Keep the same bend in the river and the same plot visible above the mobile sheet. */
+@media (max-width: 42rem) and (orientation: portrait) {
+  .journey[data-registering] .viewer { transform: translateY(-27dvh); }
+  .signupCredit {
+    top: max(4.5rem, calc(env(safe-area-inset-top) + 4rem));
+    bottom: auto;
+  }
+}
+
+@media (max-width: 42rem) and (orientation: portrait) and (prefers-reduced-motion: no-preference) {
+  .viewer { transition: transform 220ms ease-out; }
+}
+
+@media (max-height: 32rem) {
+  .signupDialog { max-height: calc(var(--keyboard-height, 100dvh) - 1rem); }
+}
+
+@media (forced-colors: active) {
+  .signupDialog { background: Canvas; color: CanvasText; }
+  .fieldActions .signupAction, .close { border-color: ButtonText; }
+}
+
 .status {
   display: block;
   line-height: 1.5;

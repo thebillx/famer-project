@@ -8,14 +8,18 @@ scene occupies the current viewport. The satellite turns its optical instrument
 towards Earth. The camera continues down through the landscape to the bend in
 a canal beside a rice field. The field view settles before the visitor reaches
 the separate public evidence section. Scrolling in reverse retraces the flight.
-The archive and registration are reachable through ordinary links with reduced
-motion, unavailable graphics or JavaScript disabled.
+Once the camera settles, visitors can open the existing registration form over
+the same field. Closing it returns focus to the invitation. Creating an account
+uses the existing registration endpoint and opens the authenticated farm list.
+Scrolling onwards or choosing the satellite imagery link opens the archive.
+Static visitors have a registration link to `/login?mode=register` that works
+as ordinary navigation when JavaScript is disabled.
 
 The handoff shows two archived Sentinel-2B images over the same Mae Hia analysis
 window on 2 and 12 February 2025. Public images, measurements, source records
 and credit are in `apps/web/public/product/mae-hia/`. The same evidence can be
 opened in a farm's field inspector when its boundary matches that window.
-The registration link opens `/login`; existing accounts use `/login?mode=login`.
+The archive also links to registration at `/login`. Existing accounts use `/login?mode=login`.
 
 The interactive five-shot WebGL journey is available at `/cinematic-lab`.
 The original product overview remains at `/overview`.

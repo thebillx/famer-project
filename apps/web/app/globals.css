@@ -807,6 +807,8 @@ button:disabled {
   margin-top: 22px;
 }
 
+.as-registration-fields { display: grid; gap: inherit; }
+
 .as-auth-form .as-label { color: inherit; }
 .as-auth-form .as-field-hint { color: var(--as-proof-text-strong); }
 .as-auth-form .as-field-message:empty { display: none; }

@@ -158,6 +158,64 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
   });
 }
 
+test("live landed CTA opens a native registration dialog without leaving the field", async ({ page }) => {
+  await page.goto("/");
+  await live(page);
+  await wheel(page, page.viewportSize()!.height * 2.88);
+  await at(page, .96);
+
+  const journey = page.locator("#journey");
+  const trigger = journey.getByRole("button", { name: "สมัครสมาชิก", exact: true });
+  await expect(trigger).toBeVisible();
+  await expect(journey).toHaveAttribute("data-chapter", "landed");
+  const before = await progress(page);
+  await trigger.click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "สมัครสมาชิก", exact: true })).toBeVisible();
+  await expect(journey).toHaveAttribute("data-registering");
+  await expect.poll(() => progress(page)).toBeCloseTo(before, 4);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(journey).toHaveAttribute("data-chapter", "landed");
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(journey).not.toHaveAttribute("data-registering");
+  await expect(trigger).toBeFocused();
+
+  // Someone partway into the archive can still see the field invitation.
+  await wheel(page, page.viewportSize()!.height * .4);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const partialScroll = await page.evaluate(() => window.scrollY);
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await dialog.getByRole("button", { name: "ปิดหน้าต่างสมัครสมาชิก", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(partialScroll);
+  await wheel(page, -partialScroll);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+
+  // Focus restored to the CTA can immediately return to the story.
+  await page.keyboard.press("PageUp");
+  await expect(page.locator("#main-content")).toBeFocused();
+  await expect.poll(() => progress(page)).toBeLessThan(.94);
+  await expect(trigger).toBeHidden();
+});
+
+test("reduced-motion Home keeps the native registration URL on the static handoff", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+
+  const journey = page.locator("#journey");
+  await expect(journey).toHaveAttribute("data-static", "true");
+  const registration = journey.getByRole("link", { name: "สมัครสมาชิก", exact: true });
+  await expect(registration).toBeVisible();
+  await expect(registration).toHaveAttribute("href", "/login?mode=register");
+});
+
 test("a single-finger drag moves through the scene and can reverse", async ({ page }) => {
   await page.setViewportSize(portrait);
   await page.goto("/");
@@ -293,6 +351,15 @@ test.describe("without JavaScript", () => {
     expect(sceneRequests).toEqual([]);
     await registration(page).click();
     await expect(page.getByRole("heading", { name: "เริ่มติดตามแปลงของคุณ" })).toBeVisible();
+  });
+
+  test("keeps the static Home registration anchor accessible", async ({ page }) => {
+    await page.goto("/");
+    const registration = page.locator("#journey").getByRole("link", { name: "สมัครสมาชิก", exact: true });
+    await expect(registration).toHaveAttribute("href", "/login?mode=register");
+    await registration.click();
+    await expect(page).toHaveURL(/\/login\?mode=register$/);
+    await expect(page.getByRole("heading", { name: "เริ่มติดตามแปลงของคุณ", exact: true })).toBeVisible();
   });
 });
 
