@@ -11,7 +11,7 @@ export type FlightMode = "static" | "loading" | "live" | "failed";
 
 const reloadKey = "agriscope.home-flight.position";
 const sceneUrl = "/cinematic/home-scene.js";
-const protectedInput = "input,textarea,select,button:not([data-signup-trigger]),summary,[contenteditable]:not([contenteditable=false]),[role=slider]";
+const protectedInput = "input,textarea,select,button,summary,[contenteditable]:not([contenteditable=false]),[role=slider]";
 
 function savedPosition() {
   const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
@@ -44,7 +44,7 @@ export function bindHomeFlight(
   let frame = 0;
   let fragmentFrame = 0;
   let approachingChapter = false;
-  let touch: { id: number; x: number; y: number; owned: boolean } | null = null;
+  let touch: { id: number; x: number; y: number; owned: boolean; excess: number } | null = null;
 
   const modalOpen = () => document.querySelector("dialog[open]") !== null;
   const canAnimate = () => !staticRequested && !reduced.matches && !failed;
@@ -54,15 +54,13 @@ export function bindHomeFlight(
   const chapterHeading = chapter?.querySelector("h2");
   const archiveHeading = results.querySelector("h2");
   const reading = results.querySelector<HTMLElement>("#field-reading");
-  const cardSignup = chapter?.querySelector<HTMLElement>('a[aria-haspopup="dialog"]');
-  const invitationObserver = new IntersectionObserver(([entry]) => {
-    section.toggleAttribute("data-card-in-view", entry.intersectionRatio >= .25);
-  }, { threshold: .25 });
-  if (cardSignup) invitationObserver.observe(cardSignup);
+  const evidenceDisclosure = results.closest("details");
+  const ending = document.getElementById("start-field");
 
   function updateProgress(next: number) {
     progress = Number(Math.min(1, Math.max(0, next)).toFixed(7));
     section.style.setProperty("--flight-progress", String(progress));
+    section.toggleAttribute("data-settled", progress === 1);
     onProgress(progress);
   }
 
@@ -124,6 +122,9 @@ export function bindHomeFlight(
     if (hash === "#explore-field") {
       destination = chapter;
       focusTarget = chapterHeading;
+    } else if (hash === "#start-field") {
+      destination = ending;
+      focusTarget = ending?.querySelector("h2");
     } else if (hash === "#field-reading" && reading) {
       const details = reading.closest("details");
       if (details) details.open = true;
@@ -131,6 +132,7 @@ export function bindHomeFlight(
     } else if (hash !== "#results" && hash !== "#field") {
       return;
     }
+    if (evidenceDisclosure && (destination === results || destination === reading)) evidenceDisclosure.open = true;
     approachingChapter = false;
     destination?.scrollIntoView({ block: "start", behavior: "instant" });
     focusTarget?.focus({ preventScroll: true });
@@ -171,12 +173,16 @@ export function bindHomeFlight(
     stopScene();
     updateProgress(0);
     onMode(failed ? "failed" : "static");
-    if (midStory && !modalOpen()) openFragment("#results");
+    if (midStory && !modalOpen()) openFragment("#explore-field");
   }
 
   // Return how much of this event belongs to the story. A crossing gesture's
   // remaining distance is carried into the document without an extra wheel tick.
-  function advance(change: number, pixels: number, event: Event) {
+  function scrollDocument(pixels: number) {
+    window.scrollBy({ top: pixels, behavior: "instant" });
+  }
+
+  function advance(change: number, pixels: number, event: Event, carry = scrollDocument) {
     if (!event.cancelable || !change || modalOpen() || !canAnimate() || !stageAtTop() || zoomed()) return false;
     if (change > 0 && progress === 1) { approachingChapter = true; return false; }
     if (change < 0 && progress === 0) return false;
@@ -188,7 +194,7 @@ export function bindHomeFlight(
     if (wanted >= 1) {
       approachingChapter = true;
       const excess = (wanted - 1) / change * pixels;
-      if (excess > 0) window.scrollBy({ top: excess, behavior: "instant" });
+      if (excess > 0) carry(excess);
     }
     return true;
   }
@@ -219,7 +225,7 @@ export function bindHomeFlight(
     const steps: Record<string, number> = { ArrowDown: .04, ArrowUp: -.04, PageDown: .2, PageUp: -.2, " ": event.shiftKey ? -.2 : .2 };
     const change = steps[event.key];
     if (change && advance(change, Math.sign(change) * (Math.abs(change) === .04 ? 40 : .875 * section.clientHeight), event)) {
-      if (change < 0 && event.target instanceof Element && event.target.closest("[data-signup-trigger]")) {
+      if (change < 0 && event.target instanceof Element && event.target.closest('a[href="#explore-field"]')) {
         section.querySelector<HTMLElement>("#main-content")?.focus({ preventScroll: true });
       }
     }
@@ -228,7 +234,7 @@ export function bindHomeFlight(
   function startTouch(event: TouchEvent) {
     const point = event.touches[0];
     touch = event.touches.length === 1 && inStory(event.target) && canAnimate() && stageAtTop() && !zoomed()
-      ? { id: point.identifier, x: point.clientX, y: point.clientY, owned: false } : null;
+      ? { id: point.identifier, x: point.clientX, y: point.clientY, owned: false, excess: 0 } : null;
   }
 
   function moveTouch(event: TouchEvent) {
@@ -240,14 +246,22 @@ export function bindHomeFlight(
     touch.x = point.clientX;
     touch.y = point.clientY;
     if (Math.abs(horizontal) > Math.abs(pixels)) return;
-    const captured = advance(pixels / (1.5 * section.clientHeight), pixels, event);
-    if (captured) touch.owned = true;
-    else if (touch.owned && event.cancelable) {
-      // The browser cannot restart a native pan midway through a canceled touch.
-      // Carry only this already-owned contact. The next gesture is fully native.
+    const contact = touch;
+    // WebKit shifts touch coordinates if the document moves beneath a canceled
+    // pan. Carry this contact's excess on lift; new pans are immediately native.
+    const remaining = pixels + contact.excess;
+    contact.excess = 0;
+    if (advance(remaining / (1.5 * section.clientHeight), remaining, event, excess => { contact.excess = excess; })) {
+      contact.owned = true;
+    } else if (contact.owned && event.cancelable) {
       event.preventDefault();
-      window.scrollBy({ top: pixels, behavior: "instant" });
+      if (progress === 1) contact.excess = Math.max(0, remaining);
     }
+  }
+
+  function endTouch() {
+    if (touch?.excess) scrollDocument(touch.excess);
+    touch = null;
   }
 
   function remember() {
@@ -264,7 +278,7 @@ export function bindHomeFlight(
   section.addEventListener("wheel", onWheel, { signal, passive: false });
   section.addEventListener("touchstart", startTouch, { signal, passive: true });
   section.addEventListener("touchmove", moveTouch, { signal, passive: false });
-  section.addEventListener("touchend", () => { touch = null; }, { signal });
+  section.addEventListener("touchend", endTouch, { signal });
   section.addEventListener("touchcancel", () => { touch = null; }, { signal });
   window.addEventListener("keydown", onKey, { signal });
   window.addEventListener("scroll", onScroll, { signal, passive: true });
@@ -275,7 +289,7 @@ export function bindHomeFlight(
   canvas.addEventListener("webglcontextlost", fail, { signal });
 
   if (restored) {
-    if (location.hash === "#field-reading") openFragment(location.hash);
+    if (["#results", "#field", "#field-reading"].includes(location.hash)) openFragment(location.hash);
     window.scrollTo({ top: restored.scrollY, behavior: "instant" });
   } else if (location.hash) {
     const fragment = location.hash;
@@ -299,7 +313,6 @@ export function bindHomeFlight(
   onMotionChange();
 
   return () => {
-    invitationObserver.disconnect();
     events.abort();
     window.cancelAnimationFrame(fragmentFrame);
     stopScene();

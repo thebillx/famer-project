@@ -1,62 +1,38 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import archive from "../../public/product/mae-hia/manifest.json";
+import { MaeHiaWindowImage } from "../MaeHiaEvidence";
 import styles from "./field-explore.module.css";
 
-type FieldExploreCard = {
-  id: string;
-  art: "field" | "diptych" | "ndvi";
-  label: string;
-  title: string;
-  description: string;
-  action: string;
-  href: string;
-  credit?: string;
-  featured?: boolean;
-};
-
-const cards: readonly FieldExploreCard[] = [
+const cards = [
   {
     id: "your-field",
-    art: "field",
-    label: "ภาพจำลอง",
-    title: "เริ่มจากขอบเขตแปลง",
-    description: "สร้างฟาร์มและวาดขอบเขตแปลงของคุณบนแผนที่",
-    action: "สมัครสมาชิก",
-    href: "/login?mode=register",
-    featured: true,
+    label: "ขอบเขตแปลง · ภาพจำลอง",
+    title: "วาดขอบแปลงตามแนวคันนา",
+    description: "ปักหมุดตามมุมแปลงบนแผนที่ เพื่อให้ทุกครั้งที่ดาวเทียมผ่าน คุณกลับมาดูผืนนาผืนเดิมได้",
   },
   {
     id: "mae-hia-archive",
-    art: "diptych",
     label: "ภาพถ่ายจริง · Sentinel-2B",
-    title: "ดูภาพจริงจากแม่เหียะ",
-    description: "เปรียบเทียบพื้นที่เดียวกันจากสองวัน พร้อมตรวจที่มาของภาพ",
-    action: "เปิดภาพแม่เหียะ",
+    title: "พื้นที่เดิม ห่างกันสิบวัน",
+    description: "กรอบสีทองบนภาพแม่เหียะทั้งสองใบแสดงพื้นที่เดียวกันที่เราใช้วัดค่าเฉลี่ย",
+    action: "เปิดภาพและดูที่มา",
     href: "#results",
-    credit: archive.attribution,
   },
   {
     id: "read-ndvi",
-    art: "ndvi",
     label: "ดัชนีพืชพรรณ · แม่เหียะ",
-    title: "อ่านค่า NDVI สองวัน",
-    description: "NDVI ช่วยอ่านความต่างของการสะท้อนแสงพืช ไม่ได้บอกสาเหตุเพียงลำพัง",
-    action: "อ่านวิธีตีความ",
+    title: "ดูว่าค่าเฉลี่ยเปลี่ยนแค่ไหน",
+    description: "อ่านค่าเฉลี่ย NDVI ของพื้นที่เดียวกันควบคู่กับภาพถ่าย หากเห็นจุดที่น่าสงสัย ให้ลงไปตรวจสภาพพืชที่แปลง",
+    action: "ดูวิธีอ่านค่า NDVI",
     href: "#field-reading",
-    credit: archive.attribution,
   },
 ] as const;
 
-const archiveDate = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const archiveDates = archive.observations.map((observation) => archiveDate.format(new Date(observation.date)));
-const comparison = archive.comparison ?? null;
-const ndviDifference = comparison
-  ? Math.abs(comparison.deltaNdvi) < 0.001
-    ? "ต่างกันน้อยกว่า 0.001"
-    : `ต่างกัน ${Math.abs(comparison.deltaNdvi).toFixed(3)}`
-  : null;
+const formatDate = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const dates = archive.observations.map(observation => formatDate.format(new Date(observation.date)));
+const comparison = archive.comparison;
 
 export function LandedFieldFrame({ alt = "" }: { alt?: string }) {
   return <picture>
@@ -65,153 +41,179 @@ export function LandedFieldFrame({ alt = "" }: { alt?: string }) {
   </picture>;
 }
 
-export function FieldExplore({ onRegister }: { onRegister: (event: MouseEvent<HTMLAnchorElement>) => void }) {
+function ArchivePhotos() {
+  return <div className={styles.diptych}>
+    {archive.observations.map((observation, index) => <figure key={observation.date}>
+      <MaeHiaWindowImage observation={observation} />
+      <figcaption><time dateTime={observation.date}>{dates[index]}</time></figcaption>
+    </figure>)}
+  </div>;
+}
+
+function NdviReading() {
+  if (!comparison) return <p className={styles.readings}>ยังมีจุดภาพที่วัดได้ทั้งสองวันไม่เพียงพอสำหรับเปรียบเทียบ</p>;
+  const difference = Math.abs(comparison.deltaNdvi);
+  return <div className={styles.readings}>
+    <p>ค่าเฉลี่ย NDVI ในกรอบวิเคราะห์</p>
+    <dl className={styles.values}>
+      {[comparison.beforeNdvi, comparison.afterNdvi].map((value, index) =>
+        <div key={archive.observations[index].date}>
+          <dt><time dateTime={archive.observations[index].date}>{dates[index]}</time></dt>
+          <dd>{value.toFixed(3)}</dd>
+        </div>
+      )}
+    </dl>
+    <p className={styles.delta}>{difference < .001 ? "ต่างกันน้อยกว่า 0.001" : `ต่างกัน ${difference.toFixed(3)}`} ก่อนปัดเศษ</p>
+  </div>;
+}
+
+type RailPosition = { current: number; previous: number | null; next: number | null };
+
+export function FieldExplore() {
+  const chapter = useRef<HTMLElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLUListElement>(null);
-  const [edges, setEdges] = useState<{ start: boolean; end: boolean } | null>(null);
+  const stops = useRef<number[]>([]);
+  const [position, setPosition] = useState<RailPosition | null>(null);
 
-  function measure() {
+  useLayoutEffect(() => {
+    const section = chapter.current;
+    const panel = stage.current;
     const row = track.current;
-    if (!row) return;
-    const start = row.scrollLeft <= 1;
-    const end = row.scrollLeft >= row.scrollWidth - row.clientWidth - 1;
-    setEdges(previous => previous?.start === start && previous.end === end ? previous : { start, end });
-  }
+    if (!section || !panel || !row || new URLSearchParams(location.search).get("motion") === "reduce") return;
 
-  useEffect(() => {
-    const row = track.current;
-    if (!row) return;
+    const eligible = window.matchMedia("(prefers-reduced-motion: no-preference) and (min-height: 34rem)");
+    let previousPosition: RailPosition | null = null;
+    let measured = false;
+
+    function synchronize() {
+      if (!section || !row || !stops.current.length) return;
+      const distance = Math.min(stops.current[stops.current.length - 1], Math.max(0, -section.getBoundingClientRect().top));
+      if (Math.abs(row.scrollLeft - distance) > .5) row.scrollLeft = distance;
+      const found: RailPosition = { current: 0, previous: null, next: null };
+      for (const [index, stop] of stops.current.entries()) {
+        if (Math.abs(stop - distance) < Math.abs(stops.current[found.current] - distance)) found.current = index;
+        if (stop < distance - 1) found.previous = index;
+        if (stop > distance + 1 && found.next === null) found.next = index;
+      }
+      if (previousPosition?.current !== found.current || previousPosition.previous !== found.previous || previousPosition.next !== found.next) {
+        previousPosition = found;
+        setPosition(found);
+      }
+    }
+
+    function measure() {
+      if (!section || !panel || !row) return;
+      const items = Array.from(row.children) as HTMLElement[];
+      const wasPinned = stops.current.length > 0;
+      const bounds = section.getBoundingClientRect();
+      // Keep the same card in view when the reader changes motion or rotates the device.
+      const readingChapter = measured && bounds.top <= 1 && bounds.bottom >= window.innerHeight / 2;
+      const stackedIndex = readingChapter && !wasPinned && eligible.matches
+        ? items.findIndex(item => item.getBoundingClientRect().bottom >= window.innerHeight / 2)
+        : -1;
+      const pinnedIndex = readingChapter && wasPinned ? previousPosition?.current : undefined;
+      measured = true;
+      section.toggleAttribute("data-pinned", eligible.matches);
+      if (eligible.matches && panel.offsetHeight <= window.innerHeight + 1) {
+        const maximum = row.scrollWidth - row.clientWidth;
+        if (maximum > 0) {
+          stops.current = items.map(item => Math.min(maximum, item.offsetLeft - items[0].offsetLeft));
+          stops.current[items.length - 1] = maximum;
+          section.style.setProperty("--rail-travel", maximum + "px");
+          if (stackedIndex >= 0) {
+            window.scrollTo({ top: window.scrollY + section.getBoundingClientRect().top + stops.current[stackedIndex], behavior: "instant" });
+          }
+          synchronize();
+          return;
+        }
+      }
+      section.removeAttribute("data-pinned");
+      section.style.removeProperty("--rail-travel");
+      row.scrollLeft = 0;
+      stops.current = [];
+      previousPosition = null;
+      setPosition(null);
+      if (pinnedIndex !== undefined) items[pinnedIndex].scrollIntoView({ block: "center", behavior: "instant" });
+    }
+
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    return () => observer.disconnect();
+    observer.observe(panel);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", synchronize, { passive: true });
+    eligible.addEventListener("change", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", synchronize);
+      eligible.removeEventListener("change", measure);
+    };
   }, []);
 
-  function navigate(key: string, focusedCard?: Element | null) {
-    const row = track.current;
-    if (!row) return;
-    const items = Array.from(row.children) as HTMLElement[];
-    const maximum = row.scrollWidth - row.clientWidth;
-    // On a wide screen several cards share the last reachable snap position.
-    const stops = items.map(item => Math.min(item.offsetLeft - items[0].offsetLeft, maximum));
-    let left: number;
-    if (focusedCard) {
-      const current = items.indexOf(focusedCard as HTMLElement);
-      const index = key === "Home" ? 0 : key === "End" ? items.length - 1
-        : Math.max(0, Math.min(items.length - 1, current + (key === "ArrowLeft" ? -1 : 1)));
-      left = stops[index];
-      items[index].querySelector("a")?.focus({ preventScroll: true });
-    } else if (key === "ArrowRight") {
-      left = stops.find(stop => stop > row.scrollLeft + 1) ?? maximum;
-    } else if (key === "ArrowLeft") {
-      left = stops.reverse().find(stop => stop < row.scrollLeft - 1) ?? 0;
-    } else {
-      left = key === "Home" ? 0 : maximum;
-    }
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    row.scrollTo({ left, behavior: reduced ? "instant" : "smooth" });
+  function goToCard(index: number | null | undefined, behavior: ScrollBehavior = "instant") {
+    const section = chapter.current;
+    if (!section || index == null) return;
+    const distance = stops.current[index];
+    if (distance === undefined) return;
+    window.scrollTo({ top: window.scrollY + section.getBoundingClientRect().top + distance, behavior });
   }
 
-  function handleTrackKeyDown(event: KeyboardEvent<HTMLUListElement>) {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-        !["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
-    event.preventDefault();
-    const focused = event.target instanceof Element ? event.target.closest("li") : null;
-    navigate(event.key, focused);
-    if (!focused && (event.key === "Home" || event.key === "End")) {
-      const edge = event.key === "Home" ? track.current?.firstElementChild : track.current?.lastElementChild;
-      edge?.querySelector("a")?.focus({ preventScroll: true });
+  function onTrackKey(event: KeyboardEvent<HTMLUListElement>) {
+    if (!position || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    let index: number;
+    switch (event.key) {
+      case "ArrowRight": index = position.next ?? cards.length - 1; break;
+      case "ArrowLeft": index = position.previous ?? 0; break;
+      case "Home": index = 0; break;
+      case "End": index = cards.length - 1; break;
+      default: return;
     }
+    event.preventDefault();
+    const item = track.current?.children[index];
+    const target = item?.querySelector<HTMLElement>("a") ?? item?.querySelector<HTMLElement>("h3");
+    target?.focus({ preventScroll: true });
+    goToCard(index);
   }
 
   return (
-    <section id="explore-field" className={styles.section} aria-labelledby="explore-field-title">
-      <div className={styles.intro}>
-        <h2 id="explore-field-title" tabIndex={-1}>จากวงโคจร สู่แปลงของคุณ</h2>
-      </div>
+    <section ref={chapter} id="explore-field" className={styles.section} aria-labelledby="explore-field-title">
+      <div ref={stage} className={styles.stage}>
+        <header className={styles.header}>
+          <h2 id="explore-field-title" tabIndex={-1}><span>จากวงโคจร</span> <span>สู่แปลงของคุณ</span></h2>
+          <div className={styles.controls}>
+            <span className={styles.counter} aria-hidden="true">{String((position?.current ?? 0) + 1).padStart(2, "0")} <i>/</i> 03</span>
+            <button type="button" aria-label="การ์ดก่อนหน้า" aria-controls="field-card-track"
+              aria-disabled={position?.previous == null} onClick={() => goToCard(position?.previous, "smooth")}>←</button>
+            <button type="button" aria-label="การ์ดถัดไป" aria-controls="field-card-track"
+              aria-disabled={position?.next == null} onClick={() => goToCard(position?.next, "smooth")}>→</button>
+          </div>
+        </header>
 
-      <div className={styles.rail} data-hydrated={edges && !(edges.start && edges.end) || undefined}>
-        <button
-          type="button"
-          className={styles.railButton}
-          aria-label="การ์ดก่อนหน้า"
-          disabled={!edges || edges.start}
-          onClick={() => navigate("ArrowLeft")}
-        >
-          <span aria-hidden="true">←</span>
-        </button>
-        <button
-          type="button"
-          className={styles.railButton}
-          aria-label="การ์ดถัดไป"
-          disabled={!edges || edges.end}
-          onClick={() => navigate("ArrowRight")}
-        >
-          <span aria-hidden="true">→</span>
-        </button>
-      </div>
-
-      <ul
-        ref={track}
-        className={styles.track}
-        tabIndex={0}
-        aria-label="เนื้อหาเกี่ยวกับแปลงและภาพดาวเทียม"
-        onKeyDown={handleTrackKeyDown}
-        onScroll={measure}
-      >
-        {cards.map(card => (
-          <li
-            key={card.id}
-            className={styles.card}
-            data-card={card.id}
-            data-featured={card.featured || undefined}
-          >
-            <article className={styles.cardInner} aria-labelledby={`${card.id}-title`}>
-              <figure className={`${styles.media} ${card.art === "field" ? styles.fieldArt : card.art === "diptych" ? styles.diptychArt : styles.ndviArt}`}>
-                {card.art === "field" && <LandedFieldFrame alt="ภาพจำลองแปลงนาริมโค้งน้ำเมื่อกล้องลงถึงแปลง" />}
-                {card.art === "diptych" && (
-                  <div className={styles.diptych} aria-label="ภาพ Sentinel-2B สองวันจากแม่เหียะ">
-                    {archive.observations.map((observation, observationIndex) => (
-                      <div className={styles.archiveFrame} key={observation.date}>
-                        <img src={observation.image} width={archive.context.width} height={archive.context.height}
-                          alt={`ภาพสีธรรมชาติบริเวณหน้าต่างวิเคราะห์แม่เหียะ วันที่ ${archiveDates[observationIndex]}`} loading="lazy" />
-                        <span>{archiveDates[observationIndex]}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {card.art === "ndvi" && (
-                  <div className={styles.ndviArtwork} aria-label="ค่า NDVI จากภาพ Sentinel-2B สองวัน">
-                    {comparison ? <>
-                      <div className={styles.ndviReadout}>
-                        <div><span>{archiveDates[0]}</span><strong>{comparison.beforeNdvi.toFixed(3)}</strong></div>
-                        <div><span>{archiveDates[1]}</span><strong>{comparison.afterNdvi.toFixed(3)}</strong></div>
-                      </div>
-                      <p className={styles.ndviDelta}>ผลต่างระหว่างสองวัน <b>{ndviDifference}</b></p>
-                    </> : <p className={styles.ndviUnavailable}>ยังไม่มีค่าที่วัดได้เพียงพอสำหรับเปรียบเทียบ</p>}
-                  </div>
-                )}
-                {card.art === "field" && <span className={styles.mediaWash} aria-hidden="true" />}
-              </figure>
-              <div className={styles.cardBody}>
-                <p className={styles.cardLabel}>{card.label}</p>
-                <h3 id={`${card.id}-title`}>{card.title}</h3>
+        <ul ref={track} id="field-card-track" className={styles.track} tabIndex={position ? 0 : undefined}
+          aria-label="เนื้อหาเกี่ยวกับแปลงและภาพดาวเทียม" onKeyDown={onTrackKey}>
+          {cards.map((card, index) => <li key={card.id} className={styles.card} data-card={card.id}
+            onFocus={() => goToCard(index)}>
+            <article className={styles.cardInner} aria-labelledby={card.id + "-title"}>
+              <div className={styles.visual}>
+                {card.id === "your-field" && <img className={styles.fieldPhoto} src="/product/sample-field.webp"
+                  width={502} height={365} loading="lazy" alt="ภาพจำลองแปลงนาจากมุมสูง มีเส้นเชื่อมหมุดล้อมพื้นที่ตามคันนา" />}
+                {card.id === "mae-hia-archive" && <ArchivePhotos />}
+                {card.id === "read-ndvi" && <NdviReading />}
+              </div>
+              <div className={styles.body}>
+                <p className={styles.label}>{card.label}</p>
+                <h3 id={card.id + "-title"} tabIndex={-1}>{card.title}</h3>
                 <p className={styles.description}>{card.description}</p>
-                {card.credit && <p className={styles.credit}>{card.credit}</p>}
-                <a
-                  className={styles.action}
-                  aria-haspopup={card.featured ? "dialog" : undefined}
-                  data-action={card.id}
-                  href={card.href}
-                  onClick={card.featured ? onRegister : undefined}
-                >
-                  <span>{card.action}</span>
-                  <span aria-hidden="true">{card.featured ? "→" : "↓"}</span>
-                </a>
+                {"href" in card && <a className={styles.action} data-action={card.id} href={card.href}>
+                  {card.action}<span aria-hidden="true">↓</span>
+                </a>}
+                {card.id !== "your-field" && <p className={styles.credit}>{archive.attribution}</p>}
               </div>
             </article>
-          </li>
-        ))}
-      </ul>
+          </li>)}
+        </ul>
+      </div>
     </section>
   );
 }

@@ -19,22 +19,27 @@ export function matchesMaeHiaWindow(geometry: GeoJsonPolygon) {
     same(ring[i], expected[(start + step * i + expected.length) % expected.length])));
 }
 
+const outline = archive.context.outlinePercent.map(([x, y]) => `${x},${y}`).join(" ");
+
+export function MaeHiaWindowImage({ observation }: { observation: (typeof archive.observations)[number] }) {
+  return <div className={styles.image}>
+    <img src={observation.image} width={archive.context.width} height={archive.context.height}
+      loading="lazy" alt={`ภาพสีธรรมชาติบริเวณแม่เหียะ วันที่ ${displayDate(observation.date)} พร้อมกรอบแสดงพื้นที่วิเคราะห์`} />
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <polygon points={outline} />
+    </svg>
+  </div>;
+}
+
 export function MaeHiaEvidence({ readingAnchor }: { readingAnchor?: string }) {
   const comparison: { beforeNdvi: number; afterNdvi: number; deltaNdvi: number; commonPixels: number; totalPixels: number } | null = archive.comparison;
-  const outline = archive.context.outlinePercent.map(([x, y]) => `${x},${y}`).join(" ");
   return <article className={styles.evidence} aria-label="ภาพ Sentinel-2 สองวันที่แม่เหียะ">
     <p className={styles.source}>ภาพดาวเทียมจริง · Sentinel-2B</p>
     <h2 tabIndex={-1}>แม่เหียะ เชียงใหม่</h2>
     <p className={styles.intro}>กรอบสีทองคือพื้นที่ที่ใช้เปรียบเทียบทั้งสองวัน ภายในกรอบมีทั้งพืชและพื้นผิวอื่น</p>
     <div className={styles.pair}>
       {archive.observations.map((observation, index) => <figure key={observation.date}>
-        <div className={styles.image}>
-          <img src={observation.image} width={archive.context.width} height={archive.context.height}
-            loading="lazy" alt={`ภาพสีธรรมชาติบริเวณแม่เหียะ วันที่ ${displayDate(observation.date)}`} />
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            <polygon points={outline} />
-          </svg>
-        </div>
+        <MaeHiaWindowImage observation={observation} />
         <figcaption><time dateTime={observation.date}>{displayDate(observation.date)}</time>
           {comparison && <strong><span>NDVI </span>{(index === 0 ? comparison.beforeNdvi : comparison.afterNdvi).toFixed(3)}</strong>}
         </figcaption>

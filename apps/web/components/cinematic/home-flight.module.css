@@ -184,26 +184,6 @@
   margin-top: 1rem;
 }
 
-.fieldActions .signupAction {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  min-height: 46px;
-  padding: .55rem 1.2rem;
-  border: 1px solid transparent;
-  border-radius: 99rem;
-  background: var(--as-map-boundary);
-  color: var(--as-primary-strong);
-  text-shadow: none;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.fieldActions .signupAction:hover {
-  background: #fff2bc;
-}
-
 .fieldLink {
   display: inline-flex;
   align-items: center;
@@ -212,10 +192,6 @@
   font-size: .9rem;
   text-decoration: underline;
   text-underline-offset: .24em;
-}
-
-.journey[data-registering] .overlay {
-  opacity: 0;
 }
 
 :global(html):has(.signupDialog[open]) {
@@ -312,18 +288,6 @@
   flex: none;
 }
 
-.signupCredit {
-  position: absolute;
-  z-index: 2;
-  left: max(var(--gutter), env(safe-area-inset-left));
-  bottom: max(1.5rem, env(safe-area-inset-bottom));
-  padding: .2rem .65rem;
-  border-radius: 99rem;
-  background: rgb(4 19 14 / 80%);
-  color: #fff2c6;
-  font-size: .875rem;
-}
-
 @media (min-width: 23rem) and (max-width: 42rem) {
   .signupDialog :global(.as-registration-fields) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .signupDialog :global(.as-registration-fields) > * { grid-column: 1 / -1; }
@@ -342,26 +306,13 @@
   }
 }
 
-/* Keep the same bend in the river and the same plot visible above the mobile sheet. */
-@media (max-width: 42rem) and (orientation: portrait) {
-  .journey[data-registering] .viewer { transform: translateY(-27dvh); }
-  .signupCredit {
-    top: max(4.5rem, calc(env(safe-area-inset-top) + 4rem));
-    bottom: auto;
-  }
-}
-
-@media (max-width: 42rem) and (orientation: portrait) and (prefers-reduced-motion: no-preference) {
-  .viewer { transition: transform 220ms ease-out; }
-}
-
 @media (max-height: 32rem) {
   .signupDialog { max-height: calc(var(--keyboard-height, 100dvh) - 1rem); }
 }
 
 @media (forced-colors: active) {
   .signupDialog { background: Canvas; color: CanvasText; }
-  .fieldActions .signupAction, .close { border-color: ButtonText; }
+  .close { border-color: ButtonText; }
 }
 
 .status {
@@ -410,14 +361,6 @@
 
 .primary span {
   font: 1.3rem/1 system-ui, sans-serif;
-}
-
-.notice {
-  max-width: 65ch;
-  margin-top: .9rem;
-  color: var(--as-ink-muted);
-  font-size: .875rem;
-  line-height: 1.65;
 }
 
 @media (max-aspect-ratio: 1/1) {
@@ -529,11 +472,99 @@
   background: transparent;
 }
 
-.journey[data-chapter="landed"] .viewer canvas,
-.journey[data-chapter="landed"] .viewer > picture {
-  mask-image: linear-gradient(to bottom, black 85%, transparent);
+/* At the end the backdrop is the same rendered camera frame. Keep it stationary
+   while the caption scrolls away, so the canal does not restart at the seam. */
+.journey[data-enhanced][data-settled] .viewer canvas,
+.journey[data-enhanced][data-settled] .viewer > picture { opacity: 0; }
+.journey[data-chapter="landed"] .viewer::after {
+  mask-image: linear-gradient(to bottom, black 82%, transparent);
 }
 
-.journey[data-card-in-view] .fieldActions:not(:focus-within) > * {
-  visibility: hidden;
+/* The archive is optional. The primary scroll path ends at the same field. */
+.archive {
+  position: relative;
+  background: #15291f;
+  color: #f5f4e8;
+  font-family: var(--as-font-ui);
+}
+.archive > summary {
+  min-height: 56px;
+  padding: 1rem clamp(1.2rem, 4vw, 5rem);
+  border-block: 1px solid rgb(234 228 195 / 24%);
+  color: #e2e5d2;
+  cursor: pointer;
+}
+.archive > summary:hover { color: #fff2bf; }
+.results { color: var(--as-ink); }
+
+.ending {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: 100svh;
+  padding: max(3rem, 6vh) clamp(1.25rem, 6vw, 6.5rem) max(1rem, env(safe-area-inset-bottom));
+  background: linear-gradient(90deg, rgb(6 19 13 / 88%), rgb(6 20 14 / 62%) 42%, transparent 77%),
+    linear-gradient(0deg, rgb(5 15 11 / 80%), transparent 40%);
+  color: #f8f7ec;
+  font-family: var(--as-font-ui);
+}
+.endingCopy { align-self: center; max-width: 32rem; }
+.endingCopy h2 {
+  margin: 0;
+  width: fit-content;
+  font-size: clamp(3.1rem, 6.2vw, 6.8rem);
+  font-weight: 650;
+  letter-spacing: -.045em;
+  line-height: 1.04;
+}
+.endingCopy .credit { margin-bottom: clamp(.7rem, 1.9vw, 2.25rem); }
+.endingCopy h2:focus-visible { outline-offset: .35rem; }
+.endingCopy p {
+  max-width: 29rem;
+  margin: 1.2rem 0 1.65rem;
+  color: #e3e8da;
+  font-size: clamp(1rem, 1.2vw, 1.2rem);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.accountActions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.accountActions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  min-height: 48px;
+  padding: .55rem 1.45rem;
+  border: 1px solid rgb(241 238 215 / 64%);
+  border-radius: 2rem;
+  background: rgb(9 28 21 / 65%);
+  color: #faf8e9;
+  font-weight: 650;
+}
+.accountActions a:first-child {
+  border-color: transparent;
+  background: var(--as-map-boundary);
+  color: var(--as-primary-strong);
+}
+.accountActions a:first-child:hover { background: #fff2bc; }
+.accountActions a:last-child:hover { background: #344938; }
+.endingFoot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  border-top: 1px solid rgb(242 238 217 / 40%);
+  color: #e2e6d8;
+  font-size: .85rem;
+}
+.endingFoot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: .25em; }
+@media (max-aspect-ratio: 1/1) {
+  .ending {
+    padding-top: 34svh;
+    background: linear-gradient(0deg, rgb(5 18 12 / 95%) 9%, rgb(5 18 12 / 76%) 43%, transparent 77%);
+  }
+  .endingCopy { padding-block: 2rem; }
+}
+@media (forced-colors: active) {
+  .accountActions a { border-color: LinkText; }
 }

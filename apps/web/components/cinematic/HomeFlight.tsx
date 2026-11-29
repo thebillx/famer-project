@@ -32,13 +32,14 @@ function FlightStill({ field = false }: { field?: boolean }) {
   </picture>;
 }
 
-export function HomeFlight({ evidence, children }: { evidence: ReactNode; children: ReactNode }) {
+export function HomeFlight({ evidence }: { evidence: ReactNode }) {
   const journey = useRef<HTMLElement>(null);
   const flight = useRef<HTMLCanvasElement>(null);
   const results = useRef<HTMLElement>(null);
   const signup = useRef<HTMLDialogElement>(null);
-  const returnScroll = useRef(0);
-  const signupTrigger = useRef<HTMLElement>(null);
+  const returnScroll = useRef({ y: 0, height: 0 });
+  const pendingRestore = useRef<AbortController | null>(null);
+  const signupTrigger = useRef<HTMLAnchorElement>(null);
   const [signupOpen, setSignupOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [atField, setAtField] = useState(false);
@@ -79,42 +80,57 @@ export function HomeFlight({ evidence, children }: { evidence: ReactNode; childr
     };
   }, [signupOpen]);
 
-  function openSignup(trigger: HTMLElement) {
-    if (!signup.current?.showModal) {
-      window.location.assign("/login?mode=register");
-      return;
-    }
-    returnScroll.current = window.scrollY;
-    signupTrigger.current = trigger;
+  useLayoutEffect(() => () => pendingRestore.current?.abort(), []);
+
+  function openSignup(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !signup.current?.showModal) return;
+    event.preventDefault();
+    pendingRestore.current?.abort();
+    returnScroll.current = { y: window.scrollY, height: window.visualViewport?.height ?? window.innerHeight };
     signup.current.showModal();
-    if (journey.current?.contains(trigger)) journey.current.scrollIntoView({ block: "start", behavior: "instant" });
     setSignupOpen(true);
   }
 
-  function openFromLink(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    openSignup(event.currentTarget);
+  function closeSignup() {
+    setSignupOpen(false);
+    const trigger = signupTrigger.current;
+    const { y, height } = returnScroll.current;
+    trigger?.focus({ preventScroll: true });
+    const restore = () => window.scrollTo({ top: y, behavior: "instant" });
+    restore();
+    const viewport = window.visualViewport;
+    if (!viewport || viewport.height >= height - 1) return;
+    // Safari can dismiss the keyboard after closing the dialog and shift the
+    // document again. Restore once the original viewport is available.
+    const controller = new AbortController();
+    pendingRestore.current = controller;
+    const options = { signal: controller.signal };
+    const cancel = () => controller.abort();
+    for (const input of ["pointerdown", "wheel", "keydown", "orientationchange"]) {
+      window.addEventListener(input, cancel, { ...options, passive: true });
+    }
+    viewport.addEventListener("resize", () => {
+      if (viewport.height < height - 1) return;
+      window.requestAnimationFrame(() => {
+        if (!controller.signal.aborted && document.activeElement === trigger) restore();
+        cancel();
+      });
+    }, options);
   }
 
   const live = mode === "live";
   const staticMode = mode === "static" || mode === "failed";
   const loading = mode === "loading";
-  const showFieldStill = (loading && chapter.name === "landed") || (staticMode && signupOpen);
+  const showFieldStill = loading && chapter.name === "landed";
   const displayed = live || showFieldStill ? chapter : chapters[0];
-  const stillActions = (
-    <div className={styles.fieldActions}>
-      <a className={styles.signupAction} data-signup-trigger href="/login?mode=register" onClick={openFromLink}>สมัครสมาชิก <span aria-hidden="true">→</span></a>
-      <a className={styles.stillLink} href={mediaRoot + "/field-desktop.jpg"}>ดูภาพนิ่งแปลงนาริมคลอง</a>
-    </div>
-  );
+  const storyLink = <a className={styles.fieldLink} href="#explore-field">ดูวิธีติดตามแปลง <span aria-hidden="true">↓</span></a>;
   return (
     <main>
       <div className={styles.fieldChapters}>
         <div className={styles.landedBackdrop} aria-hidden="true"><LandedFieldFrame /></div>
         <section ref={journey} id="journey" className={styles.journey} aria-labelledby="home-flight-title"
           data-enhanced={live || undefined} data-static={staticMode || mode === "initial" || undefined} data-loading={loading || undefined}
-          data-chapter={displayed.name} data-registering={signupOpen || undefined}>
+          data-chapter={displayed.name}>
           <div className={styles.stage}>
             <header className={styles.masthead}>
               <div className={styles.headerInner}>
@@ -127,7 +143,6 @@ export function HomeFlight({ evidence, children }: { evidence: ReactNode; childr
                 </nav>
               </div>
             </header>
-            {signupOpen && <span className={styles.signupCredit}>ภาพจำลอง</span>}
             <div id="main-content" className={styles.stageContent} tabIndex={-1} role="group" aria-labelledby="home-flight-title">
               <figure id="viewer" className={styles.viewer}>
                 <FlightStill field={showFieldStill} />
@@ -137,31 +152,45 @@ export function HomeFlight({ evidence, children }: { evidence: ReactNode; childr
                   <h1 id="home-flight-title">{displayed.title}</h1>
                   {loading ? <p role="status">กำลังโหลดฉากสำรวจ</p> :
                     <p>{(staticMode || mode === "initial") ? "เลื่อนลงเพื่อสำรวจแปลงและภาพดาวเทียมจริง" : displayed.description}</p>}
-                  {live && displayed.name === "landed" && (
-                    <div className={styles.fieldActions} style={{ visibility: atField ? "visible" : "hidden" }}>
-                      <button type="button" className={styles.signupAction} data-signup-trigger aria-haspopup="dialog" onClick={event => openSignup(event.currentTarget)}>
-                        สมัครสมาชิก <span aria-hidden="true">→</span>
-                      </button>
-                      <a className={styles.fieldLink} href="#explore-field">ดูตัวเลือกสำหรับแปลง <span aria-hidden="true">↓</span></a>
-                    </div>
-                  )}
-                  {staticMode ? stillActions : mode === "initial" ? <noscript>{stillActions}</noscript> : null}
+                  {live && displayed.name === "landed" && atField && storyLink}
+                  {(staticMode || mode === "initial") && <div className={styles.fieldActions}>
+                    {storyLink}
+                    <a className={styles.stillLink} href={mediaRoot + "/field-desktop.jpg"}>ดูภาพนิ่งแปลงนาริมคลอง</a>
+                  </div>}
                   {mode === "failed" && <span className={styles.status} role="status">แสดงภาพนิ่งเนื่องจากเปิดฉากสามมิติไม่ได้</span>}
                 </figcaption>
               </figure>
             </div>
           </div>
         </section>
-        <FieldExplore onRegister={openFromLink} />
+        <FieldExplore />
+        <details className={styles.archive}>
+          <summary>ดูหลักฐานภาพถ่ายดาวเทียมจากแม่เหียะ</summary>
+          <section ref={results} id="results" className={styles.results} tabIndex={-1} aria-label="ตัวอย่างแปลงแม่เหียะ">
+            <div id="field" className={styles.resultsInner} tabIndex={-1}>
+              {evidence}
+              <a className={styles.primary} href="#start-field">เริ่มติดตามแปลงของคุณ <span aria-hidden="true">↓</span></a>
+            </div>
+          </section>
+        </details>
+        <section id="start-field" className={styles.ending} aria-labelledby="start-field-title">
+          <div className={styles.endingCopy}>
+            <div className={styles.credit}>ภาพจำลอง · แปลงนาริมคลอง</div>
+            <h2 id="start-field-title" tabIndex={-1}>เริ่มติดตาม<br />แปลงของคุณ</h2>
+            <p>วาดขอบเขตแปลงของคุณ แล้วใช้ภาพดาวเทียมต่างวันติดตามความเปลี่ยนแปลงในพื้นที่เดิม</p>
+            <div className={styles.accountActions}>
+              <a ref={signupTrigger} href="/login?mode=register" aria-haspopup="dialog" onClick={openSignup}>สมัครสมาชิก <span aria-hidden="true">→</span></a>
+              <a href="/login?mode=login">เข้าสู่ระบบ</a>
+            </div>
+          </div>
+          <div className={styles.endingFoot}>
+            <a href="/overview">เกี่ยวกับ AgriScope</a>
+          </div>
+        </section>
       </div>
       <dialog ref={signup} className={styles.signupDialog} aria-labelledby="signup-title"
         onCancel={event => { if (submitting) event.preventDefault(); }}
-        onClose={() => {
-          setSignupOpen(false);
-          window.scrollTo({ top: returnScroll.current, behavior: "instant" });
-          const trigger = signupTrigger.current?.isConnected ? signupTrigger.current : journey.current?.querySelector<HTMLElement>("[data-signup-trigger]");
-          trigger?.focus({ preventScroll: true });
-        }}>
+        onClose={closeSignup}>
         <div className={styles.dialogHeader}>
           <h2 id="signup-title">สมัครสมาชิก</h2>
           <button type="button" className={styles.close} disabled={submitting} aria-label="ปิดหน้าต่างสมัครสมาชิก"
@@ -172,14 +201,6 @@ export function HomeFlight({ evidence, children }: { evidence: ReactNode; childr
           {signupOpen && <RegistrationForm onPendingChange={setSubmitting} />}
         </div>
       </dialog>
-      <section ref={results} id="results" className={styles.results} tabIndex={-1} aria-label="ตัวอย่างแปลงแม่เหียะ">
-        <div id="field" className={styles.resultsInner} tabIndex={-1}>
-          {evidence}
-          <a className={styles.primary} href="/login">เริ่มติดตามแปลงของคุณ <span aria-hidden="true">→</span></a>
-          <p className={styles.notice}>ภาพแม่เหียะมาจากดาวเทียม Sentinel-2B ซึ่งวัดแสงอาทิตย์ที่สะท้อนจากพื้นผิว</p>
-        </div>
-      </section>
-      {children}
     </main>
   );
 }

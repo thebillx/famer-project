@@ -8,22 +8,23 @@ scene occupies the current viewport. The satellite turns its optical instrument
 towards Earth. The camera continues down through the landscape to the bend in
 a canal beside a rice field. The field view settles before the visitor reaches
 the separate public evidence section. Scrolling in reverse retraces the flight.
-Once the camera settles, visitors can open the existing registration form over
-the same field. Closing it returns focus to the invitation. Creating an account
-uses the existing registration endpoint and opens the authenticated farm list.
-Scrolling onwards brings a horizontal row of field cards into view. Visitors can
-register over the current chapter, open the real Mae Hia archive, or jump to
-its source notes and NDVI reading guide. The row supports horizontal browsing
-and leaves vertical scrolling to the page. The masthead skip link still goes
-directly to the archive.
-Static visitors have a registration link to `/login?mode=register` that works
-as ordinary navigation when JavaScript is disabled.
+After the camera settles, ordinary vertical scrolling carries the visitor through
+three illustrated cards: draw the field boundary, find the same area in two
+Sentinel images, and read the NDVI change before deciding what to inspect.
+Reverse scrolling retraces the cards. On reduced-motion and non-scripted visits,
+the cards can be read in document order. The masthead skip and evidence links
+open the public archive; its details are optional on the main path.
+
+The final field scene offers sign-in and registration together. The sign-in
+link opens the existing login flow. The registration form opens over the field,
+returns focus and scroll to its invitation when closed, and uses the existing
+registration endpoint on submit. Its ordinary link also works without JavaScript.
 
 The handoff shows two archived Sentinel-2B images over the same Mae Hia analysis
 window on 2 and 12 February 2025. Public images, measurements, source records
 and credit are in `apps/web/public/product/mae-hia/`. The same evidence can be
 opened in a farm's field inspector when its boundary matches that window.
-The archive also links to registration at `/login`. Existing accounts use `/login?mode=login`.
+The archive links back to the final invitation at `#start-field`. Existing accounts use `/login?mode=login`.
 
 The interactive five-shot WebGL journey is available at `/cinematic-lab`.
 The original product overview remains at `/overview`.

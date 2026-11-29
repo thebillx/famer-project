@@ -58,12 +58,9 @@ async function mockRegistration(page: Page) {
 
 test("registration submits the four-field auth contract, retries safely, and reaches the authenticated farms route", async ({ page }) => {
   const state = await mockRegistration(page);
-  await page.goto("/");
-  const journey = page.locator("#journey");
-  await expect(journey).toHaveAttribute("data-enhanced", "true", { timeout: 25_000 });
-  await page.mouse.move(180, 320);
-  await page.mouse.wheel(0, page.viewportSize()!.height * 2.88);
-  await journey.getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
+  await page.goto("/#start-field");
+  await expect(page.locator("#start-field h2")).toBeFocused();
+  await page.locator("#start-field").getByRole("link", { name: "สมัครสมาชิก", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   const form = dialog.locator("form");
@@ -90,7 +87,7 @@ test("registration submits the four-field auth contract, retries safely, and rea
   expect(state.payloads).toEqual([registrationValues, registrationValues]);
 });
 
-test("invalid in-scene registration stays local and makes no API request", async ({ page }) => {
+test("invalid registration in the ending scene stays local and makes no API request", async ({ page }) => {
   const apiRequests: string[] = [];
   await page.route("**/api/v1/**", async (route) => {
     apiRequests.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
@@ -98,7 +95,7 @@ test("invalid in-scene registration stays local and makes no API request", async
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.locator("#journey").getByRole("link", { name: "สมัครสมาชิก", exact: true }).click();
+  await page.locator("#start-field").getByRole("link", { name: "สมัครสมาชิก", exact: true }).click();
 
   const form = page.getByRole("dialog").locator("form");
   await form.getByRole("button", { name: "สร้างบัญชี", exact: true }).click();
