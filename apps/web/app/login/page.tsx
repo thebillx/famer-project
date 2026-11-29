@@ -8,6 +8,7 @@ import { useForm } from "react-hook-form";
 import type { FieldError, FieldErrors, FieldValues, Resolver } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "../../components/Button";
+import { AgriScopeWordmark } from "../../components/AgriScopeWordmark";
 import { FormInput } from "../../components/Primitives";
 import { apiFetch } from "../../lib/api";
 
@@ -70,17 +71,6 @@ function schemaResolver<T extends FieldValues>(schema: z.ZodType<T>): Resolver<T
     }
     return { values: {} as T, errors };
   };
-}
-
-function BrandMark() {
-  return (
-    <span className="as-brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 32 32" focusable="false">
-        <path d="M24.8 6.5C16.9 6.7 10.2 10.2 7.7 16c-1.8 4.2.6 8.9 5.2 9.6 4.7.7 8.2-2.4 9-6.5.9-4.5-1.2-7.9 2.9-12.6Z" />
-        <path d="M9.2 23.4c3.2-5.8 6.9-9.4 11.5-12.1M12.1 17.4c1.9.1 3.8.5 5.6 1.2M15.6 13.2c-.1 1.7.1 3.2.6 4.7" />
-      </svg>
-    </span>
-  );
 }
 
 export default function LoginPage() {
@@ -153,11 +143,8 @@ export default function LoginPage() {
       </a>
       <header className="as-auth-header">
         <Link className="as-public-brand" href="/" prefetch={false} aria-label="AgriScope Thailand หน้าหลัก">
-          <BrandMark />
-          <span>
-            <strong>AgriScope</strong>
-            <small>THAILAND · FARM INTELLIGENCE</small>
-          </span>
+          <AgriScopeWordmark reverse />
+          <small className="as-brand-subtitle">THAILAND · FARM INTELLIGENCE</small>
         </Link>
       </header>
 

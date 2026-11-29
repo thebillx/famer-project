@@ -63,46 +63,16 @@
   display: inline-flex;
   min-height: 44px;
   min-width: max-content;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
   color: var(--as-primary);
 }
 
-.brandMark {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 9px;
-  background: var(--as-primary);
-  color: #d8c868;
-}
-
-.brandMark svg {
-  width: 19px;
-  height: 19px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.7;
-}
-
-.brand strong,
-.brand small {
+.brandSubtitle {
   display: block;
-}
-
-.brand strong {
-  font-size: 0.88rem;
-  font-weight: 820;
-  letter-spacing: -0.01em;
-  line-height: 1.15;
-}
-
-.brand small {
-  margin-top: 2px;
+  margin-top: 0;
   color: var(--as-ink-muted);
   font-size: 0.5rem;
   font-weight: 720;
@@ -413,11 +383,15 @@
   color: white;
 }
 
-.previewBrand > span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #d8c868;
+.previewTopbar .previewBrand picture,
+.previewTopbar .previewBrand img {
+  display: block;
+  width: auto;
+  height: 16px;
+}
+
+.previewContext {
+  white-space: nowrap;
 }
 
 .previewStatus {
@@ -1217,7 +1191,7 @@
     gap: 10px;
   }
 
-  .brand small,
+  .brandSubtitle,
   .headerPrimary {
     display: none;
   }
@@ -1340,7 +1314,6 @@
 }
 
 @media (forced-colors: active) {
-  .brandMark,
   .featureIcon,
   .heroFacts span,
   .insightDot {

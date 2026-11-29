@@ -1,47 +1,22 @@
 .brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font: 640 23px/1 system-ui, sans-serif;
-  letter-spacing: -.055em;
+  display: block;
+  flex: none;
 }
-.mark {
-  position: relative;
-  width: 25px;
+
+.brand img {
+  display: block;
+  width: auto;
   height: 25px;
-  border-radius: 50%;
-  border: 1.6px solid #204a37;
-  display: grid;
-  place-items: center;
-}
-.mark::before {
-  content: "";
-  width: 13px;
-  height: 13px;
-  background: #204a37;
-  border-radius: 50%;
-}
-.mark::after {
-  content: "";
-  position: absolute;
-  width: 30px;
-  height: 11px;
-  border: 1.4px solid #204a37;
-  border-radius: 50%;
-  transform: rotate(-42deg);
 }
 
 @media (max-width: 680px) {
-  .brand {
-    font-size: 20px;
-    gap: 8px;
-  }
-  .mark {
-    transform: scale(.88);
+  .brand img {
+    height: 22px;
   }
 }
 
 @media (forced-colors: active) {
-  .mark, .mark::after { border-color: currentColor; }
-  .mark::before { background: currentColor; forced-color-adjust: none; }
+  .brand {
+    background-color: Canvas;
+  }
 }

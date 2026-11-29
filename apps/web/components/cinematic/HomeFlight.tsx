@@ -53,7 +53,7 @@ export function HomeFlight({ evidence, children }: { evidence: ReactNode; childr
         <div className={styles.stage}>
           <header className={styles.masthead}>
             <div className={styles.headerInner}>
-              <AgriScopeWordmark />
+              <AgriScopeWordmark reverse />
               <nav aria-label="เมนูหลัก">
                 <a href="#results" aria-label="ข้ามไปดูแปลงตัวอย่าง">
                   <span><span className={styles.skipPrefix}>ข้ามไป</span>ดูแปลงตัวอย่าง</span> <span aria-hidden="true">↓</span>

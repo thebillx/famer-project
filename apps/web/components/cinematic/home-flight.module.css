@@ -42,12 +42,6 @@
   padding: env(safe-area-inset-top) max(var(--gutter), env(safe-area-inset-right)) 0 max(var(--gutter), env(safe-area-inset-left));
 }
 
-@media (forced-colors: none) {
-  .headerInner > [lang="en"] {
-    filter: brightness(0) invert(1);
-  }
-}
-
 .headerInner nav {
   gap: clamp(.75rem, 2.6vw, 2.75rem);
 }
