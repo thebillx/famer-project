@@ -2,227 +2,87 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AgriScopeWordmark } from "../AgriScopeWordmark";
+import { bindHomeFlight, type FlightMode } from "./home-flight-controls";
 import styles from "./home-flight.module.css";
 
 const mediaRoot = "/cinematic/home-flight";
 const portraitQuery = "(max-aspect-ratio: 1/1)";
-const frameSeconds = 1 / 24;
-const reloadScrollKey = "agriscope.home-flight.scroll-y";
+const chapters = [
+  { start: 0, name: "earth", title: "จากโลกถึงแปลงนา", description: "เลื่อนลงเพื่อตามดาวเทียมสำรวจโลก" },
+  { start: .15, name: "spacecraft", title: "ดาวเทียมในวงโคจร", description: "แผงรับแสงกางออกสองข้างของตัวดาวเทียม" },
+  { start: .38, name: "turn", title: "หันมองโลก", description: "ดาวเทียมค่อย ๆ หมุนให้กล้องสำรวจหันเข้าหาโลก" },
+  { start: .52, name: "orbit", title: "มองลงจากวงโคจร", description: "จากขอบฟ้าโค้งของโลก สู่ผืนดินเบื้องล่าง" },
+  { start: .68, name: "river", title: "ตามแนวสายน้ำ", description: "จากมุมสูง จะเห็นทางน้ำคดเคี้ยวผ่านพื้นที่เกษตร" },
+  { start: .80, name: "field", title: "เข้าใกล้ผืนนา", description: "มุมมองค่อย ๆ ลดระดับลงเข้าหาแปลงริมคลอง" },
+  { start: .90, name: "landed", title: "แปลงนาริมคลอง", description: "เลื่อนต่อเพื่อดูภาพดาวเทียมจริงที่แม่เหียะ" },
+] as const;
 
-function FlightPoster() {
-  return (
-    <picture>
-      <source media={portraitQuery} srcSet={`${mediaRoot}/earth-portrait.jpg`} />
-      <img src={`${mediaRoot}/earth-desktop.jpg`} alt="โลกเมื่อมองจากวงโคจร" fetchPriority="high" />
-    </picture>
-  );
-}
-
-function bindScrollToFilm(section: HTMLElement, stage: HTMLDivElement, player: HTMLVideoElement, reportFailure: () => void) {
-  const portrait = window.matchMedia(portraitQuery);
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const staticRequested = new URLSearchParams(window.location.search).get("motion") === "reduce";
-  const supported = Boolean(player.canPlayType('video/mp4; codecs="avc1.64001f"'));
-  let failed = false;
-  let request = 0;
-  let loadingTimer: number | undefined;
-
-  const evidenceAnchor = () => {
-    const hash = window.location.hash;
-    return hash === "#results" || hash === "#field" ? document.getElementById(hash.slice(1)) : null;
-  };
-
-  function releaseSource() {
-    window.clearTimeout(loadingTimer);
-    player.hidden = true;
-    if (player.hasAttribute("src")) {
-      player.removeAttribute("src");
-      player.load();
-    }
-  }
-
-  function configureMotion(preserveReadingPosition = true) {
-    const enabled = supported && !staticRequested && !reduced.matches && !failed;
-    const before = section.getBoundingClientRect();
-    if (enabled) {
-      delete section.dataset.static;
-      section.dataset.enhanced = "true";
-      schedule();
-    } else {
-      delete section.dataset.enhanced;
-      section.dataset.static = "true";
-      releaseSource();
-      section.style.removeProperty("--flight-progress");
-    }
-    if (!preserveReadingPosition) return;
-    const after = section.getBoundingClientRect();
-    if (before.bottom <= 0 && after.bottom !== before.bottom) {
-      // Keep the same evidence visible when the motion preference changes below the film.
-      window.scrollBy(0, after.bottom - before.bottom);
-    } else if (!enabled && before.bottom > 0 && after.bottom < 0) {
-      document.getElementById("results")?.scrollIntoView();
-    }
-  }
-
-  function fail() {
-    if (!player.hasAttribute("src")) return;
-    failed = true;
-    reportFailure();
-    configureMotion();
-  }
-
-  function showFrame() {
-    if (player.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || player.seeking) return;
-    window.clearTimeout(loadingTimer);
-    player.hidden = false;
-  }
-
-  function sync() {
-    request = 0;
-    if (!section.hasAttribute("data-enhanced")) return;
-    const bounds = section.getBoundingClientRect();
-    const travel = Math.max(1, bounds.height - stage.offsetHeight);
-    const progress = Math.max(0, Math.min(1, -bounds.top / travel));
-    section.style.setProperty("--flight-progress", String(progress));
-
-    const source = `${mediaRoot}/beam-${portrait.matches ? "portrait" : "desktop"}.mp4`;
-    if (player.getAttribute("src") !== source) {
-      if (player.hasAttribute("src")) releaseSource();
-      // Jumping straight to the evidence should cost no video download.
-      if (progress === 0 || bounds.bottom <= 1) return;
-      player.preload = "auto";
-      player.src = source;
-      player.load();
-      // Some mobile data-saving modes leave a paused video waiting indefinitely.
-      loadingTimer = window.setTimeout(fail, 12000);
-      return;
-    }
-
-    if (player.seeking || !Number.isFinite(player.duration) || player.duration <= 0) return;
-    const frames = Math.round(player.duration / frameSeconds);
-    const frame = Math.min(frames - 1, Math.floor(progress * frames));
-    if (Math.floor(player.currentTime / frameSeconds) !== frame) {
-      player.currentTime = (frame + 0.5) * frameSeconds;
-    } else {
-      showFrame();
-    }
-  }
-
-  function schedule() {
-    if (!request) request = window.requestAnimationFrame(sync);
-  }
-
-  function onSeeked() {
-    showFrame();
-    schedule();
-  }
-
-  function rememberScroll() {
-    // The compact server-rendered page may be too short for native reload restoration.
-    try {
-      if (section.dataset.enhanced) sessionStorage.setItem(reloadScrollKey, String(window.scrollY));
-      else sessionStorage.removeItem(reloadScrollKey);
-    } catch { /* Storage can be unavailable in private browsing. */ }
-  }
-
-  function reloadScroll() {
-    try {
-      const saved = sessionStorage.getItem(reloadScrollKey);
-      if (saved !== null && Number.isFinite(Number(saved))) return Number(saved);
-    } catch { /* Fall back to the browser's restored position. */ }
-    return null;
-  }
-
-  const onMotionChange = () => configureMotion();
-  player.addEventListener("loadedmetadata", schedule);
-  player.addEventListener("loadeddata", schedule);
-  player.addEventListener("seeked", onSeeked);
-  player.addEventListener("error", fail);
-  portrait.addEventListener("change", schedule);
-  reduced.addEventListener("change", onMotionChange);
-  window.addEventListener("scroll", schedule, { passive: true });
-  window.addEventListener("resize", schedule);
-  window.addEventListener("pageshow", schedule);
-  window.addEventListener("pagehide", rememberScroll);
-  const initialScroll = window.scrollY;
-  configureMotion(false);
-
-  // A fragment may already have been positioned against the short server-rendered layout.
-  const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-  const target = evidenceAnchor();
-  const saved = navigation?.type === "reload" && section.dataset.enhanced ? reloadScroll() : null;
-  if (target && saved === null) {
-    target.scrollIntoView();
-    target.focus({ preventScroll: true });
-  } else if (window.scrollY !== (saved ?? initialScroll)) {
-    window.scrollTo(0, saved ?? initialScroll);
-  }
-
-  return () => {
-    window.cancelAnimationFrame(request);
-    player.removeEventListener("loadedmetadata", schedule);
-    player.removeEventListener("loadeddata", schedule);
-    player.removeEventListener("seeked", onSeeked);
-    player.removeEventListener("error", fail);
-    portrait.removeEventListener("change", schedule);
-    reduced.removeEventListener("change", onMotionChange);
-    window.removeEventListener("scroll", schedule);
-    window.removeEventListener("resize", schedule);
-    window.removeEventListener("pageshow", schedule);
-    window.removeEventListener("pagehide", rememberScroll);
-    releaseSource();
-  };
+function FlightStill({ field = false }: { field?: boolean }) {
+  const name = field ? "field" : "earth";
+  return <picture>
+    <source media={portraitQuery} srcSet={mediaRoot + "/" + name + "-portrait.jpg"} />
+    <img src={mediaRoot + "/" + name + "-desktop.jpg"} alt={field ? "ภาพจำลองผืนนาริมทางน้ำ" : "โลกเมื่อมองจากวงโคจร"}
+      loading={field ? "lazy" : "eager"} fetchPriority={field ? "auto" : "high"} />
+  </picture>;
 }
 
 export function HomeFlight({ evidence, children }: { evidence: ReactNode; children: ReactNode }) {
   const journey = useRef<HTMLElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
-  const video = useRef<HTMLVideoElement>(null);
-  const [mediaFailed, setMediaFailed] = useState(false);
+  const flight = useRef<HTMLCanvasElement>(null);
+  const results = useRef<HTMLElement>(null);
+  const [mode, setMode] = useState<FlightMode>("static");
+  const [chapter, setChapter] = useState<(typeof chapters)[number]>(chapters[0]);
 
   useLayoutEffect(() => {
-    const section = journey.current;
-    const screen = stage.current;
-    const player = video.current;
-    if (!section || !screen || !player) return;
-
-    return bindScrollToFilm(section, screen, player, () => setMediaFailed(true));
+    if (!journey.current || !flight.current || !results.current) return;
+    return bindHomeFlight(journey.current, flight.current, results.current, (progress) => {
+      setChapter(chapters.reduce((current, next) => progress >= next.start ? next : current, chapters[0]));
+    }, setMode);
   }, []);
 
+  const live = mode === "live";
+  const staticMode = mode === "static" || mode === "failed";
+  const loading = mode === "loading";
+  const showFieldStill = loading && chapter.name === "landed";
+  const displayed = live || showFieldStill ? chapter : chapters[0];
   return (
     <main>
-      <section ref={journey} id="journey" className={styles.journey} aria-labelledby="home-flight-title">
-        <div ref={stage} className={styles.stage}>
+      <section ref={journey} id="journey" className={styles.journey} aria-labelledby="home-flight-title"
+        data-enhanced={live || undefined} data-static={staticMode || undefined} data-loading={loading || undefined}
+        data-chapter={displayed.name}>
+        <div className={styles.stage}>
           <header className={styles.masthead}>
-            <div className={`${styles.shell} ${styles.headerInner}`}>
+            <div className={styles.headerInner}>
               <AgriScopeWordmark />
               <nav aria-label="เมนูหลัก">
-                <a href="#results">ข้ามไปดูแปลงตัวอย่าง <span aria-hidden="true">↓</span></a>
+                <a href="#results" aria-label="ข้ามไปดูแปลงตัวอย่าง">
+                  <span><span className={styles.skipPrefix}>ข้ามไป</span>ดูแปลงตัวอย่าง</span> <span aria-hidden="true">↓</span>
+                </a>
                 <a href="/login?mode=login">เข้าสู่ระบบ</a>
               </nav>
             </div>
           </header>
           <div id="main-content" className={styles.stageContent} tabIndex={-1} role="group" aria-labelledby="home-flight-title">
             <figure id="viewer" className={styles.viewer}>
-              <FlightPoster />
-              <video ref={video} id="flight" muted playsInline preload="none" hidden
-                aria-hidden="true" tabIndex={-1} disablePictureInPicture disableRemotePlayback />
-              <figcaption className={styles.filmCredit}>ลำแสงและแปลงนาเป็นภาพจำลอง</figcaption>
+              <FlightStill field={showFieldStill} />
+              <canvas ref={flight} id="flight" aria-hidden="true" />
+              <figcaption className={styles.overlay}>
+                <div className={styles.credit}><span className={styles.track} aria-hidden="true" />ภาพจำลอง</div>
+                <h1 id="home-flight-title">{displayed.title}</h1>
+                {loading ? <p role="status">กำลังโหลดฉากสำรวจ</p> :
+                  <p>{staticMode ? "เลื่อนลงเพื่อดูภาพดาวเทียมจริงที่แม่เหียะ" : displayed.description}</p>}
+                {staticMode && <a className={styles.stillLink} href={mediaRoot + "/field-desktop.jpg"}>ดูภาพนิ่งแปลงนาริมคลอง</a>}
+                {mode === "failed" && <span className={styles.status} role="status">แสดงภาพนิ่งเนื่องจากเปิดฉากสามมิติไม่ได้</span>}
+              </figcaption>
             </figure>
-            <div className={styles.overlay}>
-              <h1 id="home-flight-title">จากโลกถึงแปลงนา</h1>
-              <p className={styles.prompt}>เลื่อนลงเพื่อตามดาวเทียมไปยังแปลงนา</p>
-            </div>
           </div>
         </div>
       </section>
-      <section id="results" className={styles.results} tabIndex={-1} aria-label="ตัวอย่างแปลงแม่เหียะ">
+      <section ref={results} id="results" className={styles.results} tabIndex={-1} aria-label="ตัวอย่างแปลงแม่เหียะ">
         <div id="field" className={styles.resultsInner} tabIndex={-1}>
           {evidence}
           <a className={styles.primary} href="/login">เริ่มติดตามแปลงของคุณ <span aria-hidden="true">→</span></a>
           <p className={styles.notice}>ภาพแม่เหียะมาจากดาวเทียม Sentinel-2B ซึ่งวัดแสงอาทิตย์ที่สะท้อนจากพื้นผิว</p>
-          {mediaFailed && <p className={styles.notice} role="status">เปิดคลิปไม่ได้ คุณยังดูภาพดาวเทียมแม่เหียะทั้งสองวันได้</p>}
-          <noscript><a className={styles.textLink} href={`${mediaRoot}/beam-desktop.mp4`}>เปิดคลิปจากโลกถึงแปลงนา</a></noscript>
         </div>
       </section>
       {children}

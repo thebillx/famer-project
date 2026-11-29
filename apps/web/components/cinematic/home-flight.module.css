@@ -1,30 +1,29 @@
-.masthead,
 .journey,
 .results {
-  --gutter: clamp(1.125rem, 4.5vw, 5rem);
+  --gutter: clamp(1.2rem, 5vw, 5.5rem);
   font-family: var(--as-font-ui);
+}
+
+.journey {
+  --flight-progress: 0;
+  position: relative;
+  isolation: isolate;
+  color: white;
+  background: #02080c;
+}
+
+.stage {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 .masthead {
   position: absolute;
-  inset: 0 0 auto;
   z-index: 3;
-  color: white;
-}
-
-.masthead::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 -2rem;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(to bottom, rgb(0 5 7 / 87%), rgb(0 5 7 / 70%) 56%, transparent);
-}
-
-.shell {
-  width: min(100%, 100rem);
-  margin-inline: auto;
-  padding-inline: var(--gutter);
+  inset: 0 0 auto;
+  background: linear-gradient(to bottom, rgb(2 8 12 / 77%), rgb(2 8 12 / 43%) 70%, transparent);
 }
 
 .headerInner,
@@ -35,13 +34,14 @@
 }
 
 .headerInner {
+  width: min(100%, 100rem);
   min-height: clamp(4.25rem, 6.5vw, 6.25rem);
   justify-content: space-between;
   gap: 1rem;
-  padding-top: env(safe-area-inset-top);
+  margin-inline: auto;
+  padding: env(safe-area-inset-top) max(var(--gutter), env(safe-area-inset-right)) 0 max(var(--gutter), env(safe-area-inset-left));
 }
 
-/* The shared orbital mark is forest green on the product's light surfaces. */
 @media (forced-colors: none) {
   .headerInner > [lang="en"] {
     filter: brightness(0) invert(1);
@@ -61,7 +61,8 @@
   font-weight: 600;
 }
 
-.headerInner a:hover {
+.headerInner a:hover,
+.stillLink:hover {
   text-decoration: underline;
 }
 
@@ -70,52 +71,20 @@
   padding-inline: 1.2em;
   border: 1px solid rgb(255 255 255 / 62%);
   border-radius: 99rem;
-  background: rgb(0 5 7 / 35%);
-}
-
-.journey {
-  --flight-progress: 0;
-  --static-stage-height: min(100vh, clamp(16rem, 60vh, 38rem));
-  position: relative;
-  background: #030708;
-  color: white;
-}
-
-.stage {
-  position: relative;
-  isolation: isolate;
-  height: 100vh;
-  height: var(--stage-height, 100dvh);
-  overflow: hidden;
-}
-
-.journey[data-static="true"] {
-  --stage-height: var(--static-stage-height);
-  --frame-fit: contain;
-}
-
-/* The motion handler measures the current layout before changing this attribute. */
-.journey[data-enhanced="true"] {
-  height: 400vh;
-  height: 400svh;
-}
-
-.journey[data-enhanced="true"] .stage {
-  position: sticky;
-  top: 0;
+  background: rgb(2 8 12 / 35%);
 }
 
 .stageContent,
 .viewer,
-.viewer picture,
-.viewer img,
-.viewer video {
+.viewer > picture,
+.viewer > picture img,
+.viewer canvas {
   position: absolute;
-  inset: 0;
   display: block;
+  inset: 0;
   width: 100%;
   height: 100%;
-  margin: auto;
+  margin: 0;
 }
 
 .stageContent:focus-visible::after {
@@ -123,108 +92,107 @@
   position: absolute;
   inset: 0;
   z-index: 4;
-  pointer-events: none;
   border: 3px solid var(--as-focus-light);
   outline: 2px solid var(--as-focus-dark);
   outline-offset: -5px;
+  pointer-events: none;
 }
 
-.viewer img,
-.viewer video {
-  object-fit: var(--frame-fit, cover);
+.viewer > picture img {
+  object-fit: cover;
 }
 
-/* Keep the globe's silhouette inside very tall phones and ultrawide screens. */
-@media (max-aspect-ratio: 49/100) {
-  .viewer img,
-  .viewer video {
-    max-height: 204vw;
-  }
+.viewer canvas {
+  visibility: hidden;
 }
 
-@media (min-aspect-ratio: 12/5) {
-  .viewer img,
-  .viewer video {
-    max-width: 240dvh;
-  }
+.journey[data-enhanced="true"] canvas {
+  visibility: visible;
 }
 
-.viewer [hidden] {
-  display: none;
-}
-
-.filmCredit {
-  position: absolute;
-  z-index: 2;
-  inset-inline-start: max(var(--gutter), calc(env(safe-area-inset-left) + .5rem));
-  bottom: max(.625rem, calc(env(safe-area-inset-bottom) + .375rem));
-  padding: .25rem .625rem;
-  border-radius: .25rem;
-  background: rgb(0 5 7 / 80%);
-  color: white;
-  font-size: .875rem;
-  line-height: 1.4;
-  font-weight: 550;
-}
-
-.stage::after {
+.viewer::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 1;
   pointer-events: none;
-  background: linear-gradient(to left, rgb(1 7 10 / 83%), rgb(1 7 10 / 66%) 28%, transparent 56%);
-}
-
-.overlay,
-.stage::after {
-  opacity: clamp(0, calc(1.35 - var(--flight-progress) * 12), 1);
+  background: radial-gradient(ellipse 54% 41% at 91% 84%, rgb(2 8 12 / 78%) 8%, rgb(2 8 12 / 45%) 50%, transparent);
 }
 
 .overlay {
   position: absolute;
-  z-index: 2;
-  inset-inline: 61% var(--gutter);
-  bottom: max(20%, env(safe-area-inset-bottom));
-  pointer-events: none;
+  z-index: 1;
+  bottom: max(9%, calc(env(safe-area-inset-bottom) + 1rem));
+  inset-inline-start: 62%;
+  inset-inline-end: var(--gutter);
+  text-shadow: 0 1px 6px rgb(2 8 12 / 55%);
+}
+
+.credit {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  margin-bottom: .7rem;
+  color: #fff2c6;
+  font-size: .875rem;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
+.track {
+  display: inline-block;
+  position: relative;
+  width: 3.5rem;
+  height: 2px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 48%);
+}
+
+.track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--as-map-boundary);
+  transform-origin: left;
+  transform: scaleX(var(--flight-progress));
 }
 
 .overlay h1 {
   margin: 0;
-  font-size: clamp(2.5rem, 4.6vw, 5.25rem);
-  line-height: 1.25;
-  font-weight: 670;
-  letter-spacing: -.025em;
+  font-size: clamp(2.35rem, 4vw, 4.3rem);
+  font-weight: 650;
+  line-height: 1.22;
+  letter-spacing: -.035em;
   text-wrap: balance;
 }
 
-.prompt {
-  display: none;
-  margin: .85rem 0 0;
-  font-size: clamp(.9375rem, 1.2vw, 1.1875rem);
+.overlay p {
+  max-width: 32ch;
+  margin: .55rem 0 0;
+  font-size: clamp(.9375rem, 1.2vw, 1.15rem);
   line-height: 1.55;
-  font-weight: 600;
+  text-wrap: pretty;
 }
 
-.journey[data-enhanced="true"] .prompt {
-  display: flex;
-  align-items: baseline;
-  gap: .7em;
+.stillLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #fff2c6;
+  text-decoration: underline;
+  font-size: .875rem;
 }
 
-.prompt::before {
-  content: "";
-  flex: none;
-  width: .8em;
-  height: 1em;
-  align-self: center;
-  background: var(--as-map-boundary);
-  clip-path: polygon(44% 0, 56% 0, 56% 75%, 89% 49%, 100% 59%, 50% 100%, 0 59%, 11% 49%, 44% 75%);
+.status {
+  display: block;
+  line-height: 1.5;
+  font-size: .8125rem;
 }
 
 .results {
+  position: relative;
   padding: clamp(2rem, 6vw, 6rem) var(--gutter);
   background: var(--as-bg);
+  border-top: .35rem solid var(--as-primary);
   border-bottom: 1px solid var(--as-border);
 }
 
@@ -270,38 +238,34 @@
   line-height: 1.65;
 }
 
-.textLink {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  color: var(--as-primary);
-  text-decoration: underline;
-}
-
 @media (max-aspect-ratio: 1/1) {
-  .stage::after {
-    background: linear-gradient(to top, rgb(1 7 10 / 88%), rgb(1 7 10 / 65%) 18%, transparent 40%);
+  .viewer::after {
+    background: linear-gradient(to top, rgb(2 8 12 / 84%), rgb(2 8 12 / 47%) 18%, transparent 35%);
   }
 
   .overlay {
-    inset-inline: var(--gutter);
-    bottom: max(7%, calc(env(safe-area-inset-bottom) + 3.75rem));
-    text-align: center;
+    inset-inline: max(var(--gutter), env(safe-area-inset-left)) var(--gutter);
+    bottom: max(5%, calc(env(safe-area-inset-bottom) + 1rem));
   }
 
   .overlay h1 {
-    font-size: clamp(2.25rem, 8.3vw, 4.5rem);
+    font-size: clamp(2rem, 8.1vw, 3.5rem);
   }
 
-  .journey[data-enhanced="true"] .prompt {
-    justify-content: center;
+  .overlay p {
+    font-size: 1rem;
+    max-width: 36ch;
   }
 }
 
 @media (max-width: 35rem) {
+  .skipPrefix {
+    display: none;
+  }
+
   .headerInner {
     min-height: 3.75rem;
-    gap: .5rem;
+    gap: .45rem;
   }
 
   .headerInner nav {
@@ -328,41 +292,26 @@
   }
 
   .overlay {
-    bottom: 8%;
+    bottom: max(5%, env(safe-area-inset-bottom));
+    inset-inline-start: 58%;
   }
 
   .overlay h1 {
-    font-size: clamp(1.625rem, 8vh, 2.5rem);
+    font-size: clamp(1.5rem, 7vh, 2.2rem);
   }
 
-  .prompt {
-    margin-top: .35rem;
+  .credit {
+    margin-bottom: .35rem;
+  }
+
+  .overlay p {
     font-size: .875rem;
-  }
-}
-
-@media (max-height: 22rem) and (max-width: 35rem) and (min-aspect-ratio: 1/1) {
-  .overlay {
-    inset-inline: var(--gutter);
-    bottom: calc(env(safe-area-inset-bottom) + 2.75rem);
-  }
-
-  .stage::after {
-    background: linear-gradient(to top, rgb(1 7 10 / 88%), transparent 65%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce), (scripting: none) {
-  .journey:not([data-enhanced="true"]) {
-    --stage-height: var(--static-stage-height);
-    --frame-fit: contain;
   }
 }
 
 @media (forced-colors: active) {
   .masthead,
-  .overlay,
-  .filmCredit {
+  .overlay {
     background: Canvas;
     color: CanvasText;
   }

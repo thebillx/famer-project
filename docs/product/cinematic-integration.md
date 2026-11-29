@@ -2,13 +2,14 @@
 
 ## Public Home and the cinematic lab, 29 November 2026
 
-On the public Home at `/`, native page scrolling moves through the 17-second
-authored flight from Earth to the satellite, then along the illustrated observation
-path to a rice field. Scrolling back retraces the flight. The frame stays still
-when scrolling stops. Readers can skip to the Mae Hia evidence or reach it by
-scrolling past the field. Reduced motion and unavailable media provide a static
-handoff. The beam and field in the flight are illustrative.
-Sentinel-2 is a passive optical instrument.
+On the public Home at `/`, the visitor moves a perspective camera through an
+illustrative flight using the wheel, a single-finger drag, or the keyboard. The
+scene occupies the current viewport. The satellite turns its optical instrument
+towards Earth. The camera continues down through the landscape to the bend in
+a canal beside a rice field. The field view settles before the visitor reaches
+the separate public evidence section. Scrolling in reverse retraces the flight.
+The archive and registration are reachable through ordinary links with reduced
+motion, unavailable graphics or JavaScript disabled.
 
 The handoff shows two archived Sentinel-2B images over the same Mae Hia analysis
 window on 2 and 12 February 2025. Public images, measurements, source records

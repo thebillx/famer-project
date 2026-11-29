@@ -1,0 +1,281 @@
+type HomeScene = {
+  render(progress: number): void;
+  dispose(): void;
+};
+
+type HomeSceneModule = {
+  mountHomeScene(canvas: HTMLCanvasElement, options: { signal: AbortSignal }): Promise<HomeScene>;
+};
+
+export type FlightMode = "static" | "loading" | "live" | "failed";
+
+const reloadKey = "agriscope.home-flight.position";
+const sceneUrl = "/cinematic/home-scene.js";
+const protectedInput = "input,textarea,select,button,summary,[contenteditable]:not([contenteditable=false]),[role=slider]";
+
+function evidenceFragment() {
+  return location.hash === "#results" || location.hash === "#field";
+}
+
+function savedPosition() {
+  const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  if (navigation?.type !== "reload") return null;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(reloadKey) ?? "null");
+    if (saved?.url === location.href && Number.isFinite(saved.progress) && Number.isFinite(saved.scrollY))
+      return { progress: Math.max(0, Math.min(1, Number(saved.progress))), scrollY: Number(saved.scrollY) };
+  } catch { /* Browsers with restricted storage still restore native scrolling. */ }
+  return null;
+}
+
+export function bindHomeFlight(
+  section: HTMLElement,
+  canvas: HTMLCanvasElement,
+  results: HTMLElement,
+  onProgress: (progress: number) => void,
+  onMode: (mode: FlightMode) => void,
+) {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const staticRequested = new URLSearchParams(location.search).get("motion") === "reduce";
+  const events = new AbortController();
+  const { signal } = events;
+  const restored = savedPosition();
+  let progress = restored?.progress ?? 0;
+  let failed = false;
+  let scene: HomeScene | undefined;
+  let loading: AbortController | undefined;
+  let loadTimer = 0;
+  let frame = 0;
+  let fragmentFrame = 0;
+  let approachingEvidence = false;
+  let touch: { id: number; x: number; y: number; owned: boolean } | null = null;
+
+  const canAnimate = () => !staticRequested && !reduced.matches && !failed;
+  const stageAtTop = () => Math.abs(section.getBoundingClientRect().top) <= 1;
+  const zoomed = () => Math.abs((window.visualViewport?.scale ?? 1) - 1) > .01;
+  const heading = () => results.querySelector("h2");
+  const focusEvidence = () => heading()?.focus({ preventScroll: true });
+
+  function updateProgress(next: number) {
+    progress = Number(Math.min(1, Math.max(0, next)).toFixed(7));
+    section.style.setProperty("--flight-progress", String(progress));
+    onProgress(progress);
+  }
+
+  function stopScene() {
+    window.clearTimeout(loadTimer);
+    window.cancelAnimationFrame(frame);
+    frame = 0;
+    loading?.abort();
+    loading = undefined;
+    scene?.dispose();
+    scene = undefined;
+  }
+
+  function fail() {
+    if (signal.aborted || !canAnimate()) return;
+    failed = true;
+    stopScene();
+    updateProgress(0);
+    onMode("failed");
+  }
+
+  function paint() {
+    frame = 0;
+    if (scene) {
+      try { scene.render(progress); } catch { fail(); }
+    }
+  }
+
+  function requestFrame() {
+    if (scene && !frame) frame = window.requestAnimationFrame(paint);
+  }
+
+  async function startScene() {
+    if (!canAnimate() || scene || loading || section.getBoundingClientRect().bottom <= 1) return;
+    const attempt = new AbortController();
+    loading = attempt;
+    onMode("loading");
+    // A stalled transfer must eventually release native scrolling.
+    loadTimer = window.setTimeout(fail, 20000);
+    try {
+      const module: HomeSceneModule = await import(/* webpackIgnore: true */ sceneUrl);
+      if (attempt.signal.aborted) return;
+      const mounted = await module.mountHomeScene(canvas, { signal: attempt.signal });
+      if (attempt.signal.aborted) { mounted.dispose(); return; }
+      scene = mounted;
+      window.clearTimeout(loadTimer);
+      scene.render(progress);
+      onMode("live");
+    } catch {
+      if (!attempt.signal.aborted) fail();
+    } finally {
+      if (loading === attempt) loading = undefined;
+    }
+  }
+
+  function openEvidence() {
+    approachingEvidence = false;
+    results.scrollIntoView({ block: "start", behavior: "instant" });
+    focusEvidence();
+  }
+
+  function onScroll() {
+    if (stageAtTop()) {
+      approachingEvidence = false;
+      // After returning with the mouse, navigation keys belong to the visible story.
+      if (document.activeElement === heading()) section.querySelector<HTMLElement>("#main-content")?.focus({ preventScroll: true });
+      void startScene();
+    } else if (canAnimate()) {
+      if (progress !== 1) {
+        // A native jump (Tab, fragment, scrollbar) bypasses the story. Re-enter at its field end.
+        updateProgress(1);
+        requestFrame();
+      }
+      if (section.getBoundingClientRect().bottom > 1) void startScene();
+    }
+    if (approachingEvidence) {
+      const bounds = heading()?.getBoundingClientRect();
+      if (bounds && bounds.bottom <= window.innerHeight) {
+        approachingEvidence = false;
+        if (bounds.top >= 0) focusEvidence();
+      }
+    }
+  }
+
+  function onMotionChange() {
+    if (canAnimate()) {
+      if (stageAtTop()) void startScene();
+      else updateProgress(1);
+      return;
+    }
+    const midStory = progress > 0 && stageAtTop();
+    stopScene();
+    updateProgress(0);
+    onMode(failed ? "failed" : "static");
+    if (midStory) openEvidence();
+  }
+
+  // Return how much of this event belongs to the story. A crossing gesture's
+  // remaining distance is carried into the document without an extra wheel tick.
+  function advance(change: number, pixels: number, event: Event) {
+    if (!event.cancelable || !change || !canAnimate() || !stageAtTop() || zoomed()) return false;
+    if (change > 0 && progress === 1) { approachingEvidence = true; return false; }
+    if (change < 0 && progress === 0) return false;
+    event.preventDefault();
+    const wanted = progress + change;
+    updateProgress(wanted);
+    void startScene();
+    requestFrame();
+    if (wanted >= 1) {
+      approachingEvidence = true;
+      const excess = (wanted - 1) / change * pixels;
+      if (excess > 0) window.scrollBy({ top: excess, behavior: "instant" });
+    }
+    return true;
+  }
+
+  function inStory(target: EventTarget | null) {
+    return target instanceof Element && section.contains(target) && !target.closest(protectedInput);
+  }
+
+  function onWheel(event: WheelEvent) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+        !inStory(event.target) || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? section.clientHeight : 1;
+    const pixels = event.deltaY * unit;
+    advance(pixels / (3 * section.clientHeight), pixels, event);
+  }
+
+  function onKey(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+        (event.shiftKey && event.key !== " ")) return;
+    if (!(event.target === document.body || inStory(event.target))) {
+      const target = event.target;
+      // A previous link in the archive can retain focus after a mouse return.
+      // Keep activation, text input and Tab native, and allow the visible stage's scroll keys.
+      if (!(target instanceof Element) || target.closest(protectedInput) ||
+          target.getBoundingClientRect().top < window.innerHeight || !stageAtTop()) return;
+    }
+    if (event.key === " " && event.target instanceof Element && event.target.closest("a")) return;
+    const steps: Record<string, number> = { ArrowDown: .04, ArrowUp: -.04, PageDown: .2, PageUp: -.2, " ": event.shiftKey ? -.2 : .2 };
+    const change = steps[event.key];
+    if (change) advance(change, Math.sign(change) * (Math.abs(change) === .04 ? 40 : .875 * section.clientHeight), event);
+  }
+
+  function startTouch(event: TouchEvent) {
+    const point = event.touches[0];
+    touch = event.touches.length === 1 && inStory(event.target) && canAnimate() && stageAtTop() && !zoomed()
+      ? { id: point.identifier, x: point.clientX, y: point.clientY, owned: false } : null;
+  }
+
+  function moveTouch(event: TouchEvent) {
+    if (!touch || event.defaultPrevented || event.touches.length !== 1 || !canAnimate() || zoomed()) { touch = null; return; }
+    const point = event.touches[0];
+    if (point.identifier !== touch.id) return;
+    const pixels = touch.y - point.clientY;
+    const horizontal = touch.x - point.clientX;
+    touch.x = point.clientX;
+    touch.y = point.clientY;
+    if (Math.abs(horizontal) > Math.abs(pixels)) return;
+    const captured = advance(pixels / (1.5 * section.clientHeight), pixels, event);
+    if (captured) touch.owned = true;
+    else if (touch.owned && event.cancelable) {
+      // The browser cannot restart a native pan midway through a canceled touch.
+      // Carry only this already-owned contact. The next gesture is fully native.
+      event.preventDefault();
+      window.scrollBy({ top: pixels, behavior: "instant" });
+    }
+  }
+
+  function remember() {
+    try { sessionStorage.setItem(reloadKey, JSON.stringify({ url: location.href, progress, scrollY: window.scrollY })); }
+    catch { /* A blocked store must never interrupt navigation. */ }
+  }
+
+  section.addEventListener("click", event => {
+    // Native navigation only emits hashchange the first time this fragment is used.
+    if (location.hash === "#results" && event.target instanceof Element && event.target.closest('a[href="#results"]') &&
+        event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      openEvidence();
+    }
+  }, { signal });
+  section.addEventListener("wheel", onWheel, { signal, passive: false });
+  section.addEventListener("touchstart", startTouch, { signal, passive: true });
+  section.addEventListener("touchmove", moveTouch, { signal, passive: false });
+  section.addEventListener("touchend", () => { touch = null; }, { signal });
+  section.addEventListener("touchcancel", () => { touch = null; }, { signal });
+  window.addEventListener("keydown", onKey, { signal });
+  window.addEventListener("scroll", onScroll, { signal, passive: true });
+  window.addEventListener("resize", requestFrame, { signal });
+  window.addEventListener("pagehide", remember, { signal });
+  window.addEventListener("hashchange", () => { if (evidenceFragment()) openEvidence(); }, { signal });
+  reduced.addEventListener("change", onMotionChange, { signal });
+  canvas.addEventListener("webglcontextlost", fail, { signal });
+
+  if (restored) {
+    window.scrollTo({ top: restored.scrollY, behavior: "instant" });
+  } else if (evidenceFragment()) {
+    openEvidence();
+    const fragment = location.hash;
+    // Some browsers perform the initial native fragment jump after hydration.
+    // Only correct their focus on the fragment itself, never a reader's later choice.
+    function settleInitialFragment() {
+      fragmentFrame = window.requestAnimationFrame(() => {
+        if (location.hash === fragment && document.activeElement === document.getElementById(fragment.slice(1))) openEvidence();
+      });
+    }
+    if (document.readyState === "complete") settleInitialFragment();
+    else window.addEventListener("pageshow", settleInitialFragment, { signal, once: true });
+  }
+  if (!stageAtTop() && canAnimate()) progress = 1;
+  updateProgress(canAnimate() ? progress : 0);
+  onMotionChange();
+
+  return () => {
+    events.abort();
+    window.cancelAnimationFrame(fragmentFrame);
+    stopScene();
+  };
+}
