@@ -13,10 +13,6 @@ const reloadKey = "agriscope.home-flight.position";
 const sceneUrl = "/cinematic/home-scene.js";
 const protectedInput = "input,textarea,select,button:not([data-signup-trigger]),summary,[contenteditable]:not([contenteditable=false]),[role=slider]";
 
-function evidenceFragment() {
-  return location.hash === "#results" || location.hash === "#field";
-}
-
 function savedPosition() {
   const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
   if (navigation?.type !== "reload") return null;
@@ -47,15 +43,22 @@ export function bindHomeFlight(
   let loadTimer = 0;
   let frame = 0;
   let fragmentFrame = 0;
-  let approachingEvidence = false;
+  let approachingChapter = false;
   let touch: { id: number; x: number; y: number; owned: boolean } | null = null;
 
   const modalOpen = () => document.querySelector("dialog[open]") !== null;
   const canAnimate = () => !staticRequested && !reduced.matches && !failed;
   const stageAtTop = () => Math.abs(section.getBoundingClientRect().top) <= 1;
   const zoomed = () => Math.abs((window.visualViewport?.scale ?? 1) - 1) > .01;
-  const heading = () => results.querySelector("h2");
-  const focusEvidence = () => heading()?.focus({ preventScroll: true });
+  const chapter = document.getElementById("explore-field");
+  const chapterHeading = chapter?.querySelector("h2");
+  const archiveHeading = results.querySelector("h2");
+  const reading = results.querySelector<HTMLElement>("#field-reading");
+  const cardSignup = chapter?.querySelector<HTMLElement>('a[aria-haspopup="dialog"]');
+  const invitationObserver = new IntersectionObserver(([entry]) => {
+    section.toggleAttribute("data-card-in-view", entry.intersectionRatio >= .25);
+  }, { threshold: .25 });
+  if (cardSignup) invitationObserver.observe(cardSignup);
 
   function updateProgress(next: number) {
     progress = Number(Math.min(1, Math.max(0, next)).toFixed(7));
@@ -115,18 +118,31 @@ export function bindHomeFlight(
     }
   }
 
-  function openEvidence() {
-    approachingEvidence = false;
-    results.scrollIntoView({ block: "start", behavior: "instant" });
-    focusEvidence();
+  function openFragment(hash: string) {
+    let destination: HTMLElement | null = results;
+    let focusTarget: HTMLElement | null | undefined = archiveHeading;
+    if (hash === "#explore-field") {
+      destination = chapter;
+      focusTarget = chapterHeading;
+    } else if (hash === "#field-reading" && reading) {
+      const details = reading.closest("details");
+      if (details) details.open = true;
+      destination = focusTarget = reading;
+    } else if (hash !== "#results" && hash !== "#field") {
+      return;
+    }
+    approachingChapter = false;
+    destination?.scrollIntoView({ block: "start", behavior: "instant" });
+    focusTarget?.focus({ preventScroll: true });
+    return focusTarget;
   }
 
   function onScroll() {
     if (modalOpen()) return;
     if (stageAtTop()) {
-      approachingEvidence = false;
+      approachingChapter = false;
       // After returning with the mouse, navigation keys belong to the visible story.
-      if (document.activeElement === heading()) section.querySelector<HTMLElement>("#main-content")?.focus({ preventScroll: true });
+      if (document.activeElement === chapterHeading || document.activeElement === archiveHeading) section.querySelector<HTMLElement>("#main-content")?.focus({ preventScroll: true });
       void startScene();
     } else if (canAnimate()) {
       if (progress !== 1) {
@@ -136,11 +152,11 @@ export function bindHomeFlight(
       }
       if (section.getBoundingClientRect().bottom > 1) void startScene();
     }
-    if (approachingEvidence) {
-      const bounds = heading()?.getBoundingClientRect();
+    if (approachingChapter) {
+      const bounds = chapterHeading?.getBoundingClientRect();
       if (bounds && bounds.bottom <= window.innerHeight) {
-        approachingEvidence = false;
-        if (bounds.top >= 0) focusEvidence();
+        approachingChapter = false;
+        if (bounds.top >= 0) chapterHeading?.focus({ preventScroll: true });
       }
     }
   }
@@ -155,14 +171,14 @@ export function bindHomeFlight(
     stopScene();
     updateProgress(0);
     onMode(failed ? "failed" : "static");
-    if (midStory && !modalOpen()) openEvidence();
+    if (midStory && !modalOpen()) openFragment("#results");
   }
 
   // Return how much of this event belongs to the story. A crossing gesture's
   // remaining distance is carried into the document without an extra wheel tick.
   function advance(change: number, pixels: number, event: Event) {
     if (!event.cancelable || !change || modalOpen() || !canAnimate() || !stageAtTop() || zoomed()) return false;
-    if (change > 0 && progress === 1) { approachingEvidence = true; return false; }
+    if (change > 0 && progress === 1) { approachingChapter = true; return false; }
     if (change < 0 && progress === 0) return false;
     event.preventDefault();
     const wanted = progress + change;
@@ -170,7 +186,7 @@ export function bindHomeFlight(
     void startScene();
     requestFrame();
     if (wanted >= 1) {
-      approachingEvidence = true;
+      approachingChapter = true;
       const excess = (wanted - 1) / change * pixels;
       if (excess > 0) window.scrollBy({ top: excess, behavior: "instant" });
     }
@@ -239,13 +255,11 @@ export function bindHomeFlight(
     catch { /* A blocked store must never interrupt navigation. */ }
   }
 
-  section.addEventListener("click", event => {
-    // Native navigation only emits hashchange the first time this fragment is used.
-    if (location.hash === "#results" && event.target instanceof Element && event.target.closest('a[href="#results"]') &&
-        event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      event.preventDefault();
-      openEvidence();
-    }
+  section.closest("main")?.addEventListener("click", event => {
+    // Reopening the current fragment does not emit hashchange.
+    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest("a") : null;
+    if (link?.getAttribute("href") === location.hash && openFragment(location.hash)) event.preventDefault();
   }, { signal });
   section.addEventListener("wheel", onWheel, { signal, passive: false });
   section.addEventListener("touchstart", startTouch, { signal, passive: true });
@@ -256,23 +270,24 @@ export function bindHomeFlight(
   window.addEventListener("scroll", onScroll, { signal, passive: true });
   window.addEventListener("resize", requestFrame, { signal });
   window.addEventListener("pagehide", remember, { signal });
-  window.addEventListener("hashchange", () => { if (evidenceFragment()) openEvidence(); }, { signal });
+  window.addEventListener("hashchange", () => { openFragment(location.hash); }, { signal });
   reduced.addEventListener("change", onMotionChange, { signal });
   canvas.addEventListener("webglcontextlost", fail, { signal });
 
   if (restored) {
+    if (location.hash === "#field-reading") openFragment(location.hash);
     window.scrollTo({ top: restored.scrollY, behavior: "instant" });
-  } else if (evidenceFragment()) {
-    openEvidence();
+  } else if (location.hash) {
     const fragment = location.hash;
+    const initialFocus = openFragment(fragment);
     // Some browsers perform the initial native fragment jump after hydration.
     // A history traversal may also restore the previous registration link's scroll
     // after pageshow while focus stays on the archive heading.
     function settleInitialFragment() {
       fragmentFrame = window.requestAnimationFrame(() => {
         const focused = document.activeElement;
-        if (location.hash === fragment && (focused === document.getElementById(fragment.slice(1)) || focused === heading())) {
-          openEvidence();
+        if (location.hash === fragment && (focused === document.getElementById(fragment.slice(1)) || focused === initialFocus)) {
+          openFragment(fragment);
         }
       });
     }
@@ -284,6 +299,7 @@ export function bindHomeFlight(
   onMotionChange();
 
   return () => {
+    invitationObserver.disconnect();
     events.abort();
     window.cancelAnimationFrame(fragmentFrame);
     stopScene();

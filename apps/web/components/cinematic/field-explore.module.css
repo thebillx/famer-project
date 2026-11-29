@@ -1,0 +1,173 @@
+.section {
+  --edge: clamp(1.2rem, 4vw, 5rem);
+  --gold: #f2db8c;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: end;
+  row-gap: clamp(1.25rem, 3vw, 2.7rem);
+  min-height: min(88svh, 56rem);
+  padding-block: clamp(3rem, 7vw, 6.5rem);
+  overflow: clip;
+  color: #f7f6e9;
+  font-family: var(--as-font-ui);
+  background: linear-gradient(180deg, rgb(12 25 17 / 70%), rgb(12 23 17 / 75%) 42%, rgb(16 24 17 / 88%));
+}
+.section::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 140%;
+  height: 50%;
+  bottom: 20%;
+  left: -24%;
+  transform: rotate(-8deg);
+  border-bottom: 1px solid rgb(228 204 137 / 44%);
+  border-radius: 50%;
+  box-shadow: 0 10px 28px -13px rgb(241 208 129 / 49%);
+  pointer-events: none;
+}
+.intro { padding-left: var(--edge); }
+.intro h2 {
+  margin: 0;
+  width: fit-content;
+  font-size: clamp(2.5rem, 4.9vw, 5.8rem);
+  line-height: 1.23;
+  font-weight: 680;
+  letter-spacing: -.028em;
+  text-wrap: balance;
+}
+.intro h2:focus-visible {
+  position: relative;
+  outline: 0;
+  box-shadow: none;
+}
+.intro h2:focus-visible::before {
+  content: "";
+  position: absolute;
+  left: -.48rem;
+  top: .26em;
+  bottom: .18em;
+  border-left: 3px solid var(--gold);
+}
+.rail {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  padding-right: var(--edge);
+  visibility: hidden;
+}
+.rail[data-hydrated] { visibility: visible; }
+.railButton {
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgb(242 236 204 / 50%);
+  border-radius: 50%;
+  color: #fffde8;
+  background: rgb(19 31 23 / 68%);
+  font: 1.25rem/1 system-ui,sans-serif;
+}
+.railButton:hover:enabled { background: #354938; }
+.railButton:disabled { opacity: .38; }
+.track {
+  grid-column: 1 / -1;
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: clamp(.8rem, 1.55vw, 1.5rem);
+  margin: 0;
+  padding: .4rem var(--edge) .9rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--edge);
+  list-style: none;
+  scrollbar-color: #8c8968 transparent;
+  scrollbar-width: thin;
+}
+.card {
+  flex: 0 0 min(42vw, 43rem);
+  min-width: 0;
+  scroll-snap-align: start;
+}
+.cardInner {
+  --inset: clamp(1.3rem, 2.1vw, 2.3rem);
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(8rem, 1fr) auto;
+  height: 100%;
+  min-height: clamp(22rem, 29vw, 27rem);
+  overflow: hidden;
+  border: 1px solid rgb(226 221 188 / 29%);
+  border-radius: .9rem;
+  background: linear-gradient(140deg, #253b30, #13271f);
+}
+.card[data-featured] .cardInner { border-color: rgb(242 219 140 / 63%); }
+.media { position: relative; margin: 0; }
+.fieldArt { position: absolute; inset: 0; }
+.fieldArt picture { display: block; height: 100%; }
+.fieldArt img { width: 100%; height: 100%; object-fit: cover; object-position: center 64%; }
+.mediaWash {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #07130e 0%, rgb(7 17 11 / 90%) 27%, rgb(7 17 11 / 17%) 64%, transparent 100%);
+}
+.cardBody {
+  grid-row: 2;
+  z-index: 1;
+  display: grid;
+  justify-items: start;
+  align-content: end;
+  padding: .75rem var(--inset) 1.1rem;
+}
+.cardLabel { margin: 0 0 .22rem; color: var(--gold); font-size: .81rem; font-weight: 650; }
+.cardBody h3 { margin: 0; font-size: clamp(1.47rem, 2.2vw, 2.45rem); line-height: 1.28; letter-spacing: -.02em; font-weight: 650; }
+.description { margin: .35rem 0 0; max-width: 46ch; color: #e2e6d7; font-size: clamp(.88rem, 1vw, 1rem); line-height: 1.55; text-wrap: pretty; }
+.credit { margin: .38rem 0 0; color: #c7cfbe; font: .72rem/1.45 system-ui,sans-serif; }
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .85rem;
+  min-height: 44px;
+  margin-top: .5rem;
+  color: #fff1b4;
+  text-decoration: underline;
+  text-underline-offset: .24em;
+  font-size: .93rem;
+  font-weight: 660;
+}
+.action::after { content: ""; position: absolute; inset: 0; }
+.cardInner:has(.action:hover) { border-color: var(--gold); }
+.card[data-featured] .action { padding-inline: 1.1rem; border-radius: 100px; background: var(--gold); color: #10261c; text-decoration: none; }
+.card[data-featured] .action:hover { background: #fff1b5; }
+.diptychArt { display: grid; place-content: center; background: radial-gradient(ellipse at 50% 85%, #49563a, transparent 75%); }
+.diptych { display: flex; justify-content: center; gap: clamp(.6rem, 1.25vw, 1.3rem); padding: 1rem var(--inset) .3rem; }
+.archiveFrame { padding: .35rem; background: #12271d; border: 1px solid #828d6b; box-shadow: 0 3px 10px #0a191154; }
+.archiveFrame img { display: block; width: clamp(5.5rem, 9vw, 8.5rem); height: auto; }
+.archiveFrame span { display: block; color: #f9edbf; text-align: center; font-size: .77rem; line-height: 1.45; margin: .22rem 0 .05rem; }
+.ndviArt { display: grid; align-items: center; background: radial-gradient(at 85% 0, #645734, transparent 80%); }
+.ndviArtwork { padding: 1rem var(--inset) .3rem; }
+.ndviReadout { display: flex; gap: 1.7rem; }
+.ndviReadout > div { display: grid; }
+.ndviReadout span, .ndviDelta { font-size: .83rem; color: #dde2d0; }
+.ndviReadout strong { color: #f9e7a7; font: 550 clamp(1.9rem, 2.65vw, 3.1rem)/1.2 system-ui,sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
+.ndviDelta, .ndviUnavailable { margin: .35rem 0 0; }
+.track:focus-visible { outline: 0; box-shadow: none; }
+.track:focus-visible > li:first-child .cardInner { outline: 3px solid var(--gold); outline-offset: -3px; }
+.railButton:focus-visible, .action:focus-visible { outline: 3px solid #ffedab; outline-offset: -3px; }
+@media (max-width: 48rem) {
+  .section { min-height: auto; padding-block: 3.25rem 3.5rem; row-gap: .75rem; }
+  .intro { grid-column: 1 / -1; padding-inline: var(--edge); }
+  .intro h2 { font-size: clamp(2rem, 8.1vw, 3.15rem); }
+  .rail { grid-column: 1 / -1; justify-content: end; }
+  .card { flex-basis: min(79.5vw, 28rem); }
+  .cardInner { min-height: 21rem; }
+  .ndviReadout { gap: 1rem; }
+}
+@media (forced-colors: active) {
+  .cardInner, .action { border: 1px solid ButtonText; }
+  .railButton:focus-visible, .track:focus-visible, .action:focus-visible, .intro h2:focus-visible { outline: 3px solid Highlight; }
+}

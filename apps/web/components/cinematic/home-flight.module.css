@@ -503,3 +503,37 @@
     border: 1px solid LinkText;
   }
 }
+.fieldChapters {
+  position: relative;
+  isolation: isolate;
+  background: #122219;
+}
+
+/* Hold the final view of the canal behind the cards as the page scrolls. */
+.landedBackdrop {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  margin-bottom: -100dvh;
+  pointer-events: none;
+}
+
+.landedBackdrop picture, .landedBackdrop img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.journey[data-chapter="landed"] {
+  background: transparent;
+}
+
+.journey[data-chapter="landed"] .viewer canvas,
+.journey[data-chapter="landed"] .viewer > picture {
+  mask-image: linear-gradient(to bottom, black 85%, transparent);
+}
+
+.journey[data-card-in-view] .fieldActions:not(:focus-within) > * {
+  visibility: hidden;
+}

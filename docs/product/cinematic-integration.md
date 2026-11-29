@@ -11,7 +11,11 @@ the separate public evidence section. Scrolling in reverse retraces the flight.
 Once the camera settles, visitors can open the existing registration form over
 the same field. Closing it returns focus to the invitation. Creating an account
 uses the existing registration endpoint and opens the authenticated farm list.
-Scrolling onwards or choosing the satellite imagery link opens the archive.
+Scrolling onwards brings a horizontal row of field cards into view. Visitors can
+register over the current chapter, open the real Mae Hia archive, or jump to
+its source notes and NDVI reading guide. The row supports horizontal browsing
+and leaves vertical scrolling to the page. The masthead skip link still goes
+directly to the archive.
 Static visitors have a registration link to `/login?mode=register` that works
 as ordinary navigation when JavaScript is disabled.
 

@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type CDPSession, type Page } from "@playwright/test";
 import archive from "../../apps/web/public/product/mae-hia/manifest.json";
 
 const test = base.extend<{ sceneRequests: string[] }>({
@@ -21,6 +21,11 @@ const desktop = { width: 1280, height: 800 };
 const portrait = { width: 390, height: 844 };
 const registration = (page: Page) => page.locator("#results").getByRole("link", { name: "เริ่มติดตามแปลงของคุณ" });
 const realHeading = (page: Page) => page.locator("#results h2");
+const explore = (page: Page) => page.locator("#explore-field");
+const exploreHeading = (page: Page) => explore(page).getByRole("heading", { level: 2, name: "จากวงโคจร สู่แปลงของคุณ" });
+const cardTrack = (page: Page) => explore(page).getByRole("list");
+const cardSignup = (page: Page) => explore(page).locator('a[href="/login?mode=register"]');
+const readingSummary = (page: Page) => page.locator("#results details > summary").filter({ hasText: "ที่มาของภาพและวิธีอ่านค่า" });
 
 async function live(page: Page) {
   await expect(page.locator("#journey")).toHaveAttribute("data-enhanced", "true", { timeout: 25_000 });
@@ -40,6 +45,15 @@ async function wheel(page: Page, delta: number) {
   const size = page.viewportSize()!;
   await page.mouse.move(size.width * .52, size.height * .48);
   await page.mouse.wheel(0, delta);
+}
+async function swipe(input: CDPSession, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await input.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+  for (let step = 1; step <= 8; step++) {
+    const x = from.x + (to.x - from.x) * step / 8;
+    const y = from.y + (to.y - from.y) * step / 8;
+    await input.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y }] });
+  }
+  await input.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 async function at(page: Page, expected: number) {
   await expect.poll(() => progress(page)).toBeCloseTo(expected, 4);
@@ -65,8 +79,13 @@ async function expectArchive(page: Page) {
 }
 
 async function expectSources(page: Page) {
-  await page.getByText("ที่มาของภาพและวิธีอ่านค่า", { exact: true }).click();
+  await readingSummary(page).click();
+  await expectSourceRecords(page);
+}
+
+async function expectSourceRecords(page: Page) {
   const sources = page.locator("#results details").filter({ has: page.getByText("ที่มาของภาพและวิธีอ่านค่า", { exact: true }) });
+  await expect(sources).toHaveAttribute("open");
   await expect(sources).toContainText(archive.comparison.commonPixels + " จาก " + archive.comparison.totalPixels + " จุด");
   await expect(sources).toContainText(archive.comparison.deltaNdvi.toFixed(5).replace("-", "−"));
   for (const observation of archive.observations) {
@@ -114,7 +133,7 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
     });
 
-    test("releases the wheel into the evidence, focuses its heading, and allows native return", async ({ page }) => {
+    test("releases the wheel into the card chapter, focuses its heading, and allows native return", async ({ page }) => {
       await page.goto("/");
       await live(page);
       await wheel(page, viewport.height * 2.88);
@@ -124,13 +143,34 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       await wheel(page, remainder + 120);
       await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
       await wheel(page, viewport.height - 120);
-      await expect(realHeading(page)).toBeInViewport();
-      await expect(realHeading(page)).toBeFocused();
-      await expectArchive(page);
+      await expect(exploreHeading(page)).toBeInViewport();
+      await expect(exploreHeading(page)).toBeFocused();
+      await expect(page.locator("#journey ~ section").first()).toHaveAttribute("id", "explore-field");
       await wheel(page, -viewport.height * 1.5);
       await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
       await wheel(page, -viewport.height * .6);
       await expect.poll(() => progress(page)).toBeLessThan(.999);
+    });
+
+    test("registration opens over the first card and restores the same reading position", async ({ page }) => {
+      await page.goto("/#explore-field");
+      await expect(exploreHeading(page)).toBeFocused();
+      const card = cardSignup(page);
+      await card.scrollIntoViewIfNeeded();
+      await card.focus();
+      const top = await page.evaluate(() => window.scrollY);
+      const left = await card.evaluate(el => el.getBoundingClientRect().left);
+      expect(top).toBeGreaterThan(0);
+      await card.press("Enter");
+      const panel = page.locator("dialog:modal");
+      await expect(panel.getByRole("textbox", { name: "ชื่อองค์กร" })).toBeVisible();
+      await expect(page).toHaveURL(/\/#explore-field$/);
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await expect(card).toBeFocused();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
+      await expect.poll(() => card.evaluate(el => el.getBoundingClientRect().left)).toBeCloseTo(left, 0);
     });
 
     test("keyboard skip and real data lead to registration, with a working return", async ({ page }) => {
@@ -184,7 +224,7 @@ test("live landed CTA opens a native registration dialog without leaving the fie
   await expect(journey).not.toHaveAttribute("data-registering");
   await expect(trigger).toBeFocused();
 
-  // Someone partway into the archive can still see the field invitation.
+  // Someone partway into the next chapter can still see the field invitation.
   await wheel(page, page.viewportSize()!.height * .4);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   const partialScroll = await page.evaluate(() => window.scrollY);
@@ -222,13 +262,7 @@ test("a single-finger drag moves through the scene and can reverse", async ({ pa
   await live(page);
   const input = await page.context().newCDPSession(page);
   await input.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-  async function drag(start: number, end: number) {
-    await input.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 190, y: start }] });
-    for (let i = 1; i <= 8; i++) {
-      await input.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 190, y: start + (end - start) * i / 8 }] });
-    }
-    await input.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  }
+  const drag = (start: number, end: number) => swipe(input, { x: 190, y: start }, { x: 190, y: end });
   await drag(690, 290);
   await expect.poll(() => progress(page)).toBeGreaterThan(.12);
   const previous = await progress(page);
@@ -241,7 +275,7 @@ test("a single-finger drag moves through the scene and can reverse", async ({ pa
   await drag(700, 180);
   await at(page, 1);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(200);
-  await expect(realHeading(page)).toBeFocused();
+  await expect(exploreHeading(page)).toBeFocused();
   const release = await page.evaluate(() => scrollY);
   await drag(650, 480);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(release + 80);
@@ -299,6 +333,115 @@ for (const anchor of ["field", "results"]) {
     await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ AgriScope" })).toBeVisible();
   });
 }
+
+test("the example and field-reading cards open their respective archive destinations", async ({ page }) => {
+  await page.goto("/#explore-field");
+  await expect(exploreHeading(page)).toBeFocused();
+  await explore(page).locator('a[href="#results"]').press("Enter");
+  await expect(page).toHaveURL(/#results$/);
+  await expect(realHeading(page)).toBeFocused();
+  await expect(realHeading(page)).toBeInViewport();
+  await expectArchive(page);
+  await page.goBack();
+  await expect(exploreHeading(page)).toBeInViewport();
+  await explore(page).locator('a[href="#field-reading"]').press("Enter");
+  await expect(page).toHaveURL(/#field-reading$/);
+  await expect(readingSummary(page)).toBeFocused();
+  await expect(readingSummary(page)).toBeInViewport();
+  await expectSourceRecords(page);
+});
+
+test("keyboard controls move across all cards and a wheel over the rail scrolls the document", async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#explore-field");
+  const track = cardTrack(page);
+  const previous = explore(page).getByRole("button", { name: "การ์ดก่อนหน้า" });
+  const next = explore(page).getByRole("button", { name: "การ์ดถัดไป" });
+  const cards = track.getByRole("listitem");
+  await expect(cards).toHaveCount(3);
+  await track.scrollIntoViewIfNeeded();
+  await expect(cards.nth(0)).toBeInViewport({ ratio: .99 });
+  await expect(cards.nth(1)).toBeInViewport({ ratio: .99 });
+  await expect(cards.nth(2)).toBeInViewport();
+  await expect(cards.nth(2)).not.toBeInViewport({ ratio: .99 });
+  await expect(previous).toBeDisabled();
+  await next.press("Enter");
+  await expect(previous).toBeEnabled();
+  await expect(explore(page).locator('a[href="#results"]')).toBeInViewport();
+  await track.press("End");
+  await expect(next).toBeDisabled();
+  await expect(explore(page).locator('a[href="#field-reading"]')).toBeInViewport();
+  await previous.press("Enter");
+  await expect(next).toBeEnabled();
+  await track.press("Home");
+  await expect(previous).toBeDisabled();
+  await expect(cardSignup(page)).toBeInViewport();
+  await track.hover();
+  const top = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, 240);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(top);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(desktop.width);
+});
+
+test("the mobile handoff shows one signup action and tapping the field artwork opens its form", async ({ page }) => {
+  await page.setViewportSize(portrait);
+  await page.goto("/");
+  await live(page);
+  await wheel(page, portrait.height * 3);
+  await at(page, 1);
+  await wheel(page, Math.round(portrait.height * .86));
+  const journey = page.locator("#journey");
+  await expect(journey).toHaveAttribute("data-card-in-view");
+  await expect(journey.locator("[data-signup-trigger]")).toBeHidden();
+  await expect(cardSignup(page)).toBeInViewport();
+  const first = cardTrack(page).getByRole("listitem").first();
+  await first.click({ position: { x: 48, y: 48 } });
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(cardSignup(page)).toBeFocused();
+});
+
+test("arrow keys and swipes move between mobile cards and vertical panning continues down the page", async ({ page }) => {
+  await page.setViewportSize(portrait);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#explore-field");
+  await expect(exploreHeading(page)).toBeFocused();
+  const track = cardTrack(page);
+  const example = explore(page).locator('a[href="#results"]');
+  await track.press("ArrowRight");
+  await expect(example).toBeInViewport();
+  await track.press("ArrowRight");
+  await expect(explore(page).locator('a[href="#field-reading"]')).toBeInViewport();
+  await track.press("ArrowLeft");
+  await expect(example).toBeInViewport();
+  await track.press("ArrowLeft");
+  await expect(cardSignup(page)).toBeInViewport();
+  await track.scrollIntoViewIfNeeded();
+  const bounds = (await track.boundingBox())!;
+  const y = (Math.max(0, bounds.y) + Math.min(portrait.height, bounds.y + bounds.height)) / 2;
+  const top = await page.evaluate(() => window.scrollY);
+  const input = await page.context().newCDPSession(page);
+  await input.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await swipe(input, { x: 320, y }, { x: 68, y });
+  await expect.poll(() => track.evaluate(el => el.scrollLeft)).toBeGreaterThan(100);
+  expect(await page.evaluate(() => window.scrollY)).toBe(top);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(portrait.width);
+  await swipe(input, { x: 190, y }, { x: 190, y: y - 130 });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(top);
+  await input.detach();
+});
+
+test("direct field-reading opens the source disclosure and keeps it open on reload", async ({ page, sceneRequests }) => {
+  await page.goto("/#field-reading");
+  await expect(readingSummary(page)).toBeFocused();
+  await expect(readingSummary(page)).toBeInViewport();
+  await expectSourceRecords(page);
+  await page.reload();
+  await expect(readingSummary(page)).toBeInViewport();
+  await expectSourceRecords(page);
+  expect(sceneRequests).toEqual([]);
+});
 
 test("motion preference changes preserve the reading position", async ({ page, sceneRequests }) => {
   await page.goto("/#results");
@@ -358,6 +501,21 @@ test.describe("without JavaScript", () => {
     const registration = page.locator("#journey").getByRole("link", { name: "สมัครสมาชิก", exact: true });
     await expect(registration).toHaveAttribute("href", "/login?mode=register");
     await registration.click();
+    await expect(page).toHaveURL(/\/login\?mode=register$/);
+    await expect(page.getByRole("heading", { name: "เริ่มติดตามแปลงของคุณ", exact: true })).toBeVisible();
+  });
+
+  test("the chapter links reach the source disclosure and registration with native navigation", async ({ page }) => {
+    await page.goto("/#explore-field");
+    await expect(exploreHeading(page)).toBeInViewport();
+    await explore(page).locator('a[href="#field-reading"]').click();
+    await expect(page).toHaveURL(/#field-reading$/);
+    await expect(readingSummary(page)).toBeInViewport();
+    const sources = page.locator("#results details");
+    if (!await sources.evaluate((el: HTMLDetailsElement) => el.open)) await readingSummary(page).click();
+    await expectSourceRecords(page);
+    await page.goBack();
+    await cardSignup(page).click();
     await expect(page).toHaveURL(/\/login\?mode=register$/);
     await expect(page.getByRole("heading", { name: "เริ่มติดตามแปลงของคุณ", exact: true })).toBeVisible();
   });
