@@ -8,6 +8,8 @@ import styles from "./observation-workspace.module.css";
 
 type SpatialImage = { url: string; bounds: SpatialBounds };
 const STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/liberty";
+const DEFAULT_MAP_PADDING = 0;
+const CHANGE_MAP_PADDING = { top: 214, right: 12, bottom: 140, left: 12 };
 
 function fieldBounds(field: FieldBoundary): SpatialBounds {
   const ring = field.geometry.coordinates[0] ?? [];
@@ -28,10 +30,10 @@ function path(ctx: CanvasRenderingContext2D, map: Map, ring: number[][]) {
   ctx.closePath();
 }
 
-function polygon(ctx: CanvasRenderingContext2D, map: Map, rings: number[][][]) {
+function polygon(ctx: CanvasRenderingContext2D, map: Map, rings: number[][][], fill = true) {
   ctx.beginPath();
   rings.forEach((ring) => path(ctx, map, ring));
-  ctx.fill("evenodd");
+  if (fill) ctx.fill("evenodd");
   ctx.stroke();
 }
 
@@ -86,8 +88,11 @@ function draw(
     context.fillStyle = "rgba(181, 91, 56, .38)"; context.strokeStyle = "#b55b38"; context.lineWidth = 1.5;
     change.coordinates.forEach((rings) => polygon(context, map, rings));
   }
-  context.fillStyle = "rgba(181, 101, 67, .06)"; context.strokeStyle = "#f2eee0"; context.lineWidth = 2;
+  const hasSpatialImage = Boolean(before || after || overlayBefore || overlayAfter);
+  context.fillStyle = hasSpatialImage ? "rgba(181, 101, 67, .06)" : "rgba(0, 0, 0, 0)"; context.strokeStyle = "#f6f6ef"; context.lineWidth = 4;
   polygon(context, map, field.geometry.coordinates);
+  context.strokeStyle = "#204a37"; context.lineWidth = 2;
+  polygon(context, map, field.geometry.coordinates, false);
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -100,7 +105,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 export function SpatialEvidenceMap({
-  field, before, after, overlayBefore, overlayAfter, change, split = 50, label, renderKey,
+  field, before, after, overlayBefore, overlayAfter, change, split = 50, label, renderKey, fitFrame = "default",
 }: {
   field: FieldBoundary;
   before?: SpatialImage;
@@ -111,6 +116,7 @@ export function SpatialEvidenceMap({
   split?: number;
   label: string;
   renderKey: string;
+  fitFrame?: "default" | "change";
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -120,6 +126,7 @@ export function SpatialEvidenceMap({
   const [mapError, setMapError] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
+  const userInteractedRef = useRef(false);
   const layers = [before, after, overlayBefore, overlayAfter].filter((layer): layer is SpatialImage => Boolean(layer));
   const extent = unionBounds([fieldBounds(field), ...layers.map((layer) => layer.bounds)]);
   const [west, south, east, north] = extent;
@@ -136,18 +143,25 @@ export function SpatialEvidenceMap({
       bearing: 0, pitch: 0, maxPitch: 0, dragRotate: false, touchPitch: false, attributionControl: { compact: true },
     });
     map.touchZoomRotate.disableRotation(); map.keyboard.disable(); mapRef.current = map;
-    const onLoad = () => { map.resize(); map.fitBounds(new LngLatBounds([west, south], [east, north]), { padding: 0, duration: 0 }); setMapError(false); setMapReady(true); };
+    userInteractedRef.current = false;
+    const onLoad = () => { map.resize(); setMapError(false); setMapReady(true); };
     const onError = () => setMapError(true);
-    map.on("load", onLoad); map.on("error", onError);
+    const onInteraction = (event: { originalEvent?: unknown }) => { if (event.originalEvent) userInteractedRef.current = true; };
+    map.on("load", onLoad); map.on("error", onError); map.on("dragstart", onInteraction); map.on("zoomstart", onInteraction);
     const resize = new ResizeObserver(() => map.resize()); resize.observe(container);
-    return () => { resize.disconnect(); map.off("load", onLoad); map.off("error", onError); map.remove(); if (mapRef.current === map) mapRef.current = null; canvas.remove(); canvasRef.current = null; setMapReady(false); };
+    return () => { resize.disconnect(); map.off("load", onLoad); map.off("error", onError); map.off("dragstart", onInteraction); map.off("zoomstart", onInteraction); map.remove(); if (mapRef.current === map) mapRef.current = null; canvas.remove(); canvasRef.current = null; setMapReady(false); };
   }, [west, south, east, north, retryToken]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady) return;
-    map.resize(); map.fitBounds(new LngLatBounds([west, south], [east, north]), { padding: 0, duration: 0 });
-  }, [west, south, east, north, mapReady]);
+    if (!map || !mapReady || userInteractedRef.current) return;
+    map.resize();
+    const height = map.getContainer().clientHeight;
+    const padding = fitFrame === "change"
+      ? { ...CHANGE_MAP_PADDING, top: Math.min(CHANGE_MAP_PADDING.top, height * 0.48), bottom: Math.min(CHANGE_MAP_PADDING.bottom, height * 0.32) }
+      : DEFAULT_MAP_PADDING;
+    map.fitBounds(new LngLatBounds([west, south], [east, north]), { padding, duration: 0 });
+  }, [east, fitFrame, mapReady, north, south, west]);
 
   const beforeUrl = before?.url;
   const afterUrl = after?.url;
@@ -157,7 +171,7 @@ export function SpatialEvidenceMap({
     let active = true;
     const urls = new Set([beforeUrl, afterUrl, overlayBeforeUrl, overlayAfterUrl].filter((url): url is string => Boolean(url)));
     setImageError(false);
-    setImages({});
+    setImages((current) => Object.fromEntries(Object.entries(current).filter(([url]) => urls.has(url))));
     if (urls.size) {
       void Promise.all(Array.from(urls, async (url) => [url, await loadImage(url)] as const))
         .then((entries) => { if (active) setImages(Object.fromEntries(entries)); })

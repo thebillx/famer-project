@@ -109,6 +109,7 @@
 .legend,
 .loading,
 .quality,
+.changeLayerNotice,
 .beforeLabel,
 .afterLabel,
 .uncertainty {
@@ -225,6 +226,58 @@
 
 .quality {
   border-left: 3px solid #d8c868;
+}
+
+.changeLayerNotice {
+  top: 92px;
+  left: 18px;
+  z-index: 5;
+  display: grid;
+  gap: 4px;
+  width: min(390px, calc(100% - 36px));
+  border: 1px solid rgba(246, 246, 239, 0.38);
+  border-left: 3px solid #d8c868;
+  border-radius: 12px;
+  background: #204a37;
+  box-shadow: var(--as-glass-shadow);
+  color: #f6f6ef;
+  padding: 11px 13px;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.changeLayerNotice strong,
+.changeLayerNotice span {
+  display: block;
+}
+
+.changeLayerNotice strong {
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.changeLayerNotice span {
+  color: rgba(246, 246, 239, 0.78);
+  font-size: 12px;
+}
+
+.changeLayerNotice[data-change-state="zero"] {
+  border-left-color: var(--agri-brand-olive, #3d543b);
+}
+
+.changeLayerNotice[data-change-state="insufficient"],
+.changeLayerNotice[data-change-state="incomplete"] {
+  background: #354145;
+  border-left-color: var(--agri-neutral-field, #8a978c);
+}
+
+.changeLayerNotice[data-change-state="error"] {
+  border-left-color: var(--agri-semantic-clay, #ab7d4a);
+}
+
+.changeLayerNotice .primaryAction {
+  margin-top: 4px;
+  justify-self: start;
 }
 
 .inspector {
@@ -581,6 +634,10 @@
   position: relative;
 }
 
+.compareViewport > .changeLayerNotice {
+  top: 132px;
+}
+
 .beforeLabel,
 .afterLabel {
   top: 78px;
@@ -843,6 +900,20 @@
     bottom: 76px;
   }
 
+  .canvas .changeLayerNotice,
+  .compareViewport > .changeLayerNotice {
+    left: 10px;
+    width: calc(100% - 20px);
+  }
+
+  .canvas .changeLayerNotice {
+    top: 116px;
+  }
+
+  .compareViewport > .changeLayerNotice {
+    top: 132px;
+  }
+
   .loading,
   .quality {
     left: 10px;
@@ -989,6 +1060,7 @@
   .legend,
   .loading,
   .quality,
+  .changeLayerNotice,
   .beforeLabel,
   .afterLabel,
   .uncertainty,
@@ -1009,6 +1081,7 @@
   .uniformNotice,
   .beforeLabel span,
   .afterLabel span,
+  .changeLayerNotice span,
   .legend span,
   .uncertainty,
   .insufficient p,

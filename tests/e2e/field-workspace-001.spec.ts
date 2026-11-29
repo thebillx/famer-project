@@ -217,6 +217,13 @@ const increasedNoDecreaseArea: FieldChange = {
   geometry: { type: "MultiPolygon", coordinates: [] }
 };
 
+const smallMeasuredDecrease: FieldChange = {
+  ...change,
+  changed_area_sqm: 1,
+  changed_area_rai: 0,
+  geometry: change.geometry
+};
+
 const malformedUsableChange: FieldChange = {
   ...change,
   ndvi_delta: null,
@@ -592,6 +599,49 @@ test("[mocked-api] not-assessable comparison never renders unchanged or zero cha
   await expect(page.getByText("→ 0.00", { exact: true })).toHaveCount(0);
 });
 
+test("[mocked-api] insufficient field change layer is explicit in the first viewport", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: notAssessable });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`/fields/${field.id}`);
+    const notice = page.locator('[data-change-state="insufficient"]');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("ข้อมูลไม่พอที่จะวัดพื้นที่ลดลง");
+    await expect(notice).toContainText("20.0%");
+    await expect(page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" })).toHaveAttribute("aria-pressed", "true");
+    const canvas = page.getByRole("region", { name: "ภาพวิเคราะห์แปลง" });
+    const canvasBox = await canvas.boundingBox();
+    const noticeBox = await notice.boundingBox();
+    if (!canvasBox || !noticeBox) throw new Error("insufficient change state is not laid over the field map");
+    expect(noticeBox.y).toBeGreaterThanOrEqual(canvasBox.y);
+    expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(canvasBox.y + canvasBox.height);
+    await expect(page.getByText(/^0(?:\.0+)? ไร่$/)).toHaveCount(0);
+    await captureVisual(page, `field-change-insufficient-${width}`);
+  }
+});
+
+test("[mocked-api] measured zero field change is status, not an alert", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: increasedNoDecreaseArea });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/fields/${field.id}`);
+
+  const notice = page.locator('[data-change-state="zero"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("ไม่พบพื้นที่ที่ NDVI ลดลงถึงเกณฑ์");
+  await expect(notice).toContainText("90.0%");
+  await expect(notice).toContainText("0.00 ไร่");
+  await expect(notice).toHaveAttribute("role", "status");
+});
+
+test("[mocked-api] nonzero small measured area stays a measurable change", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: smallMeasuredDecrease });
+  await page.goto(`/fields/${field.id}`);
+
+  await expect(page.locator('[data-trend-state="INSPECT"]')).toContainText("พบพื้นที่ควรตรวจ");
+  await expect(page.locator('[data-trend-state="INSPECT"]')).toContainText("<0.01 ไร่");
+  await expect(page.locator('[data-change-state="zero"]')).toHaveCount(0);
+});
+
 test("[mocked-api] trend-first workspace falls back to satellite when no comparable observation exists", async ({ page }) => {
   await mockFieldWorkspace(page, { observations: [before] });
   await page.goto(`/fields/${field.id}`);
@@ -600,6 +650,20 @@ test("[mocked-api] trend-first workspace falls back to satellite when no compara
   const trend = page.locator('[data-trend-state="NO_COMPARISON"]');
   await expect(trend).toContainText("ยังสรุปแนวโน้มไม่ได้");
   await expect(trend).toContainText("อย่างน้อยสองช่วงเวลา");
+});
+
+test("[mocked-api] single observation change layer explains missing comparison without changing the selected mode", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [before] });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/fields/${field.id}`);
+  await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
+
+  const notice = page.locator('[data-change-state="insufficient"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("ข้อมูลไม่พอที่จะวัดพื้นที่ลดลง");
+  await expect(notice).toContainText("อย่างน้อยสองช่วงเวลา");
+  await expect(page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("แสดงแผนที่ฐาน · ยังไม่มีภาพถ่ายดาวเทียมสำหรับวันที่เลือก")).toHaveCount(0);
 });
 
 test("[mocked-api] mobile trend workspace keeps context compact and controls touch-sized", async ({ page }) => {
@@ -740,6 +804,39 @@ test("[mocked-api] comparison retries a failed request and keeps low common cove
   await expect(page.getByText(/พื้นที่ร่วมที่ใช้วัดได้ 20\.0%/)).toBeVisible();
   await expect(page.getByRole("region", { name: "สรุปการเปรียบเทียบ" }).locator("dd")).toHaveText(["—", "—"]);
   await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd")).toHaveText(["—", "—", "20.0%"]);
+});
+
+test("[mocked-api] compare change layer distinguishes insufficient support from satellite fallback", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: notAssessable });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
+    await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
+    const notice = page.locator('[data-change-state="insufficient"]');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("ข้อมูลไม่พอที่จะวัดพื้นที่ลดลง");
+    await expect(notice).toContainText("20.0%");
+    await expect(page.getByText("แสดงแผนที่ฐาน · ยังไม่มีภาพถ่ายดาวเทียมครบทั้งสองวันให้เลื่อนเปรียบเทียบ")).toHaveCount(0);
+    await expect(page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd")).toHaveText(["—", "—", "20.0%"]);
+    await captureVisual(page, `compare-change-insufficient-${width}`);
+  }
+});
+
+test("[mocked-api] compare change layer keeps measured zero neutral and preserves support", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: increasedNoDecreaseArea });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
+  await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
+
+  const notice = page.locator('[data-change-state="zero"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("ไม่พบพื้นที่ที่ NDVI ลดลงถึงเกณฑ์");
+  await expect(notice).toContainText("90.0%");
+  await expect(notice).toContainText("0.00 ไร่");
+  await expect(notice).toHaveAttribute("role", "status");
+  await expect(page.getByText("แสดงแผนที่ฐาน · ยังไม่มีภาพถ่ายดาวเทียมครบทั้งสองวันให้เลื่อนเปรียบเทียบ")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd")).toHaveText(["0.04", "0.00 ไร่", "90.0%"]);
 });
 
 test("[mocked-api] map initialization errors remain visible until a real retry succeeds", async ({ page }) => {
