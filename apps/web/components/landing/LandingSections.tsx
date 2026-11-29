@@ -162,7 +162,7 @@ export function LandingSections({ compact = false }: { compact?: boolean }) {
           <aside className={styles.attribution} aria-label="ที่มาข้อมูลดาวเทียม">
             <strong>ที่มาข้อมูลดาวเทียม</strong>
             <p>
-              {compact ? "พื้นที่ทำงานใช้ข้อมูล Sentinel-2 Level-2A ผ่าน Copernicus Data Space Ecosystem ส่วนดาวเทียม พื้นแปลง วันที่ และค่า NDVI บนหน้านี้เป็นตัวอย่างจำลองเพื่ออธิบายวิธีใช้งาน" : "เมทาดาทาที่กล่าวถึงมาจาก Sentinel-2 Level-2A ผ่าน Copernicus Data Space Ecosystem โดย Sentinel-2 เป็นส่วนหนึ่งของโครงการ Copernicus ของสหภาพยุโรป"}
+              {compact ? "ภาพยนตร์จำลองเส้นทางจากวงโคจรถึงแปลงนา ส่วนภาพแม่เหียะและค่า NDVI มาจากข้อมูล Sentinel-2B Level-2A สองวันที่เปิดดูที่มาได้จากใต้ภาพ" : "เมทาดาทาที่กล่าวถึงมาจาก Sentinel-2 Level-2A ผ่าน Copernicus Data Space Ecosystem โดย Sentinel-2 เป็นส่วนหนึ่งของโครงการ Copernicus ของสหภาพยุโรป"}
             </p>
           </aside>
         </div>

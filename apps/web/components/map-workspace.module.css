@@ -814,6 +814,10 @@
 }
 
 @media (max-width: 720px) {
+  .fieldSearch {
+    font-size: 16px;
+  }
+
   .header {
     min-height: 60px;
     padding: 8px 14px;
@@ -854,6 +858,7 @@
 
   .rail.scrollPane {
     max-height: none;
+    padding-bottom: calc(22px + var(--field-search-keyboard-inset, 0px));
   }
 
   .workspace[data-browsing-field-list="true"] > .inspector {
@@ -1066,4 +1071,19 @@
   .mapPane :global(.agri-map-controls button) {
     border-color: ButtonText;
   }
+}
+
+.archivedEvidence {
+  margin-block: 12px;
+  padding-block-end: 8px;
+  border-bottom: 1px solid var(--agri-line-subtle);
+}
+
+.archivedEvidence > summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--as-primary-strong);
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
 }

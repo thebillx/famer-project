@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buttonClassName } from "../../../components/Button";
+import { MaeHiaEvidence, matchesMaeHiaWindow } from "../../../components/MaeHiaEvidence";
 import { FarmOverviewMap } from "../../../components/FarmOverviewMap";
 import { MapWorkspaceShell, mapWorkspaceStyles as styles } from "../../../components/MapWorkspaceShell";
 import { SatelliteStatusCard } from "../../../components/SatelliteStatusCard";
@@ -240,6 +241,27 @@ export default function FarmDetailPage() {
     }
   }, [fieldSearch, selectedFieldId, visibleFields]);
 
+  const observeSearchKeyboard = useCallback((input: HTMLInputElement | null) => {
+    const rail = input?.closest("aside");
+    const viewport = window.visualViewport;
+    if (!input || !rail || !viewport) return;
+
+    // Keep the page scrollable past the keyboard when filtering shortens the list.
+    const updateKeyboardSpace = () => {
+      const editing = document.activeElement === input && window.matchMedia("(max-width: 720px)").matches;
+      const inset = editing && viewport.scale === 1 ? Math.max(0, window.innerHeight - viewport.height) : 0;
+      if (inset > 0) rail.style.setProperty("--field-search-keyboard-inset", `${inset}px`);
+      else rail.style.removeProperty("--field-search-keyboard-inset");
+    };
+    input.addEventListener("focus", updateKeyboardSpace);
+    viewport.addEventListener("resize", updateKeyboardSpace);
+    return () => {
+      input.removeEventListener("focus", updateKeyboardSpace);
+      viewport.removeEventListener("resize", updateKeyboardSpace);
+      rail.style.removeProperty("--field-search-keyboard-inset");
+    };
+  }, []);
+
   useEffect(() => {
     if (!selectedFieldId || window.matchMedia("(max-width: 720px)").matches) return;
     fieldRowRefs.current[selectedFieldId]?.scrollIntoView({ block: "nearest" });
@@ -321,6 +343,7 @@ export default function FarmDetailPage() {
               <label className={styles.searchLabel}>
                 <span>ค้นหาแปลง</span>
                 <input
+                  ref={observeSearchKeyboard}
                   className={styles.fieldSearch}
                   type="search"
                   value={fieldSearch}
@@ -460,6 +483,12 @@ export default function FarmDetailPage() {
               <h2 className={styles.title}>{selectedField.name}</h2>
               <p className={styles.meta}>{farm.data.name} · {selectedField.area_rai} ไร่</p>
               <div className={styles.rule} />
+              {matchesMaeHiaWindow(selectedField.geometry) && (
+                <details className={styles.archivedEvidence} key={selectedField.id}>
+                  <summary>ดูภาพ Sentinel-2 สองวันจากพื้นที่นี้</summary>
+                  <MaeHiaEvidence />
+                </details>
+              )}
               <section
                 className={styles.inspectionSummary}
                 data-inspection-status={selectedInspection?.status ?? (inspectionOverview.isError ? "ERROR" : "LOADING")}

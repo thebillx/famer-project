@@ -1,8 +1,25 @@
 # Public cinematic journey integration
 
-## Current owner direction, 10 November 2026
+## Public Home and the cinematic lab, 29 November 2026
 
-The active journey has five orbital shots on both `/` and `/cinematic-lab`.
+The public Home at `/` plays a 17-second authored film on request. The satellite
+turns towards Earth and the camera follows the illustrated observation path to
+a rice field. The user can skip directly to the archive. Reduced-motion users
+see the static handoff first. The beam and field in the film are illustrative.
+Sentinel-2 is a passive optical instrument.
+
+The handoff shows two archived Sentinel-2B images over the same Mae Hia analysis
+window on 2 and 12 February 2025. Public images, measurements, source records
+and credit are in `apps/web/public/product/mae-hia/`. The same evidence can be
+opened in a farm's field inspector when its boundary matches that window.
+The registration link opens `/login`; existing accounts use `/login?mode=login`.
+
+The interactive five-shot WebGL journey is available at `/cinematic-lab`.
+The original product overview remains at `/overview`.
+
+## Five-shot integration record, 10 November 2026
+
+At the time the journey had five orbital shots on both `/` and `/cinematic-lab`.
 Their progress checkpoints are `0`, `.16`, `.34`, `.55`, and `.78`. The current
 Hermite sampler provides one continuous camera path and keeps Earth visible.
 At `.88` the single field handoff begins fading in and reaches full opacity at

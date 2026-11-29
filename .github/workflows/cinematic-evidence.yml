@@ -10,6 +10,9 @@ on:
       - "apps/web/app/login/page.tsx"
       - "apps/web/components/cinematic/**"
       - "apps/web/public/cinematic/**"
+      - "apps/web/components/MaeHiaEvidence.tsx"
+      - "apps/web/components/mae-hia-evidence.module.css"
+      - "apps/web/public/product/mae-hia/**"
       - "docs/product/cinematic-*"
       - "tests/cinematic/**"
       - "tests/e2e/cinematic-flow-002.spec.ts"
@@ -76,10 +79,13 @@ jobs:
 
       - name: Run actual browser evidence for the public landing
         env:
+          # The Home film uses H.264. Google Chrome includes its native decoder.
+          CINEMATIC_CHROMIUM: ""
           CINEMATIC_EVIDENCE: evidence/landing
-          CINEMATIC_SOFTWARE_WEBGL: "1"
-          CINEMATIC_URL: http://127.0.0.1:5184/
-        run: node tests/cinematic/browser.mjs
+          CINEMATIC_URL: http://127.0.0.1:5184
+        run: |
+          command -v google-chrome > /dev/null || npx playwright install --with-deps chrome
+          npx playwright test --config tests/cinematic/playwright.config.ts tests/e2e/cinematic-flow-002.spec.ts --reporter=line
 
       - name: Run actual browser evidence for the cinematic lab route
         env:
@@ -92,13 +98,13 @@ jobs:
         env:
           CINEMATIC_URL: http://127.0.0.1:5184
           CINEMATIC_SOFTWARE_WEBGL: "1"
-        run: npx playwright test --config tests/cinematic/playwright.config.ts tests/e2e/cinematic-flow-002.spec.ts tests/e2e/cinematic-lab-001.spec.ts tests/e2e/landing-001.spec.ts --reporter=line
+        run: npx playwright test --config tests/cinematic/playwright.config.ts tests/e2e/cinematic-lab-001.spec.ts tests/e2e/landing-001.spec.ts --reporter=line
 
-      - name: Upload five-shot evidence and focused results
+      - name: Upload film, lab, and landing results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: agriscope-cinematic-five-shot-${{ github.event.pull_request.head.sha }}
+          name: agriscope-home-and-cinematic-lab-${{ github.event.pull_request.head.sha }}
           path: |
             evidence/
             test-results/

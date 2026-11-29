@@ -202,6 +202,39 @@ test("field selection synchronizes hierarchy, map, inspector, search, and keyboa
 
 });
 
+test("the Mae Hia archive follows the selected geometry and closes when the selection changes", async ({ page }) => {
+  const a = [98.927, 18.765], b = [98.9286, 18.765];
+  const c = [98.9286, 18.7664], d = [98.927, 18.7664];
+  const outline = [a, b, c, d, a];
+  const hole = [[98.9274, 18.7654], [98.9274, 18.7655], [98.9275, 18.7654], [98.9274, 18.7654]];
+  const cases = [
+    { name: "แปลงหมุนจุดเริ่มต้น", rings: [[c, d, a, b, c]], matches: true },
+    { name: "พื้นที่แม่เหียะที่เลื่อนขอบ", rings: [outline.map(([x, y]) => [x + 0.001, y])], matches: false },
+    { name: "แปลงกลับทิศ", rings: [[a, d, c, b, a]], matches: true },
+    { name: "พื้นที่แม่เหียะที่เว้นพื้นที่ด้านใน", rings: [outline, hole], matches: false }
+  ];
+  await mockWorkspace(page, { fieldsResponse: cases.map(({ name, rings }, index) => ({
+    ...fields[0], name, id: `00000000-0000-0000-0000-00000000004${index}`,
+    geometry: { type: "Polygon", coordinates: rings }
+  })) });
+  await page.goto(`/farms/${farm.id}`);
+  const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
+  const disclosure = inspector.getByText("ดูภาพ Sentinel-2 สองวันจากพื้นที่นี้", { exact: true });
+  for (const { name, matches } of cases) {
+    await page.getByRole("button", { name: new RegExp(name) }).click();
+    await expect(inspector.getByRole("heading", { name, exact: true })).toBeVisible();
+    if (matches) {
+      await disclosure.click();
+      const archive = inspector.getByRole("article", { name: "ภาพ Sentinel-2 สองวันที่แม่เหียะ" });
+      await expect(archive).toBeVisible();
+      await expect(archive.locator("time")).toHaveText(["2 ก.พ. 2568", "12 ก.พ. 2568"]);
+      await expect(archive).toContainText("ต่างกันน้อยกว่า 0.001");
+    } else {
+      await expect(disclosure).toHaveCount(0);
+    }
+  }
+});
+
 test("farm inspection overview prioritizes cached evidence across list map and inspector", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page, {
@@ -385,6 +418,7 @@ test("typing in mobile field search keeps the input in view and clears a filtere
   await expect(inspector).toContainText("A02");
 
   const search = page.getByPlaceholder("ค้นหาแปลง...");
+  expect(await search.evaluate((input) => parseFloat(getComputedStyle(input).fontSize))).toBeGreaterThanOrEqual(16);
   await search.evaluate((input) => {
     input.scrollIntoView({ block: "start" });
     input.focus({ preventScroll: true });
