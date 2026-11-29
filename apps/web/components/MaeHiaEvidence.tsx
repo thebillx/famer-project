@@ -24,7 +24,7 @@ const outline = archive.context.outlinePercent.map(([x, y]) => `${x},${y}`).join
 export function MaeHiaWindowImage({ observation }: { observation: (typeof archive.observations)[number] }) {
   return <div className={styles.image}>
     <img src={observation.image} width={archive.context.width} height={archive.context.height}
-      loading="lazy" alt={`ภาพสีธรรมชาติบริเวณแม่เหียะ วันที่ ${displayDate(observation.date)} พร้อมกรอบแสดงพื้นที่วิเคราะห์`} />
+      loading="lazy" alt={`ภาพถ่ายดาวเทียมแม่เหียะ วันที่ ${displayDate(observation.date)} กรอบสีทองตรงกลางล้อมพื้นที่ที่นำมาเปรียบเทียบ`} />
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <polygon points={outline} />
     </svg>
@@ -34,9 +34,9 @@ export function MaeHiaWindowImage({ observation }: { observation: (typeof archiv
 export function MaeHiaEvidence({ readingAnchor }: { readingAnchor?: string }) {
   const comparison: { beforeNdvi: number; afterNdvi: number; deltaNdvi: number; commonPixels: number; totalPixels: number } | null = archive.comparison;
   return <article className={styles.evidence} aria-label="ภาพ Sentinel-2 สองวันที่แม่เหียะ">
-    <p className={styles.source}>ภาพดาวเทียมจริง · Sentinel-2B</p>
+    <p className={styles.source}>ตัวอย่างภาพถ่ายจริงจากดาวเทียม Sentinel-2B</p>
     <h2 tabIndex={-1}>แม่เหียะ เชียงใหม่</h2>
-    <p className={styles.intro}>กรอบสีทองคือพื้นที่ที่ใช้เปรียบเทียบทั้งสองวัน ภายในกรอบมีทั้งพืชและพื้นผิวอื่น</p>
+    <p className={styles.intro}>กรอบสีทองล้อมพื้นที่เดียวกันในทั้งสองภาพ ภายในกรอบมีทั้งพืชและพื้นผิวอื่น ค่า NDVI ช่วยติดตามความเขียวของพืชในบริเวณนี้</p>
     <div className={styles.pair}>
       {archive.observations.map((observation, index) => <figure key={observation.date}>
         <MaeHiaWindowImage observation={observation} />
@@ -45,22 +45,22 @@ export function MaeHiaEvidence({ readingAnchor }: { readingAnchor?: string }) {
         </figcaption>
       </figure>)}
     </div>
-    {comparison ? <p className={styles.measurement}>ค่าเฉลี่ยดัชนีพืชพรรณ (NDVI) เทียบก่อนปัดเศษ
+    {comparison ? <p className={styles.measurement}>ค่าเฉลี่ย NDVI ใต้ภาพปัดเป็นทศนิยม 3 ตำแหน่ง เมื่อเทียบค่าก่อนปัดเศษ ทั้งสองวัน
       <b>{Math.abs(comparison.deltaNdvi) < 0.001 ? "ต่างกันน้อยกว่า 0.001" : `ต่างกัน ${Math.abs(comparison.deltaNdvi).toFixed(3)}`}</b></p>
-      : <p className={styles.intro}>จุดที่วัดได้ทั้งสองวันมีไม่พอสำหรับสรุปการเปลี่ยนแปลงของ NDVI</p>}
+      : <p className={styles.intro}>มีจุดที่วัดซ้ำได้ทั้งสองวันไม่พอ จึงยังบอกไม่ได้ว่าความเขียวของพืชเปลี่ยนไปแค่ไหน</p>}
     <details className={styles.details}><summary id={readingAnchor}>ที่มาของภาพและวิธีอ่านค่า</summary>
-      <p>NDVI คำนวณจากแสงสีแดงและแสงอินฟราเรดใกล้ที่พื้นผิวสะท้อนกลับ เมื่อเทียบสองวัน ให้ดูค่าในกรอบเดียวกันและดูว่ามีจุดภาพที่ใช้วัดได้ทั้งสองวันกี่จุด</p>
-      <p>กรอบนี้เป็นหน้าต่างวิเคราะห์บริเวณพื้นที่เกษตรแม่เหียะ ขอบเขตกรรมสิทธิ์และชนิดพืชต้องตรวจจากหลักฐานอื่น</p>
-      {comparison && <p>ใช้จุดภาพเดียวกัน {comparison.commonPixels} จาก {comparison.totalPixels} จุดในกรอบ หลังคัดจุดที่ใช้วัดไม่ได้ การเปลี่ยนแปลงของ NDVI เพียงอย่างเดียวยังบอกสาเหตุไม่ได้</p>}
-      {comparison && <p>ผลต่างจากค่าก่อนปัดเศษ (วันที่สองลบวันแรก) เท่ากับ {comparison.deltaNdvi.toFixed(5).replace("-", "−")}</p>}
-      <p>ภาพขยายเฉพาะกรอบ · จุดภาพละ {archive.context.pixelSizeMeters} เมตร</p>
+      <p>ค่า NDVI คำนวณจากแสงสีแดงและแสงอินฟราเรดใกล้ที่สะท้อนจากพื้นผิวไปถึงดาวเทียม หากค่าเปลี่ยน ควรสำรวจพื้นที่จริงเพื่อหาสาเหตุ</p>
+      <p>กรอบสีทองแสดงเฉพาะบริเวณที่วัดค่า หากต้องการทราบแนวเขตกรรมสิทธิ์ ให้ดูข้อมูลจากหน่วยงานที่ดูแลที่ดิน ส่วนชนิดพืชให้ตรวจสอบในพื้นที่</p>
+      {comparison && <p>เราเทียบเฉพาะจุดที่วัดได้ทั้งสองวัน ในกรอบนี้ใช้ได้ {comparison.commonPixels} จาก {comparison.totalPixels} จุด</p>}
+      {comparison && <p>เมื่อนำค่าเฉลี่ยวันที่สองลบด้วยค่าเฉลี่ยวันแรกก่อนปัดเศษ ผลต่างอยู่ที่ประมาณ {comparison.deltaNdvi.toFixed(5).replace("-", "−")}</p>}
+      <p>ภาพขยายในกรอบสีทอง แต่ละจุดภาพกว้าง {archive.context.pixelSizeMeters} เมตร</p>
       <div className={styles.pair}>{archive.observations.map((observation) =>
         <figure key={observation.productId}>
-          <img className={styles.detailImage} loading="lazy" src={observation.detailImage} alt={`ภาพขยายในกรอบวิเคราะห์ ${displayDate(observation.date)}`} />
-          <figcaption><a href={observation.sourceUrl}>รายการภาพต้นทาง · {displayDate(observation.date)}</a></figcaption>
+          <img className={styles.detailImage} loading="lazy" src={observation.detailImage} alt={`ภาพขยายพื้นที่ในกรอบสีทองที่แม่เหียะ วันที่ ${displayDate(observation.date)}`} />
+          <figcaption><a href={observation.sourceUrl}>ข้อมูลภาพวันที่ {displayDate(observation.date)} จาก Copernicus</a></figcaption>
         </figure>)}</div>
-      <a href={archive.locationSourceUrl}>ข้อมูลพื้นที่อ้างอิง</a>
+      <a href={archive.locationSourceUrl}>ข้อมูลพื้นที่แม่เหียะจากคณะเกษตรศาสตร์ มหาวิทยาลัยเชียงใหม่</a>
     </details>
-    <p className={styles.credit}><a href={archive.licenseUrl}>{archive.attribution}</a></p>
+    <p className={styles.credit}>{archive.attribution} <a href={archive.licenseUrl}>เงื่อนไขการใช้ภาพดาวเทียม</a></p>
   </article>;
 }

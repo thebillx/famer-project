@@ -4,8 +4,8 @@ import { MaeHiaEvidence } from "../components/MaeHiaEvidence";
 import styles from "./landing.module.css";
 
 export const metadata: Metadata = {
-  title: "AgriScope Thailand | จากวงโคจรถึงแปลงจริง",
-  description: "มองเห็นความเปลี่ยนแปลงของแปลงเกษตร ผ่านภาพถ่ายดาวเทียม Sentinel-2 เพื่อช่วยจัดลำดับการลงพื้นที่ตรวจสอบ",
+  title: "AgriScope Thailand | ติดตามแปลงด้วยภาพดาวเทียม",
+  description: "วาดขอบแปลงบนแผนที่ แล้วเทียบภาพดาวเทียมคนละวัน เพื่อดูว่าแปลงของคุณเปลี่ยนไปอย่างไร",
 };
 
 export default function HomePage() {

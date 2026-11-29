@@ -72,10 +72,10 @@ test("registration submits the four-field auth contract, retries safely, and rea
   expect(state.csrfCalls).toBe(0);
   expect(state.registerCalls).toBe(0);
 
-  const submit = form.getByRole("button", { name: "สร้างบัญชี", exact: true });
+  const submit = form.getByRole("button", { name: "สมัครสมาชิก", exact: true });
   await submit.click();
   const formError = form.getByRole("alert");
-  await expect(formError).toContainText("สร้างบัญชีไม่สำเร็จ กรุณาตรวจสอบข้อมูลและลองอีกครั้ง");
+  await expect(formError).toContainText("สมัครสมาชิกไม่สำเร็จ ตรวจสอบข้อมูลที่กรอกแล้วลองอีกครั้ง");
   await expect(formError).not.toContainText("private fixture detail");
   await expect(submit).toBeEnabled();
 
@@ -98,7 +98,7 @@ test("invalid registration in the ending scene stays local and makes no API requ
   await page.locator("#start-field").getByRole("link", { name: "สมัครสมาชิก", exact: true }).click();
 
   const form = page.getByRole("dialog").locator("form");
-  await form.getByRole("button", { name: "สร้างบัญชี", exact: true }).click();
+  await form.getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(form.getByText("กรุณากรอกอีเมล", { exact: true })).toBeVisible();
   await expect(form.getByLabel("อีเมล")).toHaveAttribute("aria-invalid", "true");
   expect(apiRequests).toEqual([]);

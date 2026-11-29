@@ -21,7 +21,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
   await page.getByLabel("ชื่อของคุณ").fill("Field Farmer");
   await page.getByLabel("ชื่อองค์กร").fill("Field Org");
-  await page.locator("form").getByRole("button", { name: "สร้างบัญชี" }).click();
+  await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
   await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();
@@ -252,7 +252,7 @@ test("field draft stays recoverable when the base map is unavailable", async ({ 
   await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
   await page.getByLabel("ชื่อของคุณ").fill("Fallback Farmer");
   await page.getByLabel("ชื่อองค์กร").fill("Fallback Org");
-  await page.locator("form").getByRole("button", { name: "สร้างบัญชี" }).click();
+  await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
   await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();
@@ -314,7 +314,7 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
   await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
   await page.getByLabel("ชื่อของคุณ").fill("Map Farmer");
   await page.getByLabel("ชื่อองค์กร").fill("Map Org");
-  await page.locator("form").getByRole("button", { name: "สร้างบัญชี" }).click();
+  await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
   await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();

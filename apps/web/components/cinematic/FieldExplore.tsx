@@ -8,23 +8,23 @@ import styles from "./field-explore.module.css";
 const cards = [
   {
     id: "your-field",
-    label: "ขอบเขตแปลง · ภาพจำลอง",
-    title: "วาดขอบแปลงตามแนวคันนา",
-    description: "ปักหมุดตามมุมแปลงบนแผนที่ เพื่อให้ทุกครั้งที่ดาวเทียมผ่าน คุณกลับมาดูผืนนาผืนเดิมได้",
+    label: "แปลงตัวอย่าง · ภาพจำลอง",
+    title: "วาดขอบแปลงบนแผนที่",
+    description: "ปักหมุดตรงที่แนวคันนาหักมุม ให้เส้นล้อมรอบแปลงที่ต้องการติดตาม",
   },
   {
     id: "mae-hia-archive",
-    label: "ภาพถ่ายจริง · Sentinel-2B",
-    title: "พื้นที่เดิม ห่างกันสิบวัน",
-    description: "กรอบสีทองบนภาพแม่เหียะทั้งสองใบแสดงพื้นที่เดียวกันที่เราใช้วัดค่าเฉลี่ย",
-    action: "เปิดภาพและดูที่มา",
+    label: "ภาพดาวเทียมจริง · แม่เหียะ เชียงใหม่",
+    title: "เทียบภาพที่ถ่ายห่างกัน 10 วัน",
+    description: "ลองดูในกรอบสีทองของทั้งสองภาพ เพื่อเทียบบริเวณเดียวกัน",
+    action: "ดูภาพทั้งสองวัน",
     href: "#results",
   },
   {
     id: "read-ndvi",
-    label: "ดัชนีพืชพรรณ · แม่เหียะ",
-    title: "ดูว่าค่าเฉลี่ยเปลี่ยนแค่ไหน",
-    description: "อ่านค่าเฉลี่ย NDVI ของพื้นที่เดียวกันควบคู่กับภาพถ่าย หากเห็นจุดที่น่าสงสัย ให้ลงไปตรวจสภาพพืชที่แปลง",
+    label: "ข้อมูลจริงจากแม่เหียะ",
+    title: "เทียบความเขียวของพืช",
+    description: "NDVI เป็นค่าที่ช่วยบอกความเขียวของพืช โดยวัดจากแสงที่สะท้อนกลับไปถึงดาวเทียม",
     action: "ดูวิธีอ่านค่า NDVI",
     href: "#field-reading",
   },
@@ -51,10 +51,10 @@ function ArchivePhotos() {
 }
 
 function NdviReading() {
-  if (!comparison) return <p className={styles.readings}>ยังมีจุดภาพที่วัดได้ทั้งสองวันไม่เพียงพอสำหรับเปรียบเทียบ</p>;
+  if (!comparison) return <p className={styles.readings}>มีข้อมูลจากทั้งสองวันไม่พอที่จะเปรียบเทียบความเขียวของพืช</p>;
   const difference = Math.abs(comparison.deltaNdvi);
   return <div className={styles.readings}>
-    <p>ค่าเฉลี่ย NDVI ในกรอบวิเคราะห์</p>
+    <p>ค่า NDVI เฉลี่ยในกรอบสีทอง</p>
     <dl className={styles.values}>
       {[comparison.beforeNdvi, comparison.afterNdvi].map((value, index) =>
         <div key={archive.observations[index].date}>
@@ -63,7 +63,7 @@ function NdviReading() {
         </div>
       )}
     </dl>
-    <p className={styles.delta}>{difference < .001 ? "ต่างกันน้อยกว่า 0.001" : `ต่างกัน ${difference.toFixed(3)}`} ก่อนปัดเศษ</p>
+    <p className={styles.delta}>{difference < .001 ? "ค่าเฉลี่ยของทั้งสองวันใกล้เคียงกัน" : `ค่าเฉลี่ยต่างกันประมาณ ${difference.toFixed(3)}`}</p>
   </div>;
 }
 
@@ -180,7 +180,7 @@ export function FieldExplore() {
     <section ref={chapter} id="explore-field" className={styles.section} aria-labelledby="explore-field-title">
       <div ref={stage} className={styles.stage}>
         <header className={styles.header}>
-          <h2 id="explore-field-title" tabIndex={-1}><span>จากวงโคจร</span> <span>สู่แปลงของคุณ</span></h2>
+          <h2 id="explore-field-title" tabIndex={-1}><span>ติดตามแปลง</span> <span>ด้วยภาพดาวเทียม</span></h2>
           <div className={styles.controls}>
             <span className={styles.counter} aria-hidden="true">{String((position?.current ?? 0) + 1).padStart(2, "0")} <i>/</i> 03</span>
             <button type="button" aria-label="การ์ดก่อนหน้า" aria-controls="field-card-track"
@@ -191,7 +191,7 @@ export function FieldExplore() {
         </header>
 
         <ul ref={track} id="field-card-track" className={styles.track} tabIndex={position ? 0 : undefined}
-          aria-label="เนื้อหาเกี่ยวกับแปลงและภาพดาวเทียม" onKeyDown={onTrackKey}>
+          aria-label="วิธีติดตามแปลงด้วยภาพดาวเทียม" onKeyDown={onTrackKey}>
           {cards.map((card, index) => <li key={card.id} className={styles.card} data-card={card.id}
             onFocus={() => goToCard(index)}>
             <article className={styles.cardInner} aria-labelledby={card.id + "-title"}>

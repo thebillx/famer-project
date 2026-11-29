@@ -384,10 +384,6 @@
 }
 
 @media (max-width: 35rem) {
-  .skipPrefix {
-    display: none;
-  }
-
   .headerInner {
     min-height: 3.75rem;
     gap: .45rem;

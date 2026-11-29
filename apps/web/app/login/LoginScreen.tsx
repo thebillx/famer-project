@@ -16,7 +16,7 @@ import {
 } from "../../components/RegistrationForm";
 import { apiFetch } from "../../lib/api";
 
-const LOGIN_FAILURE = "เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบข้อมูลและลองอีกครั้ง";
+const LOGIN_FAILURE = "เข้าสู่ระบบไม่สำเร็จ ตรวจสอบอีเมลและรหัสผ่านแล้วลองอีกครั้ง";
 
 const loginSchema = z.object({
   email: emailSchema,
@@ -70,7 +70,6 @@ export default function LoginScreen({ initialMode }: { initialMode: AuthMode }) 
       <header className="as-auth-header">
         <Link className="as-public-brand" href="/" prefetch={false} aria-label="AgriScope Thailand หน้าหลัก">
           <AgriScopeWordmark reverse />
-          <small className="as-brand-subtitle">THAILAND · FARM INTELLIGENCE</small>
         </Link>
       </header>
 
@@ -78,23 +77,18 @@ export default function LoginScreen({ initialMode }: { initialMode: AuthMode }) 
         <div className="as-auth-layout">
           <section className="as-auth-form-panel" aria-labelledby="auth-title">
             <h1 id="auth-title" className="as-auth-title">
-              {mode === "register" ? "เริ่มติดตามแปลงของคุณ" : "เข้าสู่ระบบ AgriScope"}
+              {mode === "register" ? "สมัครสมาชิก" : "เข้าสู่ระบบ"}
             </h1>
-            <p className="as-auth-intro">
-              {mode === "register"
-                ? "สร้างบัญชี แล้วเริ่มที่รายการฟาร์มของคุณ"
-                : "เปิดดูฟาร์มและขอบเขตแปลงที่องค์กรของคุณจัดเก็บไว้"}
-            </p>
 
             <noscript><p className="as-auth-intro">เปิด JavaScript เพื่อสมัครสมาชิกหรือเข้าสู่ระบบ</p></noscript>
-            <div className="as-auth-modes" role="group" aria-label="เลือกรูปแบบการเข้าใช้งาน">
+            <div className="as-auth-modes" role="group" aria-label="สมัครสมาชิกหรือเข้าสู่ระบบ">
               <button
                 type="button"
                 aria-pressed={mode === "register"}
                 disabled={pending}
                 onClick={() => selectMode("register")}
               >
-                สร้างบัญชี
+                สมัครสมาชิก
               </button>
               <button
                 type="button"
@@ -122,7 +116,6 @@ export default function LoginScreen({ initialMode }: { initialMode: AuthMode }) 
                   inputMode="email"
                   autoComplete="email"
                   aria-required="true"
-                  hint="อีเมลที่ใช้สมัครบัญชี"
                   error={loginForm.formState.errors.email?.message}
                   disabled={pending}
                   {...loginForm.register("email")}
@@ -132,7 +125,6 @@ export default function LoginScreen({ initialMode }: { initialMode: AuthMode }) 
                   type="password"
                   autoComplete="current-password"
                   aria-required="true"
-                  hint="กรอกรหัสผ่านของคุณ"
                   error={loginForm.formState.errors.password?.message}
                   disabled={pending}
                   {...loginForm.register("password")}

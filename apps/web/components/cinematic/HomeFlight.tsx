@@ -14,13 +14,13 @@ const RegistrationForm = dynamic(() => import("../RegistrationForm").then(module
 const mediaRoot = "/cinematic/home-flight";
 const portraitQuery = "(max-aspect-ratio: 1/1)";
 const chapters = [
-  { start: 0, name: "earth", title: "จากโลกถึงแปลงนา", description: "เลื่อนลงเพื่อตามดาวเทียมสำรวจโลก" },
-  { start: .15, name: "spacecraft", title: "ดาวเทียมในวงโคจร", description: "แผงรับแสงกางออกสองข้างของตัวดาวเทียม" },
-  { start: .38, name: "turn", title: "หันมองโลก", description: "ดาวเทียมค่อย ๆ หมุนให้กล้องสำรวจหันเข้าหาโลก" },
-  { start: .52, name: "orbit", title: "มองลงจากวงโคจร", description: "จากขอบฟ้าโค้งของโลก สู่ผืนดินเบื้องล่าง" },
-  { start: .68, name: "river", title: "ตามแนวสายน้ำ", description: "จากมุมสูง จะเห็นทางน้ำคดเคี้ยวผ่านพื้นที่เกษตร" },
-  { start: .80, name: "field", title: "เข้าใกล้ผืนนา", description: "มุมมองค่อย ๆ ลดระดับลงเข้าหาแปลงริมคลอง" },
-  { start: .90, name: "landed", title: "แปลงนาริมคลอง", description: "ติดตามแปลงของคุณด้วยภาพถ่ายดาวเทียม" },
+  { start: 0, name: "earth", title: "จากอวกาศถึงแปลงนา", description: "เลื่อนลงจากวงโคจรไปถึงแปลงนาริมคลอง" },
+  { start: .15, name: "spacecraft", title: "ดาวเทียมสำรวจโลก", description: "เมื่อดาวเทียมกลับมาถ่ายภาพพื้นที่เดิม เราก็เทียบภาพคนละวันได้" },
+  { start: .38, name: "turn", title: "กล้องหันเข้าหาโลก" },
+  { start: .52, name: "orbit", title: "จากขอบฟ้าสู่ผืนดิน" },
+  { start: .68, name: "river", title: "ตามสายน้ำไปหาผืนนา" },
+  { start: .80, name: "field", title: "ใกล้ถึงแปลงริมคลอง" },
+  { start: .90, name: "landed", title: "แปลงนาริมคลอง" },
 ] as const;
 
 function FlightStill({ field = false }: { field?: boolean }) {
@@ -123,6 +123,8 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
   const loading = mode === "loading";
   const showFieldStill = loading && chapter.name === "landed";
   const displayed = live || showFieldStill ? chapter : chapters[0];
+  const caption = staticMode || mode === "initial" ? "เลื่อนลงเพื่อดูวิธีติดตามแปลงด้วยภาพดาวเทียม"
+    : "description" in displayed ? displayed.description : undefined;
   const storyLink = <a className={styles.fieldLink} href="#explore-field">ดูวิธีติดตามแปลง <span aria-hidden="true">↓</span></a>;
   return (
     <main>
@@ -136,8 +138,8 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
               <div className={styles.headerInner}>
                 <AgriScopeWordmark reverse />
                 <nav aria-label="เมนูหลัก">
-                  <a href="#results" aria-label="ข้ามไปดูแปลงตัวอย่าง">
-                    <span><span className={styles.skipPrefix}>ข้ามไป</span>ดูแปลงตัวอย่าง</span> <span aria-hidden="true">↓</span>
+                  <a href="#results">
+                    <span>ดูภาพดาวเทียมจริง</span> <span aria-hidden="true">↓</span>
                   </a>
                   <a href="/login?mode=login">เข้าสู่ระบบ</a>
                 </nav>
@@ -150,14 +152,13 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
                 <figcaption className={styles.overlay}>
                   <div className={styles.credit}><span className={styles.track} aria-hidden="true" />ภาพจำลอง</div>
                   <h1 id="home-flight-title">{displayed.title}</h1>
-                  {loading ? <p role="status">กำลังโหลดฉากสำรวจ</p> :
-                    <p>{(staticMode || mode === "initial") ? "เลื่อนลงเพื่อสำรวจแปลงและภาพดาวเทียมจริง" : displayed.description}</p>}
+                  {loading ? <p role="status">กำลังโหลดภาพ…</p> : caption && <p>{caption}</p>}
                   {live && displayed.name === "landed" && atField && storyLink}
                   {(staticMode || mode === "initial") && <div className={styles.fieldActions}>
                     {storyLink}
                     <a className={styles.stillLink} href={mediaRoot + "/field-desktop.jpg"}>ดูภาพนิ่งแปลงนาริมคลอง</a>
                   </div>}
-                  {mode === "failed" && <span className={styles.status} role="status">แสดงภาพนิ่งเนื่องจากเปิดฉากสามมิติไม่ได้</span>}
+                  {mode === "failed" && <span className={styles.status} role="status">เปิดภาพสามมิติไม่ได้ เลื่อนลงเพื่อดูภาพนิ่งและตัวอย่างได้</span>}
                 </figcaption>
               </figure>
             </div>
@@ -165,8 +166,8 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
         </section>
         <FieldExplore />
         <details className={styles.archive}>
-          <summary>ดูหลักฐานภาพถ่ายดาวเทียมจากแม่เหียะ</summary>
-          <section ref={results} id="results" className={styles.results} tabIndex={-1} aria-label="ตัวอย่างแปลงแม่เหียะ">
+          <summary>ดูภาพดาวเทียมที่แม่เหียะ</summary>
+          <section ref={results} id="results" className={styles.results} tabIndex={-1} aria-label="ตัวอย่างภาพดาวเทียมที่แม่เหียะ">
             <div id="field" className={styles.resultsInner} tabIndex={-1}>
               {evidence}
               <a className={styles.primary} href="#start-field">เริ่มติดตามแปลงของคุณ <span aria-hidden="true">↓</span></a>
@@ -177,7 +178,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
           <div className={styles.endingCopy}>
             <div className={styles.credit}>ภาพจำลอง · แปลงนาริมคลอง</div>
             <h2 id="start-field-title" tabIndex={-1}>เริ่มติดตาม<br />แปลงของคุณ</h2>
-            <p>วาดขอบเขตแปลงของคุณ แล้วใช้ภาพดาวเทียมต่างวันติดตามความเปลี่ยนแปลงในพื้นที่เดิม</p>
+            <p>เพิ่มฟาร์ม วาดขอบแปลง แล้วดูความเปลี่ยนแปลงจากภาพดาวเทียม</p>
             <div className={styles.accountActions}>
               <a ref={signupTrigger} href="/login?mode=register" aria-haspopup="dialog" onClick={openSignup}>สมัครสมาชิก <span aria-hidden="true">→</span></a>
               <a href="/login?mode=login">เข้าสู่ระบบ</a>
@@ -197,7 +198,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
             onClick={() => signup.current?.close()}><span aria-hidden="true">×</span></button>
         </div>
         <div className={styles.dialogBody}>
-          <p className={styles.dialogIntro}>สร้างบัญชีเพื่อเริ่มวาดขอบเขตแปลงของคุณ</p>
+          <p className={styles.dialogIntro}>เมื่อสมัครแล้ว คุณจะเพิ่มฟาร์มและวาดขอบแปลงบนแผนที่ได้</p>
           {signupOpen && <RegistrationForm onPendingChange={setSubmitting} />}
         </div>
       </dialog>

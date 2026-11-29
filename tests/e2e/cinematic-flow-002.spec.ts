@@ -80,7 +80,9 @@ async function expectArchive(page: Page) {
   }
   expect(Math.abs(archive.comparison.deltaNdvi)).toBeLessThan(0.001);
   await expect(evidence.getByText("ต่างกันน้อยกว่า 0.001", { exact: true })).toBeVisible();
-  await expect(evidence.getByRole("link", { name: archive.attribution })).toHaveAttribute("href", archive.licenseUrl);
+  const license = evidence.getByRole("link", { name: "เงื่อนไขการใช้ภาพดาวเทียม" });
+  await expect(license).toHaveAttribute("href", archive.licenseUrl);
+  await expect(evidence.locator("p").filter({ hasText: archive.attribution })).toBeVisible();
   await expect(archiveDisclosure(page)).toHaveAttribute("open");
   await expect(archiveInvitation(page)).toBeVisible();
   await expect(archiveInvitation(page)).toHaveAttribute("href", "#start-field");
@@ -161,7 +163,7 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       expect((await canvas.screenshot()).equals(early)).toBe(false);
       expect(await page.evaluate(() => scrollY)).toBe(0);
       await expect(page.locator("#viewer figcaption")).toContainText("ภาพจำลอง");
-      await expect(page.getByRole("link", { name: "ข้ามไปดูแปลงตัวอย่าง" })).toBeInViewport();
+      await expect(page.getByRole("link", { name: "ดูภาพดาวเทียมจริง" })).toBeInViewport();
       const held = await canvas.screenshot();
       await page.waitForTimeout(250);
       expect((await canvas.screenshot()).equals(held)).toBe(true);
@@ -259,12 +261,12 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       }
       await loginLink(page).click();
       await expect(page).toHaveURL(/\/login\?mode=login$/);
-      await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ AgriScope" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "เข้าสู่ระบบ", exact: true })).toBeVisible();
     });
 
     test("keyboard skip reveals the archive and its source records, then leads to the ending", async ({ page }) => {
       await page.goto("/");
-      const skip = page.getByRole("link", { name: "ข้ามไปดูแปลงตัวอย่าง" });
+      const skip = page.getByRole("link", { name: "ดูภาพดาวเทียมจริง" });
       await expect(skip).toHaveAttribute("href", "#results");
       await skip.press("Enter");
       await expect(realHeading(page)).toBeFocused();
@@ -298,7 +300,7 @@ test("the landed CTA leads into the product chapter and keeps the header routes"
   await expectEnding(page);
   const header = page.getByRole("navigation", { name: "เมนูหลัก" });
   await expect(header.getByRole("link", { name: "เข้าสู่ระบบ" })).toHaveAttribute("href", "/login?mode=login");
-  await expect(header.getByRole("link", { name: "ข้ามไปดูแปลงตัวอย่าง" })).toHaveAttribute("href", "#results");
+  await expect(header.getByRole("link", { name: "ดูภาพดาวเทียมจริง" })).toHaveAttribute("href", "#results");
   const trigger = journey.locator('a[href="#explore-field"]:visible');
   await expect(trigger).toBeInViewport();
   await trigger.press("PageUp");
@@ -388,7 +390,7 @@ for (const anchor of ["field", "results"]) {
     expect(sceneRequests).toEqual([]);
     await page.goto("/");
     await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("link", { name: "เข้าสู่ระบบ" }).click();
-    await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ AgriScope" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "เข้าสู่ระบบ", exact: true })).toBeVisible();
   });
 }
 
@@ -545,11 +547,11 @@ test.describe("without JavaScript", () => {
     await expectStackedCards(page);
     await registerLink(page).click();
     await expect(page).toHaveURL(/\/login\?mode=register$/);
-    await expect(page.getByRole("heading", { name: "เริ่มติดตามแปลงของคุณ", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "สมัครสมาชิก", exact: true })).toBeVisible();
     await page.goBack();
     await loginLink(page).click();
     await expect(page).toHaveURL(/\/login\?mode=login$/);
-    await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ AgriScope" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "เข้าสู่ระบบ", exact: true })).toBeVisible();
     expect(sceneRequests).toEqual([]);
   });
 

@@ -10,16 +10,16 @@ import { Button } from "./Button";
 import { FormInput } from "./Primitives";
 import { apiFetch } from "../lib/api";
 
-const REGISTER_FAILURE = "สร้างบัญชีไม่สำเร็จ กรุณาตรวจสอบข้อมูลและลองอีกครั้ง";
+const REGISTER_FAILURE = "สมัครสมาชิกไม่สำเร็จ ตรวจสอบข้อมูลที่กรอกแล้วลองอีกครั้ง";
 
 const registrationSchema = z.object({
   email: emailSchema,
   password: z
     .string()
-    .min(12, "รหัสผ่านต้องมีอย่างน้อย 12 ตัวอักษร")
-    .regex(/[A-Z]/, "รหัสผ่านต้องมีตัวพิมพ์ใหญ่อย่างน้อย 1 ตัว")
-    .regex(/[a-z]/, "รหัสผ่านต้องมีตัวพิมพ์เล็กอย่างน้อย 1 ตัว")
-    .regex(/[0-9]/, "รหัสผ่านต้องมีตัวเลขอย่างน้อย 1 ตัว"),
+    .min(12, "ใช้รหัสผ่านอย่างน้อย 12 ตัว")
+    .regex(/[A-Z]/, "เพิ่มตัวพิมพ์ใหญ่ภาษาอังกฤษ (A-Z) อย่างน้อย 1 ตัว")
+    .regex(/[a-z]/, "เพิ่มตัวพิมพ์เล็กภาษาอังกฤษ (a-z) อย่างน้อย 1 ตัว")
+    .regex(/[0-9]/, "เพิ่มตัวเลข (0-9) อย่างน้อย 1 ตัว"),
   display_name: z.string().trim().min(1, "กรุณากรอกชื่อของคุณ"),
   organization_name: z.string().trim().min(1, "กรุณากรอกชื่อองค์กร")
 });
@@ -90,7 +90,7 @@ export function RegistrationFields({ form, onPendingChange }: PendingProps & { f
           type="password"
           autoComplete="new-password"
           aria-required="true"
-          hint="อย่างน้อย 12 ตัวอักษร พร้อมตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข"
+          hint="ใช้อย่างน้อย 12 ตัว โดยมีตัวพิมพ์ใหญ่ (A-Z) ตัวพิมพ์เล็ก (a-z) และตัวเลข (0-9) อย่างละ 1 ตัวขึ้นไป"
           error={form.formState.errors.password?.message}
           disabled={pending}
           {...form.register("password")}
@@ -107,7 +107,7 @@ export function RegistrationFields({ form, onPendingChange }: PendingProps & { f
           label="ชื่อองค์กร"
           autoComplete="organization"
           aria-required="true"
-          hint="ชื่อฟาร์มหรือองค์กรของคุณ"
+          hint="ตั้งชื่อเองได้ เช่น นาริมคลอง"
           error={form.formState.errors.organization_name?.message}
           disabled={pending}
           {...form.register("organization_name")}
@@ -123,9 +123,9 @@ export function RegistrationFields({ form, onPendingChange }: PendingProps & { f
         type="submit"
         size="lg"
         isLoading={pending}
-        loadingLabel="กำลังสร้างบัญชี…"
+        loadingLabel="กำลังสมัครสมาชิก…"
       >
-        สร้างบัญชี
+        สมัครสมาชิก
       </Button>
     </form>
   );
