@@ -2,10 +2,12 @@
 
 ## Public Home and the cinematic lab, 29 November 2026
 
-The public Home at `/` plays a 17-second authored film on request. The satellite
-turns towards Earth and the camera follows the illustrated observation path to
-a rice field. The user can skip directly to the archive. Reduced-motion users
-see the static handoff first. The beam and field in the film are illustrative.
+On the public Home at `/`, native page scrolling moves through the 17-second
+authored flight from Earth to the satellite, then along the illustrated observation
+path to a rice field. Scrolling back retraces the flight. The frame stays still
+when scrolling stops. Readers can skip to the Mae Hia evidence or reach it by
+scrolling past the field. Reduced motion and unavailable media provide a static
+handoff. The beam and field in the flight are illustrative.
 Sentinel-2 is a passive optical instrument.
 
 The handoff shows two archived Sentinel-2B images over the same Mae Hia analysis
