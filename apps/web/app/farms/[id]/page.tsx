@@ -192,7 +192,10 @@ export default function FarmDetailPage() {
     setBrowsingFieldList(false);
     setSelectedFieldId(fieldId);
     if (window.matchMedia("(max-width: 720px)").matches) {
-      mapPaneRef.current?.scrollIntoView({ block: "start" });
+      // Wait for the selected map and bottom sheet to reach their new sizes.
+      window.requestAnimationFrame(() => {
+        mapPaneRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+      });
     }
   };
   const handleSatelliteTerminalAuth = useCallback(() => setSatelliteTerminalAuth(true), []);
@@ -431,6 +434,9 @@ export default function FarmDetailPage() {
               </Link>
             ) : null}
             <Link href="/farms" className={styles.railBackLink}>← กลับรายการฟาร์ม</Link>
+            <label className={styles.opaqueOption} key={farm.data.id}>
+              <input type="checkbox" /> ใช้พื้นทึบ
+            </label>
           </aside>
 
           <section ref={mapPaneRef} className={styles.mapPane} aria-label="แผนที่ฟาร์มและแปลง">

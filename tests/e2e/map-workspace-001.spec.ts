@@ -148,6 +148,21 @@ async function mockWorkspace(
   });
 }
 
+async function mockWorkspaceWithMapCredits(page: Page) {
+  await mockWorkspace(page);
+  await page.route("https://tiles.openfreemap.org/**", (route) => json(route, {
+    version: 8,
+    sources: {
+      basemap: {
+        type: "geojson",
+        attribution: "Fixture map contributors",
+        data: { type: "FeatureCollection", features: [] }
+      }
+    },
+    layers: [{ id: "basemap", type: "fill", source: "basemap" }]
+  }));
+}
+
 test("field selection synchronizes hierarchy, map, inspector, search, and keyboard states", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page);
@@ -156,6 +171,7 @@ test("field selection synchronizes hierarchy, map, inspector, search, and keyboa
   await expect(page.getByRole("heading", { name: farm.name })).toBeVisible();
   await expect(page.getByRole("status", { name: `บัญชีที่กำลังใช้งาน ${user.display_name}` })).toBeVisible();
   await expect(page.getByRole("link", { name: /บัญชี/ })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "ใช้พื้นทึบ" })).toHaveCount(0);
   for (const label of ["สลับชื่อแปลงบนแผนที่", "ปรับมุมมองให้เห็นแปลงทั้งหมด", "ขยายแผนที่", "ย่อแผนที่"]) {
     const control = page.getByRole("button", { name: label });
     await expect(control).toBeVisible();
@@ -376,7 +392,7 @@ test("empty farm keeps the map and one manager action", async ({ page }) => {
 
 test("mobile farm keeps the map dominant and opens selected details as a bottom sheet", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockWorkspace(page);
+  await mockWorkspaceWithMapCredits(page);
   await page.goto(`/farms/${farm.id}`);
 
   await expect(page.getByLabel("Field map")).toBeVisible();
@@ -407,6 +423,9 @@ test("mobile farm keeps the map dominant and opens selected details as a bottom 
   expect(geometry?.inspectorBottom).toBeLessThanOrEqual(845);
   expect(geometry?.inspectorHeight).toBeLessThanOrEqual(500);
   await expect(page.getByRole("button", { name: "ปิดรายละเอียดแปลง" })).toBeVisible();
+  const map = page.getByLabel("Field map");
+  await map.getByRole("button", { name: "ย่อแผนที่" }).click({ trial: true });
+  await map.locator(".maplibregl-ctrl-attrib-button").click({ trial: true });
 });
 
 test("typing in mobile field search keeps the input in view and clears a filtered-out selection", async ({ page }) => {
@@ -443,29 +462,13 @@ test("typing in mobile field search keeps the input in view and clears a filtere
   await expect(search).toBeInViewport();
 });
 
-test("landscape mobile keeps the selected polygon visible above the bottom inspector", async ({ page }) => {
-  await page.setViewportSize({ width: 667, height: 375 });
-  await mockWorkspace(page);
-  await page.goto(`/farms/${farm.id}`);
-
-  await page.getByRole("button", { name: /A02/ }).click();
-  const map = page.getByLabel("Field map");
-  const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
-  await expect(map).toHaveAttribute("data-map-fit-mode", "selected");
-  await expect(map).toHaveAttribute("data-map-layers-ready", "true");
-  await expect(inspector).toBeVisible();
-  const zoomOut = page.getByRole("button", { name: "ย่อแผนที่" });
-  await expect(zoomOut).toBeVisible();
-  await zoomOut.click({ trial: true });
-
-  const mapBox = await map.boundingBox();
-  const inspectorBox = await inspector.boundingBox();
-  if (!mapBox || !inspectorBox) throw new Error("Map and inspector geometry must be measurable");
-  expect(inspectorBox.y).toBeGreaterThanOrEqual(0);
-  expect(inspectorBox.y).toBeLessThan(mapBox.y + mapBox.height);
-  expect(inspectorBox.y + inspectorBox.height).toBeLessThanOrEqual(376);
-
-  const scanScreenshot = async (screenshot: Buffer, scanBottom: number) => page.evaluate(async ({ pngBase64, mapRect, scanBottom }) => {
+async function scanMapPixels(
+  page: Page,
+  screenshot: Buffer,
+  mapRect: { x: number; y: number; width: number; height: number },
+  scanBottom = mapRect.y + mapRect.height
+) {
+  return page.evaluate(async ({ pngBase64, mapRect, scanBottom }) => {
     const response = await fetch(`data:image/png;base64,${pngBase64}`);
     const bitmap = await createImageBitmap(await response.blob());
     const width = bitmap.width;
@@ -509,55 +512,103 @@ test("landscape mobile keeps the selected polygon visible above the bottom inspe
     }
     bitmap.close();
     return { gold, dark, bounds: { minX, minY, maxX, maxY }, width, height };
-  }, { pngBase64: screenshot.toString("base64"), mapRect: mapBox, scanBottom });
+  }, { pngBase64: screenshot.toString("base64"), mapRect, scanBottom });
+}
 
-  const visiblePixels = await scanScreenshot(await page.screenshot(), inspectorBox.y);
+test("landscape mobile keeps the selected polygon visible above the bottom inspector", async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await mockWorkspace(page);
+  await page.goto(`/farms/${farm.id}`);
+
+  await page.getByRole("button", { name: /A02/ }).click();
+  const map = page.getByLabel("Field map");
+  const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
+  await expect(map).toHaveAttribute("data-map-fit-mode", "selected");
+  await expect(map).toHaveAttribute("data-map-layers-ready", "true");
+  await expect(inspector).toBeVisible();
+  const zoomOut = page.getByRole("button", { name: "ย่อแผนที่" });
+  await expect(zoomOut).toBeVisible();
+  await zoomOut.click({ trial: true });
+
+  const mapBox = await map.boundingBox();
+  const inspectorBox = await inspector.boundingBox();
+  if (!mapBox || !inspectorBox) throw new Error("Map and inspector geometry must be measurable");
+  expect(inspectorBox.y).toBeGreaterThanOrEqual(0);
+  expect(inspectorBox.y).toBeLessThan(mapBox.y + mapBox.height);
+  expect(inspectorBox.y + inspectorBox.height).toBeLessThanOrEqual(376);
+
+  const visiblePixels = await scanMapPixels(page, await page.screenshot(), mapBox, inspectorBox.y);
   expect(visiblePixels.gold).toBeGreaterThan(300);
   expect(visiblePixels.dark).toBeGreaterThan(300);
   expect(visiblePixels.bounds.maxX - visiblePixels.bounds.minX).toBeGreaterThan(20);
   expect(visiblePixels.bounds.maxY - visiblePixels.bounds.minY).toBeGreaterThan(20);
 
   await inspector.evaluate((element) => { element.style.visibility = "hidden"; });
-  const unmaskedPixels = await scanScreenshot(await page.screenshot(), mapBox.y + mapBox.height);
+  const unmaskedPixels = await scanMapPixels(page, await page.screenshot(), mapBox);
   expect(unmaskedPixels.gold).toBeGreaterThan(300);
   expect(unmaskedPixels.bounds.maxY).toBeLessThan(Math.ceil(inspectorBox.y * (unmaskedPixels.height / 375)));
 });
 
-test("desktop inspector occupies its own map row at intermediate and wide widths", async ({ page }) => {
-  await mockWorkspace(page);
-  for (const viewport of [
-    { width: 820, height: 800 },
-    { width: 1024, height: 800 },
-    { width: 1280, height: 800 },
-    { width: 1440, height: 900 }
-  ]) {
-    await page.setViewportSize(viewport);
+for (const width of [820, 1024, 1280, 1440]) {
+  test(`desktop panels cover the canvas and leave the selected field and controls usable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 800 });
+    await mockWorkspaceWithMapCredits(page);
     await page.goto(`/farms/${farm.id}`);
     await page.getByRole("button", { name: /A02/ }).click();
-    const geometry = await page.evaluate(() => {
-      const workspace = document.querySelector<HTMLElement>("[data-has-inspector='true']");
-      const rail = document.querySelector<HTMLElement>("[aria-label='แปลงในฟาร์ม']");
-      const map = document.querySelector<HTMLElement>("[aria-label='แผนที่ฟาร์มและแปลง']");
-      const inspector = document.querySelector<HTMLElement>("[aria-label='รายละเอียดแปลงที่เลือก']");
-      if (!workspace || !rail || !map || !inspector) return null;
-      const workspaceRect = workspace.getBoundingClientRect();
-      const mapRect = map.getBoundingClientRect();
-      const inspectorRect = inspector.getBoundingClientRect();
-      return {
-        workspaceTop: workspaceRect.top,
-        mapWidth: mapRect.width,
-        mapRight: mapRect.right,
-        inspectorLeft: inspectorRect.left,
-        inspectorTop: inspectorRect.top,
-        inspectorPosition: getComputedStyle(inspector).position,
-        railDisplay: getComputedStyle(rail).display
-      };
+    const map = page.getByLabel("Field map");
+    await expect(map).toHaveAttribute("data-map-synced-field-id", fields[1].id);
+    const canvas = map.locator("canvas");
+    const rail = page.getByLabel("แปลงในฟาร์ม", { exact: true });
+    const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
+    await expect(rail).toBeVisible({ visible: width > 960 });
+    const mapBox = await canvas.boundingBox();
+    const inspectorBox = await inspector.boundingBox();
+    const railBox = await rail.boundingBox();
+    if (!mapBox || !inspectorBox) throw new Error("Map and inspector must be measurable");
+    for (const panel of railBox ? [rail, inspector] : [inspector]) {
+      const hasMapBehind = await panel.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const stack = document.elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return element.contains(stack[0]) && stack.some((layer) => layer.matches(".maplibregl-canvas"));
+      });
+      expect(hasMapBehind).toBe(true);
+      await expect(panel).toHaveCSS("backdrop-filter", /blur\(/);
+    }
+    const safeLeft = railBox ? railBox.x + railBox.width : mapBox.x;
+    expect(inspectorBox.x - safeLeft).toBeGreaterThan(300);
+    for (const label of ["สลับชื่อแปลงบนแผนที่", "ปรับมุมมองให้เห็นแปลงทั้งหมด", "ขยายแผนที่", "ย่อแผนที่"]) {
+      await map.getByRole("button", { name: label }).click({ trial: true });
+    }
+    await map.locator(".maplibregl-ctrl-attrib-button").click({ trial: true });
+    // Reveal the underlying canvas for this frame so a field clipped by a panel cannot pass.
+    const screenshot = await page.screenshot({
+      scale: "css",
+      style: "body *:not(canvas.maplibregl-canvas, :has(canvas.maplibregl-canvas)) { visibility: hidden !important; }"
     });
-    expect(geometry?.mapWidth).toBeGreaterThan(300);
-    expect(geometry?.inspectorPosition).toBe("relative");
-    expect(geometry?.inspectorTop).toBeCloseTo(geometry?.workspaceTop ?? Number.NaN, 0);
-    expect(geometry?.mapRight).toBeLessThanOrEqual((geometry?.inspectorLeft ?? 0) + 1);
-    expect(geometry?.railDisplay).toBe(viewport.width < 961 ? "none" : "flex");
+    const { gold, bounds } = await scanMapPixels(page, screenshot, mapBox);
+    expect(gold).toBeGreaterThan(300);
+    expect(bounds.minX).toBeGreaterThan(safeLeft);
+    expect(bounds.maxX).toBeLessThan(inspectorBox.x);
+    expect(bounds.maxX - bounds.minX).toBeGreaterThan(20);
+    expect(bounds.maxY - bounds.minY).toBeGreaterThan(20);
+    await page.mouse.move((bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2);
+    await expect(canvas).toHaveCSS("cursor", "pointer");
+  });
+}
+
+test("reduced transparency gives the floating farm panels an opaque surface", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-reduced-transparency", value: "reduce" }]
+  });
+  await mockWorkspace(page);
+  await page.goto(`/farms/${farm.id}`);
+  await page.getByRole("button", { name: /A02/ }).click();
+  await expect(page.getByRole("checkbox", { name: "ใช้พื้นทึบ" })).toHaveCount(0);
+  for (const panel of [page.getByLabel("แปลงในฟาร์ม", { exact: true }), page.getByLabel("รายละเอียดแปลงที่เลือก")]) {
+    await expect(panel).toHaveCSS("backdrop-filter", "none");
+    await expect(panel).toHaveCSS("background-color", /^rgb\(\d+, \d+, \d+\)$/);
   }
 });
 
@@ -578,7 +629,17 @@ test("map selection opens the inspector and scrolls the matching field row", asy
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true");
   await page.getByRole("button", { name: "ปิดรายละเอียดแปลง" }).click();
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "overview");
-  await page.locator(".maplibregl-canvas").click({ position: { x: 820, y: 450 } });
+  const canvas = page.locator(".maplibregl-canvas");
+  const mapBox = await canvas.boundingBox();
+  const railBox = await page.getByLabel("แปลงในฟาร์ม", { exact: true }).boundingBox();
+  if (!mapBox || !railBox) throw new Error("Map and field list must be measurable");
+  // A02 occupies the eastern part of the two-field overview.
+  const left = railBox.x + railBox.width;
+  const x = left + (mapBox.x + mapBox.width - left) * 0.75;
+  const y = mapBox.y + mapBox.height / 2;
+  await page.mouse.move(x, y);
+  await expect(canvas).toHaveCSS("cursor", "pointer");
+  await page.mouse.click(x, y);
   await expect(page.getByRole("button", { name: /A02/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as typeof window & { __agriScrolledField?: string }).__agriScrolledField)).toContain("A02");

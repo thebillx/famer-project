@@ -47,6 +47,8 @@ export function FarmOverviewMap({
   const priorityFieldIdsRef = useRef(priorityFieldIds);
   const fallbackStyleUsedRef = useRef(false);
   const cameraFitKeyRef = useRef<string | null>(null);
+  const cameraTargetRef = useRef(selectedFieldId);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const [fallbackStyleUsed, setFallbackStyleUsed] = useState(false);
@@ -81,7 +83,10 @@ export function FarmOverviewMap({
       zoom: firstPoint ? 14 : 5.4,
       attributionControl: { compact: true }
     });
-    map.addControl(new FieldWorkspaceControl(fieldsRef), "top-right");
+    map.addControl(new FieldWorkspaceControl(() => {
+      cameraTargetRef.current = null;
+      fitFields(map, fieldsRef.current, null);
+    }), "top-right");
     map.on("load", () => {
       map.resize();
       if (!map.getSource("farm-fields") || !map.getLayer("farm-fields-fill")) {
@@ -97,13 +102,11 @@ export function FarmOverviewMap({
       setLoaded(true);
       const cameraKey = fieldCameraKey(fieldsRef.current, selectedFieldIdRef.current);
       if (cameraFitKeyRef.current !== cameraKey) {
-        fitFields(map, fieldsRef.current, selectedFieldIdRef.current);
+        cameraTargetRef.current = selectedFieldIdRef.current;
+        fitFields(map, fieldsRef.current, cameraTargetRef.current);
         cameraFitKeyRef.current = cameraKey;
       }
       markMapSynchronized(containerRef.current, map, selectedFieldIdRef.current);
-    });
-    map.on("resize", () => {
-      if (map.getSource("farm-fields")) fitFields(map, fieldsRef.current, selectedFieldIdRef.current);
     });
     map.on("click", "farm-fields-fill", (event) => {
       const id = event.features?.[0]?.properties?.id;
@@ -160,17 +163,48 @@ export function FarmOverviewMap({
     if (cameraFitKeyRef.current === cameraKey) return;
     const frame = window.requestAnimationFrame(() => {
       if (mapRef.current !== map || cameraFitKeyRef.current === cameraKey) return;
+      cameraTargetRef.current = selectedFieldId;
       fitFields(map, fields, selectedFieldId);
       cameraFitKeyRef.current = cameraKey;
     });
     return () => window.cancelAnimationFrame(frame);
   }, [fields, selectedFieldId]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    const viewport = viewportRef.current;
+    if (!map || !viewport) return;
+    const inspector = viewport.closest(`.${styles.workspace}`)?.querySelector(`.${styles.inspector}`);
+    let frame = 0;
+    const scheduleFit = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        map.resize();
+        if (map.getSource("farm-fields")) fitFields(map, fieldsRef.current, cameraTargetRef.current);
+      });
+    };
+    // A mobile scroll changes how much map is above the fixed sheet, without resizing it.
+    const onScroll = () => {
+      if (inspector && window.matchMedia("(max-width: 720px)").matches) scheduleFit();
+    };
+    const observer = new ResizeObserver(scheduleFit);
+    observer.observe(map.getContainer());
+    observer.observe(viewport);
+    if (inspector) observer.observe(inspector);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [selectedFieldId, styleUrl]);
+
   return (
-    <div className={styles.mapFill}>
+    <>
       <div
         ref={containerRef}
-        className={styles.mapFill}
+        className={styles.mapCanvas}
         aria-label={ariaLabel}
         data-field-count={fields.length}
         data-selected-field-id={selectedFieldId ?? undefined}
@@ -181,26 +215,28 @@ export function FarmOverviewMap({
         data-priority-field-count={priorityFieldIds.length}
         data-selected-field-priority={selected ? String(selectedIsPriority) : undefined}
       />
-      {contextLabel ? (
-        <div className={styles.mapContext} aria-label="บริบทพื้นที่บนแผนที่">
-          <strong>{contextLabel}</strong>
-          {contextDetail ? <span>{contextDetail}</span> : null}
-        </div>
-      ) : null}
-      {loaded && !error && fields.length === 0 && emptyMessage ? (
-        <div className={styles.mapEmpty} role="status">
-          <strong>{emptyMessage}</strong>
-          {emptyDetail ? <span>{emptyDetail}</span> : null}
-        </div>
-      ) : null}
-      {!loaded && !error ? <div className={styles.loading} role="status">กำลังโหลดแผนที่...</div> : null}
-      {error ? (
-        <div className={`${styles.notice} ${fallbackStyleUsed ? styles.noticeCompact : ""}`} role="alert">
-          <h2>โหลดแผนที่พื้นฐานไม่สำเร็จ</h2>
-          <p>ข้อมูลแปลงยังอยู่ครบ กรุณาตรวจสอบการเชื่อมต่อแผนที่แล้วลองใหม่</p>
-        </div>
-      ) : null}
-    </div>
+      <div ref={viewportRef} className={styles.mapViewport}>
+        {contextLabel ? (
+          <div className={styles.mapContext} aria-label="บริบทพื้นที่บนแผนที่">
+            <strong>{contextLabel}</strong>
+            {contextDetail ? <span>{contextDetail}</span> : null}
+          </div>
+        ) : null}
+        {loaded && !error && fields.length === 0 && emptyMessage ? (
+          <div className={styles.mapEmpty} role="status">
+            <strong>{emptyMessage}</strong>
+            {emptyDetail ? <span>{emptyDetail}</span> : null}
+          </div>
+        ) : null}
+        {!loaded && !error ? <div className={styles.loading} role="status">กำลังโหลดแผนที่...</div> : null}
+        {error ? (
+          <div className={`${styles.notice} ${fallbackStyleUsed ? styles.noticeCompact : ""}`} role="alert">
+            <h2>โหลดแผนที่พื้นฐานไม่สำเร็จ</h2>
+            <p>ข้อมูลแปลงยังอยู่ครบ กรุณาตรวจสอบการเชื่อมต่อแผนที่แล้วลองใหม่</p>
+          </div>
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -218,14 +254,14 @@ class FieldWorkspaceControl implements IControl {
   private container: HTMLElement | null = null;
   private labelsVisible = true;
 
-  constructor(private readonly fieldsRef: { current: FieldBoundary[] }) {}
+  constructor(private readonly onFitAll: () => void) {}
 
   onAdd(map: Map): HTMLElement {
     this.container = document.createElement("div");
     this.container.className = "maplibregl-ctrl agri-map-controls";
     const labelsButton = this.addButton("สลับชื่อแปลงบนแผนที่", "◇", () => this.toggleLabels(map));
     labelsButton.setAttribute("aria-pressed", "true");
-    this.addButton("ปรับมุมมองให้เห็นแปลงทั้งหมด", "⌾", () => fitFields(map, this.fieldsRef.current, null));
+    this.addButton("ปรับมุมมองให้เห็นแปลงทั้งหมด", "⌾", this.onFitAll);
     this.addButton("ขยายแผนที่", "+", () => map.zoomIn());
     this.addButton("ย่อแผนที่", "−", () => map.zoomOut());
     return this.container;
@@ -444,39 +480,42 @@ function fieldCameraKey(fields: FieldBoundary[], selectedFieldId: string | null)
 function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | null) {
   const selected = fields.find((field) => field.id === selectedFieldId);
   const candidates = selected ? [selected] : fields;
+  const container = map.getContainer();
+  const rect = container.getBoundingClientRect();
+  const viewport = container.parentElement?.querySelector(`.${styles.mapViewport}`);
+  if (!viewport) return;
+  const frame = viewport.getBoundingClientRect();
+  const compact = window.matchMedia("(max-width: 720px)").matches;
+  const sheet = compact
+    ? viewport.closest(`.${styles.workspace}`)?.querySelector(`.${styles.inspector}`)?.getBoundingClientRect()
+    : null;
+  const top = sheet?.height ? Math.max(0, frame.top) : frame.top;
+  const bottom = sheet?.height ? Math.min(frame.bottom, sheet.top) : frame.bottom;
+  const visibleHeight = bottom - top;
+  if (frame.width < 2 || visibleHeight < 2) return;
+
+  const controls = container.querySelector(".agri-map-controls")?.getBoundingClientRect();
+  const context = viewport.querySelector(`.${styles.mapContext}`)?.getBoundingClientRect();
+  const marginX = Math.min(76, frame.width * .1);
+  const marginY = Math.min(84, visibleHeight * .12);
+  const topSpace = context ? context.bottom - top + 8 : 0;
+  // The selected mobile sheet moves attribution to the top left.
+  const credits = sheet?.height
+    ? container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect()
+    : null;
+  const creditSpace = credits?.height ? credits.bottom - top + 4 : 0;
+  const rightSpace = controls ? frame.right - controls.left + 8 : 0;
+  // Persistent padding makes zoom buttons and keyboard zoom use the same visible center.
+  map.setPadding({
+    top: Math.round(top - rect.top + Math.min(visibleHeight * .45, Math.max(marginY, topSpace, creditSpace))),
+    bottom: Math.round(rect.bottom - bottom + marginY),
+    left: Math.round(frame.left - rect.left + marginX),
+    right: Math.round(rect.right - frame.right + Math.min(frame.width * .45, Math.max(marginX, rightSpace)))
+  });
+
   const points = candidates.flatMap((field) => field.geometry.coordinates[0] ?? []);
   if (!points.length) return;
   const bounds = new LngLatBounds([points[0][0], points[0][1]], [points[0][0], points[0][1]]);
   points.forEach(([longitude, latitude]) => bounds.extend([longitude, latitude]));
-  const container = map.getContainer();
-  const rect = container.getBoundingClientRect();
-  const { width, height } = rect;
-  const compact = window.matchMedia("(max-width: 720px)").matches;
-  const horizontalPadding = Math.max(48, Math.round(width * 0.1));
-  const padding = selected
-    ? compact
-      ? mobileFitPadding(container, rect)
-      : {
-          top: Math.max(72, Math.round(height * 0.12)),
-          right: horizontalPadding,
-          bottom: Math.max(72, Math.round(height * 0.12)),
-          left: horizontalPadding
-        }
-    : Math.max(48, Math.min(84, Math.round(Math.min(width, height) * 0.12)));
-  map.fitBounds(bounds, { padding, maxZoom: selected ? 17.5 : 16, duration: 0 });
-}
-
-function mobileFitPadding(container: HTMLElement, rect: DOMRectReadOnly) {
-  const { width, height } = rect;
-  const top = Math.min(72, Math.max(48, Math.round(height * 0.28)));
-  const inspector = container.closest(`.${styles.workspace}`)?.querySelector(`.${styles.inspector}`);
-  const bottom = inspector
-    ? rect.bottom - inspector.getBoundingClientRect().top + 12
-    : height * 0.45;
-  return {
-    top,
-    right: Math.max(72, Math.round(width * 0.1)),
-    bottom: Math.max(24, Math.min(Math.round(bottom), height - top - 24)),
-    left: Math.max(36, Math.round(width * 0.1))
-  };
+  map.fitBounds(bounds, { padding: 0, maxZoom: selected ? 17.5 : 16, duration: 0 });
 }
