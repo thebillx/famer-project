@@ -82,11 +82,23 @@ for (const packets of [1, 22]) {
   });
 }
 
-async function crossFromApproach(page: Page) {
+async function openAtApproach(page: Page) {
   await openFlight(page);
-  for (let i = 0; i < 4; i++) await page.keyboard.press("PageDown");
+  // Establish the approach pose with fresh input, independently of GPU decode time.
   await page.clock.install();
-  await page.clock.pauseAt(Date.now() + 1_000);
+  await page.clock.pauseAt(Date.now() + 100);
+  for (let i = 0; i < 4; i++) await page.keyboard.press("PageDown");
+  const journey = page.locator("#journey");
+  await expect.poll(async () => {
+    await page.clock.runFor(32);
+    return journey.evaluate(el => Number((el as HTMLElement).style.getPropertyValue("--flight-progress")));
+  }).toBeGreaterThan(.518);
+  await page.clock.runFor(1400);
+  await expect(journey).toHaveCSS("--flight-progress", "0.8");
+}
+
+async function crossFromApproach(page: Page) {
+  await openAtApproach(page);
   const canvas = page.locator("#flight");
   await canvas.dispatchEvent("wheel", { deltaY: flightPixels * .2 + 360 });
   await page.clock.runFor(32);
@@ -124,8 +136,8 @@ for (const action of ["skip to evidence", "reduce motion"] as const) {
 test("a second finger drag preserves the unspent travel from landing", async ({ page }) => {
   const height = 844;
   await page.setViewportSize({ width: 390, height });
-  await openFlight(page);
-  for (let i = 0; i < 4; i++) await page.keyboard.press("PageDown");
+  await openAtApproach(page);
+  await page.clock.resume();
   const input = await page.context().newCDPSession(page);
   await input.send("Emulation.setTouchEmulationEnabled", { enabled: true });
   async function drag(pixels: number) {

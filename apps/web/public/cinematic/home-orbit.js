@@ -63,10 +63,13 @@ function addRegionalSurface(scene, texture, radius) {
   return surface;
 }
 
-export async function createOrbit({ scene, renderer, signal, loadTexture }) {
+export async function createOrbit({ scene, renderer, signal, loadTexture, textureLimit }) {
   const map = name => loadTexture('/cinematic/textures/' + name);
+  const earthMaps = textureLimit <= 2048
+    ? ['earth-day-2048.webp', 'earth-clouds-2048.webp', 'earth-night-2048.webp']
+    : ['earth-day.jpg', 'earth-clouds.jpg', 'earth-night.png'];
   const [day, clouds, night, delta, ship, metal, solar] = await Promise.all([
-    map('earth-day.jpg'), map('earth-clouds.jpg'), map('earth-night.png'),
+    ...earthMaps.map(map),
     loadTexture('/cinematic/home-flight/ground/delta.webp'),
     loadMeshData('spacecraft', signal),
     Promise.all(['color', 'roughness', 'normal'].map(type => map('surfaces/metal-' + type + '.png'))),
@@ -277,5 +280,5 @@ export async function createOrbit({ scene, renderer, signal, loadTexture }) {
     stars.position.copy(camera.position);
     return camera;
   }
-  return { update, dispose() { env.dispose(); sun.shadow.dispose(); } };
+  return { update, regionalTexture: delta, dispose() { env.dispose(); sun.shadow.dispose(); } };
 }

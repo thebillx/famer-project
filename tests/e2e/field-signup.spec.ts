@@ -158,3 +158,48 @@ test("invalid registration in the ending scene stays local and makes no API requ
   await expect(form.getByLabel("อีเมล")).toHaveAttribute("aria-invalid", "true");
   expect(apiRequests).toEqual([]);
 });
+
+test("a signed-in user can retry logout and the protected page hides its actions after success", async ({ page }) => {
+  let release!: () => void;
+  const firstResponse = new Promise<void>(resolve => { release = resolve; });
+  let logoutCalls = 0;
+  let signedOut = false;
+  await mockRegistration(page, Promise.resolve());
+  await page.route("**/api/v1/auth/me", route => signedOut
+    ? json(route, { error: { code: "authentication_required" } }, 401)
+    : route.fallback());
+  await page.route("**/api/v1/auth/refresh", route =>
+    json(route, { error: { code: "invalid_refresh_token" } }, 401));
+  await page.route("**/api/v1/auth/logout", async route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBe("signup-ui-fixture");
+    logoutCalls += 1;
+    if (logoutCalls === 1) {
+      await firstResponse;
+      return json(route, { error: { code: "service_unavailable" } }, 503);
+    }
+    signedOut = true;
+    return route.fulfill({ status: 204 });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/farms");
+  const logout = page.getByRole("button", { name: "ออกจากระบบ", exact: true });
+  await logout.focus();
+  await page.keyboard.press("Enter");
+  try {
+    await expect(page.getByRole("button", { name: "กำลังออกจากระบบ…" })).toBeDisabled();
+    await expect.poll(() => logoutCalls).toBe(1);
+  } finally { release(); }
+  await expect(page.getByRole("alert").filter({ hasText: "ยังยืนยันการออกจากระบบไม่ได้" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "สร้างฟาร์มแรก" })).toBeVisible();
+  await logout.click();
+  await expect(page).toHaveURL(/\/login\?mode=login$/);
+  await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ", exact: true })).toBeVisible();
+  expect(logoutCalls).toBe(2);
+
+  await page.goto("/farms");
+  await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ" })).toBeVisible();
+  await expect(logout).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "สร้างฟาร์มแรก" })).toHaveCount(0);
+});

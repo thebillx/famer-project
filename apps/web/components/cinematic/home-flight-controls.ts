@@ -1,6 +1,8 @@
 import { scrollGlide } from "./scroll-glide";
 
 type HomeScene = {
+  readonly availableProgress: number;
+  prepareGround(): Promise<void>;
   render(progress: number): void;
   dispose(): void;
 };
@@ -9,9 +11,10 @@ type HomeSceneModule = {
   mountHomeScene(canvas: HTMLCanvasElement, options: { signal: AbortSignal; onAssetLoaded(): void }): Promise<HomeScene>;
 };
 
-export type FlightMode = "static" | "loading" | "live" | "failed";
+export type FlightMode = "static" | "loading" | "live" | "ground-loading" | "ground-ready" | "failed";
 
 const reloadKey = "agriscope.home-flight.position";
+const inputLifetimeMs = 1500;
 const homeFragments = new Set(["#explore-field", "#start-field", "#field-reading", "#results", "#field"]);
 const sceneUrl = "/cinematic/home-scene.js";
 const protectedInput = "input,textarea,select,button,summary,[contenteditable]:not([contenteditable=false]),[role=slider]";
@@ -45,6 +48,11 @@ export function bindHomeFlight(
   let glide: ReturnType<typeof scrollGlide> | undefined;
   let glideSource = "";
   let loadingInput: { target: number; expiresAt: number } | undefined;
+  let groundTarget: number | undefined;
+  let groundInputExpiresAt = 0;
+  let groundHeldSince: number | undefined;
+  let awaitingGroundInput = false;
+  let groundLoading = false;
   let overflow = 0;
   let pageGlide: ReturnType<typeof scrollGlide> | undefined;
   let appliedPixels = 0;
@@ -80,6 +88,9 @@ export function bindHomeFlight(
   function resetFlightInput() {
     glide = undefined;
     loadingInput = undefined;
+    groundTarget = undefined;
+    groundHeldSince = undefined;
+    awaitingGroundInput = false;
     overflow = 0;
     pageGlide = undefined;
     touch = null;
@@ -95,6 +106,7 @@ export function bindHomeFlight(
     loading = undefined;
     scene?.dispose();
     scene = undefined;
+    groundLoading = false;
   }
 
   function fail() {
@@ -103,6 +115,65 @@ export function bindHomeFlight(
     stopScene();
     updateProgress(0);
     onMode("failed");
+  }
+
+  function renewLoadTimer() {
+    window.clearTimeout(loadTimer);
+    loadTimer = window.setTimeout(fail, 20000);
+  }
+
+  function prepareGround() {
+    const mounted = scene;
+    if (!mounted || mounted.availableProgress === 1 || groundLoading) return;
+    groundLoading = true;
+    renewLoadTimer();
+    void mounted.prepareGround().then(() => {
+      if (scene !== mounted) return;
+      groundLoading = false;
+      window.clearTimeout(loadTimer);
+      if (groundTarget !== undefined) {
+        const now = performance.now();
+        // After a visible stop, wheel and touch packets accumulated against
+        // the boundary must not launch the descent or scroll the document.
+        awaitingGroundInput = groundHeldSince !== undefined && now - groundHeldSince >= inputLifetimeMs;
+        if (!awaitingGroundInput && now < groundInputExpiresAt) glide = scrollGlide(progress, groundTarget, glide);
+        else {
+          glide = undefined;
+          overflow = 0;
+          approachingChapter = false;
+        }
+        groundTarget = undefined;
+      }
+      requestFrame();
+    }).catch(() => { if (scene === mounted) fail(); });
+  }
+
+  function moveCamera(target: number, ease: boolean, prior?: typeof glide) {
+    if (!scene) return;
+    awaitingGroundInput = false;
+    if (target > 0 || progress > scene.availableProgress) prepareGround();
+    const limit = scene.availableProgress;
+    groundTarget = target > limit || progress > limit ? target : undefined;
+    // A restored camera can already be on the ground. Keep its poster until
+    // that exact pose is drawable, including if the user changes direction.
+    if (progress > limit) { glide = undefined; return; }
+    const reachable = Math.min(target, limit);
+    glide = ease && reachable !== progress ? scrollGlide(progress, reachable, prior) : undefined;
+    if (!glide) updateProgress(reachable);
+  }
+
+  function renderScene() {
+    if (!scene) return;
+    if (progress > scene.availableProgress) {
+      if (section.getBoundingClientRect().bottom > 1) prepareGround();
+      // Native jumps to the next section already display the fixed landed frame.
+      if (progress < 1) { onMode("loading"); return; }
+    }
+    scene.render(progress);
+    const held = groundTarget !== undefined && progress >= scene.availableProgress;
+    if (held && progress === scene.availableProgress) groundHeldSince ??= performance.now();
+    else groundHeldSince = undefined;
+    onMode(held ? "ground-loading" : awaitingGroundInput ? "ground-ready" : "live");
   }
 
   function paint(time: number) {
@@ -117,7 +188,7 @@ export function bindHomeFlight(
       if (next === glide.to) glide = undefined;
     }
     if (!pageGlide) {
-      try { scene.render(progress); } catch { fail(); return; }
+      try { renderScene(); } catch { fail(); return; }
     }
     if (progress === 1 && overflow > 0 && !touch?.owned) {
       // Allow the landed heading and link to be painted before moving the page.
@@ -138,7 +209,7 @@ export function bindHomeFlight(
       lastReplayY = window.scrollY;
       if (pixels === pageGlide.to) pageGlide = undefined;
     }
-    if (glide || pageGlide || (overflow > 0 && !touch?.owned)) requestFrame();
+    if (glide || pageGlide || (progress === 1 && overflow > 0 && !touch?.owned)) requestFrame();
   }
 
   function requestFrame() {
@@ -156,26 +227,23 @@ export function bindHomeFlight(
     loading = attempt;
     onMode("loading");
     // Give a slow connection more time while required assets are still arriving.
-    function onAssetLoaded() {
-      window.clearTimeout(loadTimer);
-      loadTimer = window.setTimeout(fail, 20000);
-    }
-    onAssetLoaded();
+    renewLoadTimer();
     try {
       const module: HomeSceneModule = await import(/* webpackIgnore: true */ sceneUrl);
       if (attempt.signal.aborted) return;
-      onAssetLoaded();
-      const mounted = await module.mountHomeScene(canvas, { signal: attempt.signal, onAssetLoaded });
+      renewLoadTimer();
+      const mounted = await module.mountHomeScene(canvas, { signal: attempt.signal, onAssetLoaded: renewLoadTimer });
       if (attempt.signal.aborted) { mounted.dispose(); return; }
       scene = mounted;
       window.clearTimeout(loadTimer);
-      scene.render(progress);
-      onMode("live");
+      renderScene();
+      if (progress > 0 && stageAtTop()) prepareGround();
       const loadingTarget = recentLoadingTarget();
       if (loadingTarget !== undefined && stageAtTop() && loadingTarget !== progress) {
-        glide = scrollGlide(progress, loadingTarget);
+        moveCamera(loadingTarget, true);
         requestFrame();
       }
+      if (loadingTarget === undefined) overflow = 0;
       loadingInput = undefined;
     } catch {
       if (!attempt.signal.aborted) fail();
@@ -214,9 +282,10 @@ export function bindHomeFlight(
       // After returning with the mouse, navigation keys belong to the visible story.
       if (document.activeElement === chapterHeading || document.activeElement === archiveHeading) section.querySelector<HTMLElement>("#main-content")?.focus({ preventScroll: true });
       void startScene();
+      if (progress > 0) prepareGround();
     } else if (canAnimate()) {
       if (progress !== 1 && !(glide?.to === 1 && section.getBoundingClientRect().bottom > 1)) {
-        glide = undefined;
+        resetFlightInput();
         // A native jump (Tab, fragment, scrollbar) bypasses the story. Re-enter at its field end.
         updateProgress(1);
         requestFrame();
@@ -255,7 +324,16 @@ export function bindHomeFlight(
     if (!event.cancelable || !change || modalOpen() || !canAnimate() || !stageAtTop() || zoomed()) return false;
     const analog = event.type === "wheel" || event.type === "touchmove";
     const pending = analog && event.type === glideSource ? glide : undefined;
-    const previous = recentLoadingTarget() ?? pending?.to ?? progress;
+    const now = performance.now();
+    if (groundTarget !== undefined && now >= groundInputExpiresAt) {
+      groundTarget = undefined;
+      overflow = 0;
+    }
+    groundInputExpiresAt = now + inputLifetimeMs;
+    const deferred = event.type === glideSource ? groundTarget : undefined;
+    const loadingTarget = recentLoadingTarget();
+    if (!scene && loadingTarget === undefined) overflow = 0;
+    const previous = loadingTarget ?? deferred ?? pending?.to ?? progress;
     if (change < 0) {
       overflow = 0;
       pageGlide = undefined;
@@ -263,9 +341,10 @@ export function bindHomeFlight(
     }
     if (change > 0 && previous === 1) {
       approachingChapter = true;
-      if (scene && (progress < 1 || overflow > 0 || touch?.owned)) {
+      if (loadingTarget === 1 || (scene && (progress < 1 || overflow > 0 || touch?.owned))) {
         event.preventDefault();
         overflow += pixels;
+        if (loadingInput) loadingInput.expiresAt = now + inputLifetimeMs;
         requestFrame();
         return true;
       }
@@ -276,23 +355,20 @@ export function bindHomeFlight(
     let wanted = previous + change;
     // A small reversal should move the visible camera back immediately, even
     // if the old notch still had more distance to travel than the new input.
-    if (pending && change * (previous - progress) < 0 && change * (wanted - progress) < 0) {
+    if ((groundHeldSince !== undefined && deferred !== undefined && change < 0) ||
+        (pending && change * (previous - progress) < 0 && change * (wanted - progress) < 0)) {
       wanted = progress + change;
     }
     const target = Number(Math.min(1, Math.max(0, wanted)).toFixed(7));
-    glide = scene && analog && target !== progress ? scrollGlide(progress, target, pending) : undefined;
     glideSource = event.type;
-    if (!scene) loadingInput = { target, expiresAt: performance.now() + 1500 };
-    else if (!glide) updateProgress(target);
+    if (!scene) loadingInput = { target, expiresAt: now + inputLifetimeMs };
+    else moveCamera(target, analog, pending);
     void startScene();
     requestFrame();
     if (wanted >= 1) {
       approachingChapter = true;
       const excess = (wanted - 1) / change * pixels;
-      if (excess > 0) {
-        if (scene) overflow += excess;
-        else scrollDocument(excess);
-      }
+      if (excess > 0) overflow += excess;
     }
     return true;
   }

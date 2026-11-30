@@ -162,14 +162,17 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
     }, options);
   }
 
-  const live = mode === "live";
+  const waitingForGround = mode === "ground-loading";
+  const groundReadyToContinue = mode === "ground-ready";
+  const showGroundShortcut = waitingForGround || groundReadyToContinue;
+  const live = mode === "live" || showGroundShortcut;
   const staticMode = mode === "static" || mode === "failed";
   const loading = mode === "loading";
   const showFieldStill = loading && chapter.name === "landed";
   const displayed = live || showFieldStill ? chapter : chapters[0];
   const caption = "description" in displayed ? displayed.description : undefined;
-  const showFieldActions = !live || displayed.name === "earth" || (displayed.name === "landed" && atField);
-  const storyLink = <a className={styles.fieldLink} href="#explore-field">ดูวิธีติดตามแปลง <span aria-hidden="true">↓</span></a>;
+  const showFieldActions = !live || showGroundShortcut || displayed.name === "earth" || (displayed.name === "landed" && atField);
+  const storyLink = <a className={styles.fieldLink} href="#explore-field">{showGroundShortcut ? "ข้ามไปดูวิธีติดตามแปลง" : "ดูวิธีติดตามแปลง"} <span aria-hidden="true">↓</span></a>;
   return (
     <main>
       <div className={styles.fieldChapters}>
@@ -196,6 +199,8 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
                 <figcaption className={styles.overlay}>
                   <div className={styles.credit}><span className={styles.track} aria-hidden="true" />ภาพจำลอง
                     {loading && <span role="status">กำลังโหลดภาพ…</span>}
+                    {waitingForGround && <span role="status">กำลังโหลดภาพพื้นดิน…</span>}
+                    {groundReadyToContinue && <span role="status">เลื่อนต่อเพื่อชมแปลงนา</span>}
                   </div>
                   <h1 id="home-flight-title">{displayed.title}</h1>
                   {caption && <p>{caption}</p>}
@@ -211,7 +216,8 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
           </div>
         </section>
         <FieldExplore />
-        <details className={styles.archive}>
+        {/* A direct fragment link can open these native details before hydration. */}
+        <details className={styles.archive} suppressHydrationWarning>
           <summary>ดูภาพดาวเทียมที่แม่เหียะ</summary>
           <section ref={results} id="results" className={styles.results} tabIndex={-1} aria-label="ตัวอย่างภาพดาวเทียมที่แม่เหียะ">
             <div id="field" className={styles.resultsInner} tabIndex={-1}>

@@ -304,46 +304,50 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
 }
 
 test("desktop wheel paints intermediate flight frames, reverses in flight, and stops at the same camera", async ({ page }) => {
-  await page.setViewportSize(desktop);
-  await page.clock.install();
-  await page.goto("/");
-  const canvas = await live(page);
-  await page.keyboard.press("PageDown");
-  await at(page, .2);
-  const original = await canvas.screenshot();
-  await page.clock.pauseAt(Date.now() + 1_000);
+  // Reverse the gesture before reaching ground that is still loading.
+  const releaseGround = await holdGroundTexture(page);
+  try {
+    await page.setViewportSize(desktop);
+    await page.clock.install();
+    await page.goto("/");
+    const canvas = await live(page);
+    await page.keyboard.press("PageDown");
+    await at(page, .2);
+    const original = await canvas.screenshot();
+    await page.clock.pauseAt(Date.now() + 1_000);
 
-  // The scene publishes draw counts after each render, even at an identical pose.
-  const paints = await canvas.evaluateHandle(node => {
-    const section = node.closest<HTMLElement>("#journey")!;
-    const positions: number[] = [];
-    new MutationObserver(() => positions.push(Number(section.style.getPropertyValue("--flight-progress"))))
-      .observe(node, { attributes: true, attributeFilter: ["data-draws"] });
-    return positions;
-  });
-  const deltaY = desktop.height * 1.5;
-  await canvas.dispatchEvent("wheel", { deltaY });
-  await expect.poll(async () => {
-    await page.clock.runFor(16);
-    const frames = await paints.jsonValue();
-    return new Set(frames.filter(value => value > .2 && value < .7)).size;
-  }, { intervals: [0] }).toBeGreaterThanOrEqual(2);
-  const forward = await paints.jsonValue();
-  const peak = forward.at(-1)!;
-  expect(forward).toEqual([...forward].sort((a, b) => a - b));
-  expect(peak).toBeLessThan(.7);
+    // The scene publishes draw counts after each render, even at an identical pose.
+    const paints = await canvas.evaluateHandle(node => {
+      const section = node.closest<HTMLElement>("#journey")!;
+      const positions: number[] = [];
+      new MutationObserver(() => positions.push(Number(section.style.getPropertyValue("--flight-progress"))))
+        .observe(node, { attributes: true, attributeFilter: ["data-draws"] });
+      return positions;
+    });
+    const deltaY = desktop.height * 1.5;
+    await canvas.dispatchEvent("wheel", { deltaY });
+    await expect.poll(async () => {
+      await page.clock.runFor(16);
+      const frames = await paints.jsonValue();
+      return new Set(frames.filter(value => value > .2 && value < .7)).size;
+    }, { intervals: [0] }).toBeGreaterThanOrEqual(2);
+    const forward = await paints.jsonValue();
+    const peak = forward.at(-1)!;
+    expect(forward).toEqual([...forward].sort((a, b) => a - b));
+    expect(peak).toBeLessThan(.7);
 
-  await canvas.dispatchEvent("wheel", { deltaY: -deltaY });
-  await page.clock.runFor(2_000);
-  const settled = await paints.jsonValue();
-  const reversed = [peak, ...settled.slice(forward.length)];
-  expect(new Set(reversed.filter(value => value < peak && value > .2)).size).toBeGreaterThanOrEqual(2);
-  expect(reversed).toEqual([...reversed].sort((a, b) => b - a));
-  expect(reversed.at(-1)).toBe(.2);
-  await page.clock.runFor(500);
-  expect(await paints.jsonValue()).toEqual(settled);
-  await page.clock.resume();
-  expect((await canvas.screenshot()).equals(original)).toBe(true);
+    await canvas.dispatchEvent("wheel", { deltaY: -deltaY });
+    await page.clock.runFor(2_000);
+    const settled = await paints.jsonValue();
+    const reversed = [peak, ...settled.slice(forward.length)];
+    expect(new Set(reversed.filter(value => value < peak && value > .2)).size).toBeGreaterThanOrEqual(2);
+    expect(reversed).toEqual([...reversed].sort((a, b) => b - a));
+    expect(reversed.at(-1)).toBe(.2);
+    await page.clock.runFor(500);
+    expect(await paints.jsonValue()).toEqual(settled);
+    await page.clock.resume();
+    expect((await canvas.screenshot()).equals(original)).toBe(true);
+  } finally { releaseGround(); }
 });
 
 test("a wheel notch and a burst of smaller deltas ease the flight over the same distance", async ({ page }) => {
@@ -720,6 +724,9 @@ test("loading preserves the opening view and eases to the pending wheel position
   });
   try {
     await expect(journey).toHaveAttribute("data-loading", "true");
+    // Asset decoding can take longer than the short-input window on a busy GPU.
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 100);
     await wheel(page, page.viewportSize()!.height * .75);
     await at(page, 0);
     await expect(journey).toHaveAttribute("data-chapter", "earth");
@@ -730,6 +737,8 @@ test("loading preserves the opening view and eases to the pending wheel position
     allowAsset();
   }
   await live(page);
+  await page.clock.runFor(1400);
+  await page.clock.resume();
   await at(page, .25);
   const painted = await positions.jsonValue();
   expect(painted).toContain(0);
@@ -780,4 +789,167 @@ test("the loading shortcut opens the cards immediately and a late scene cannot p
   await expect(page.locator("#journey")).toHaveAttribute("data-enhanced", "true");
   await expect(exploreHeading(page)).toBeFocused();
   await expect(exploreHeading(page)).toBeInViewport();
+});
+
+async function holdGroundTexture(page: Page) {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/home-flight/ground/district.webp", async route => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
+for (const [device, size] of [["phone", portrait], ["desktop", desktop]] as const) {
+  test(device + " opens the orbit without requesting ground detail and uses one regional map on descent", async ({ page }) => {
+    await page.setViewportSize(size);
+    const paths: string[] = [];
+    page.on("request", request => paths.push(new URL(request.url()).pathname));
+    await page.goto("/");
+    await live(page);
+    expect(paths).toContain("/cinematic/textures/" + (device === "phone" ? "earth-day-2048.webp" : "earth-day.jpg"));
+    expect(paths).not.toContain("/cinematic/textures/" + (device === "phone" ? "earth-day.jpg" : "earth-day-2048.webp"));
+    expect(paths).not.toContain("/cinematic/home-ground.js");
+    expect(paths.filter(path => path.includes("/home-flight/ground/"))).toEqual(["/cinematic/home-flight/ground/delta.webp"]);
+    await wheel(page, size.height * .6);
+    await at(page, .2);
+    await expect.poll(() => paths.includes("/cinematic/home-flight/ground/district.webp")).toBe(true);
+    for (let i = 0; i < 3; i++) await page.keyboard.press("PageDown");
+    await at(page, .8);
+    expect(paths.filter(path => path.endsWith("/delta.webp"))).toHaveLength(1);
+  });
+}
+
+for (const action of ["continue", "reverse", "skip", "expire", "held-input"] as const) {
+  test("a delayed descent keeps the painted orbit and honors " + action, async ({ page }) => {
+    const release = await holdGroundTexture(page);
+    try {
+      await page.goto("/");
+      const canvas = await live(page);
+      if (action === "continue" || action === "held-input") {
+        await page.clock.install();
+        await page.clock.pauseAt(Date.now() + 200);
+      }
+      for (let i = 0; i < 3; i++) await page.keyboard.press("PageDown");
+      if (action === "continue" || action === "held-input") await page.clock.runFor(32);
+      await at(page, .518);
+      await expect(page.getByRole("status")).toContainText("กำลังโหลดภาพพื้นดิน");
+      await expect(canvas).toBeInViewport();
+      const orbitFrame = () => canvas.screenshot({ style: "#viewer figcaption { visibility: hidden !important; }" });
+      const frame = await orbitFrame();
+      await expect(page.locator("#journey h1")).not.toHaveText("แปลงนาริมคลอง");
+      if (action === "continue") {
+        await page.keyboard.press("ArrowDown");
+        release();
+        await expect.poll(async () => {
+          await page.clock.runFor(32);
+          return progress(page);
+        }).toBeGreaterThan(.518);
+        await page.clock.runFor(1500);
+        await page.clock.resume();
+        await at(page, .64);
+        expect((await orbitFrame()).equals(frame)).toBe(false);
+      } else if (action === "held-input") {
+        const shortcut = page.getByRole("link", { name: "ข้ามไปดูวิธีติดตามแปลง" });
+        await expect(shortcut).toBeInViewport();
+        for (let i = 0; i < 5; i++) {
+          await page.clock.runFor(400);
+          await page.keyboard.press("PageDown");
+        }
+        release();
+        await expect.poll(async () => {
+          await page.clock.runFor(20);
+          return page.getByText("เลื่อนต่อเพื่อชมแปลงนา").isVisible();
+        }).toBe(true);
+        await page.clock.runFor(2000);
+        await at(page, .518);
+        expect(await page.evaluate(() => scrollY)).toBe(0);
+        await expect(shortcut).toBeInViewport();
+        const title = page.locator("#viewer h1");
+        const titleBottom = () => title.evaluate(el => el.getBoundingClientRect().bottom);
+        const parkedBottom = await titleBottom();
+        await page.clock.resume();
+        await page.keyboard.press("ArrowDown");
+        await at(page, .558);
+        expect(await titleBottom()).toBe(parkedBottom);
+        await expect(page.getByText("เลื่อนต่อเพื่อชมแปลงนา")).toBeHidden();
+      } else if (action === "reverse") {
+        await page.keyboard.press("PageUp");
+        await at(page, .318);
+        release();
+        await expect(page.getByText("กำลังโหลดภาพพื้นดิน…")).toBeHidden();
+        await page.waitForTimeout(400);
+        await at(page, .318);
+      } else if (action === "skip") {
+        await page.locator('#journey figcaption a[href="#explore-field"]').click();
+        release();
+        await expect(exploreHeading(page)).toBeFocused();
+        await expect(exploreHeading(page)).toBeInViewport();
+      } else {
+        await page.waitForTimeout(1800);
+        release();
+        await expect(page.getByText("กำลังโหลดภาพพื้นดิน…")).toBeHidden();
+        await page.waitForTimeout(400);
+        await at(page, .518);
+        expect(await page.evaluate(() => scrollY)).toBe(0);
+        expect((await orbitFrame()).equals(frame)).toBe(true);
+        await page.keyboard.press("PageDown");
+        await at(page, .718);
+      }
+    } finally { release(); }
+  });
+}
+
+test("an unavailable deferred ground texture leaves the public cards and account links usable", async ({ page }) => {
+  await page.route("**/home-flight/ground/district.webp", route => route.abort());
+  await page.goto("/");
+  await live(page);
+  await page.keyboard.press("PageDown");
+  await expect(page.getByRole("status")).toContainText("สามมิติ");
+  await expectStatic(page);
+  await page.locator('#journey a[href="#explore-field"]').click();
+  await expect(exploreHeading(page)).toBeFocused();
+});
+
+test("keyboard focus marks the card row and a visible link on the next card works on the first pointer click", async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await page.goto("/#explore-field");
+  await expect(exploreHeading(page)).toBeFocused();
+  await nextCard(page).focus();
+  await page.keyboard.press("Tab");
+  const track = cardTrack(page);
+  await expect(track).toBeFocused();
+  await expect(track).toHaveCSS("outline-style", "solid");
+
+  const link = track.locator('[data-action="mae-hia-archive"]');
+  await page.evaluate(() => window.scrollTo({ top: 1500, behavior: "instant" }));
+  // Wait until the horizontal rail reflects the document scroll before hit-testing.
+  await expect.poll(() => track.evaluate(el =>
+    Math.abs(el.scrollLeft + document.querySelector("#explore-field")!.getBoundingClientRect().top)
+  )).toBeLessThan(1);
+  const box = await link.boundingBox();
+  expect(box).not.toBeNull();
+  const x = box!.x + 12;
+  const y = box!.y + box!.height / 2;
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("a")?.dataset.action, { x, y })).toBe("mae-hia-archive");
+  await page.mouse.click(x, y, { delay: 80 });
+  await expect(realHeading(page)).toBeFocused();
+  await expect(page).toHaveURL(/#results$/);
+});
+
+test("a visitor who skips directly to NDVI sees its real source, reference image and dates before interpreting the values", async ({ page }) => {
+  await page.setViewportSize(portrait);
+  await page.goto("/#explore-field");
+  await expect(exploreHeading(page)).toBeFocused();
+  await cardTrack(page).focus();
+  await page.keyboard.press("End");
+  const card = page.locator('[data-card="read-ndvi"]');
+  const source = card.getByText("แม่เหียะ เชียงใหม่", { exact: true });
+  await expect(source).toBeInViewport({ ratio: 1 });
+  const first = card.locator("dd").first();
+  await expect(first).toHaveText(archive.comparison.beforeNdvi.toFixed(3));
+  await expect(card.locator("dd").nth(1)).toHaveText(archive.comparison.afterNdvi.toFixed(3));
+  await expect(card.getByRole("img")).toHaveAttribute("src", archive.observations[0].image);
+  expect((await source.boundingBox())!.y).toBeLessThan((await first.boundingBox())!.y);
 });

@@ -23,7 +23,6 @@ const cards = [
   },
   {
     id: "read-ndvi",
-    label: "ข้อมูลจริงจากแม่เหียะ",
     title: "เทียบความเขียวของพืช",
     description: "NDVI เป็นค่าที่ช่วยบอกความเขียวของพืช โดยวัดจากแสงที่สะท้อนกลับไปถึงดาวเทียม",
     action: "ดูวิธีอ่านค่า NDVI",
@@ -55,6 +54,10 @@ function NdviReading() {
   if (!comparison) return <p className={styles.readings}>มีข้อมูลจากทั้งสองวันไม่พอที่จะเปรียบเทียบความเขียวของพืช</p>;
   const difference = Math.abs(comparison.deltaNdvi);
   return <div className={styles.readings}>
+    <div className={styles.readingSource}>
+      <div className={styles.readingMap}><MaeHiaWindowImage observation={archive.observations[0]} /></div>
+      <p>ภาพดาวเทียมจากพื้นที่จริงอีกแห่ง<strong>แม่เหียะ เชียงใหม่</strong>ภาพวันที่ {dates[0]}</p>
+    </div>
     <p>ค่า NDVI เฉลี่ยในกรอบสีทอง</p>
     <dl className={styles.values}>
       {[comparison.beforeNdvi, comparison.afterNdvi].map((value, index) =>
@@ -255,7 +258,7 @@ export function FieldExplore() {
         <ul ref={track} id="field-card-track" className={styles.track} tabIndex={position ? 0 : undefined}
           aria-label="วิธีติดตามแปลงด้วยภาพดาวเทียม" onKeyDown={onTrackKey}>
           {cards.map((card, index) => <li key={card.id} className={styles.card} data-card={card.id}
-            onFocus={() => goToCard(index)}>
+            onFocus={event => { if (event.target.matches(":focus-visible")) goToCard(index); }}>
             <article className={styles.cardInner} aria-labelledby={card.id + "-title"}>
               <div className={styles.visual}>
                 {card.id === "your-field" && <img className={styles.fieldPhoto} src="/product/sample-field.webp"
@@ -264,7 +267,7 @@ export function FieldExplore() {
                 {card.id === "read-ndvi" && <NdviReading />}
               </div>
               <div className={styles.body}>
-                <p className={styles.label}>{card.label}</p>
+                {"label" in card && <p className={styles.label}>{card.label}</p>}
                 <h3 id={card.id + "-title"} tabIndex={-1}>{card.title}</h3>
                 <p className={styles.description}>{card.description}</p>
                 {"href" in card && <a className={styles.action} data-action={card.id} href={card.href}>

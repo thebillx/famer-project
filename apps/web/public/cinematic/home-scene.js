@@ -1,7 +1,9 @@
 import * as THREE from './vendor.js';
 import { createOrbit } from './home-orbit.js';
-import { createGroundScene } from './home-ground.js';
 import { smooth } from './timeline.js';
+
+// Beyond this point the orbit camera begins following the ground camera.
+const CAMERA_JOIN = .518;
 
 // The browser owns the context, including Three's private fallback textures.
 // Retire it on disposal and revive it only if the same canvas is mounted again.
@@ -63,6 +65,7 @@ export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
   const orbitalScene = new THREE.Scene();
   const composite = new THREE.Scene();
   let renderer, orbit, ground, target, disposed = false;
+  let groundReady = false;
   const abort = () => dispose();
   signal.addEventListener('abort', abort, { once: true });
 
@@ -126,18 +129,36 @@ export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
         URL.revokeObjectURL(objectUrl);
       }
     }
-    // Both builders share cancellation. If one finishes while the other fails,
-    // immediately release its late result instead of attaching it to a stale mount.
-    function adopt(value, assign) {
-      if (active.aborted) { value.dispose(); active.throwIfAborted(); }
-      assign(value);
+    orbit = await createOrbit({ scene: orbitalScene, renderer, signal: active, loadTexture, textureLimit });
+    if (active.aborted) { orbit.dispose(); active.throwIfAborted(); }
+
+    async function loadGround() {
+      const { createGroundScene } = await import('./home-ground.js');
+      active.throwIfAborted();
       onAssetLoaded?.();
+      const result = await createGroundScene({ renderer, signal: active, regionalTexture: orbit.regionalTexture, onAssetLoaded });
+      if (active.aborted) { result.dispose(); active.throwIfAborted(); }
+      ground = result;
+      // Compile the screen variants, then submit the actual blend offscreen.
+      // The one-pixel read waits for uploads and drawing without blocking input.
+      renderer.compile(ground.scene, ground.camera);
+      renderer.compile(composite, flatCamera);
+      const warmup = new THREE.WebGLRenderTarget(1, 1);
+      try {
+        let uploaded;
+        try {
+          render(.57, warmup);
+          uploaded = renderer.readRenderTargetPixelsAsync(warmup, 0, 0, 1, 1, new Uint8Array(4));
+        } finally {
+          renderer.setRenderTarget(null);
+        }
+        await uploaded;
+        active.throwIfAborted();
+        groundReady = true;
+      } finally {
+        warmup.dispose();
+      }
     }
-    await Promise.all([
-      createOrbit({ scene: orbitalScene, renderer, signal: active, loadTexture }).then(value => adopt(value, result => { orbit = result; })),
-      createGroundScene({ renderer, signal: active }).then(value => adopt(value, result => { ground = result; })),
-    ]);
-    active.throwIfAborted();
 
     const uniforms = { orbital: { value: null }, opacity: { value: 1 } };
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -155,12 +176,12 @@ export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
     const flatCamera = new THREE.Camera();
     let width = 0, height = 0, scale = 0;
     const buffer = new THREE.Vector2();
-    function render(value) {
+    function render(value, output = null) {
       if (disposed) return;
-      const progress = THREE.MathUtils.clamp(value, 0, 1);
+      const progress = THREE.MathUtils.clamp(value, 0, groundReady || output ? 1 : CAMERA_JOIN);
       const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(2100000 / (w * h)));
-      if (w !== width || h !== height || dpr !== scale) {
+      if (!output && (w !== width || h !== height || dpr !== scale)) {
         width = w; height = h; scale = dpr;
         renderer.setDrawingBufferSize(w, h, dpr);
         renderer.getDrawingBufferSize(buffer);
@@ -169,9 +190,9 @@ export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
       const aspect = w / h;
       const groundWeight = smooth(.565, .675, progress);
       renderer.info.reset();
-      if (progress > .518) ground.update(progress, aspect);
+      if (progress > CAMERA_JOIN) ground.update(progress, aspect);
       if (groundWeight < 1) {
-        const camera = orbit.update(progress, aspect, progress > .518 ? ground.camera : null);
+        const camera = orbit.update(progress, aspect, progress > CAMERA_JOIN ? ground.camera : null);
         if (groundWeight > 0 && !target) {
           target = new THREE.WebGLRenderTarget(buffer.x, buffer.y, {
             type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
@@ -179,11 +200,11 @@ export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
           });
           uniforms.orbital.value = target.texture;
         }
-        renderer.setRenderTarget(groundWeight > 0 ? target : null);
+        renderer.setRenderTarget(groundWeight > 0 ? target : output);
         renderer.render(orbitalScene, camera);
       }
       if (groundWeight > 0) {
-        renderer.setRenderTarget(null);
+        renderer.setRenderTarget(output);
         renderer.render(ground.scene, ground.camera);
         if (groundWeight < 1) {
           uniforms.opacity.value = 1 - groundWeight;
@@ -192,15 +213,21 @@ export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
           finally { renderer.autoClear = true; }
         }
       }
-      canvas.dataset.draws = String(renderer.info.render.calls);
-      canvas.dataset.triangles = String(renderer.info.render.triangles);
+      if (!output) {
+        canvas.dataset.draws = String(renderer.info.render.calls);
+        canvas.dataset.triangles = String(renderer.info.render.triangles);
+      }
     }
     // Warm both spacecraft shader variants while the poster is visible. The
     // ground blend looks away from the craft, so it cannot warm those draws.
     render(.09);
     render(.20);
-    render(.57);
-    return { render, dispose };
+    let groundLoad;
+    return {
+      get availableProgress() { return groundReady ? 1 : CAMERA_JOIN; },
+      prepareGround() { return groundLoad ??= loadGround(); },
+      render, dispose,
+    };
   } catch (error) {
     dispose();
     throw error;

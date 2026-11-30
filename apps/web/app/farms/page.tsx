@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect } from "react";
 import type React from "react";
@@ -84,6 +84,14 @@ function StatePanel({
 
 export default function FarmsPage() {
   const queryClient = useQueryClient();
+  const logout = useMutation({
+    mutationFn: () => apiFetch<void>("/api/v1/auth/logout", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.clear();
+      window.location.replace("/login?mode=login");
+    }
+  });
+  const loggingOut = logout.isPending || logout.isSuccess;
   const identity = useQuery({
     queryKey: ["current-user"],
     queryFn: ({ signal }) => apiFetch<User>("/api/v1/auth/me", { signal }),
@@ -134,10 +142,30 @@ export default function FarmsPage() {
               </p>
             ) : null}
           </div>
-          {canCreateFarm && hasFarms && !terminalAuth ? (
-            <Link href="/farms/new" className={buttonClassName({ size: "lg" })}>
-              สร้างฟาร์ม
-            </Link>
+          {identitySettled && !terminalAuth ? (
+            <div className="flex shrink-0 flex-col items-start gap-2 md:items-end">
+              <div className="flex flex-wrap gap-2">
+                {canCreateFarm && hasFarms ? (
+                  <Link href="/farms/new" className={buttonClassName({ size: "lg" })}>
+                    สร้างฟาร์ม
+                  </Link>
+                ) : null}
+                <button
+                  type="button"
+                  className={buttonClassName({ variant: "secondary", size: "lg" })}
+                  disabled={loggingOut}
+                  aria-busy={loggingOut || undefined}
+                  onClick={() => logout.mutate()}
+                >
+                  {loggingOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}
+                </button>
+              </div>
+              {logout.isError ? (
+                <p role="alert" className="text-sm font-semibold text-[var(--as-danger)]">
+                  ยังยืนยันการออกจากระบบไม่ได้ กรุณาลองอีกครั้ง
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </section>
 

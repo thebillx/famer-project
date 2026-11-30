@@ -177,6 +177,15 @@
   padding: clamp(1.2rem, 3.3vw, 3.7rem);
 }
 .readings > p { margin: 0; color: #ebeedc; font-size: .9rem; }
+.readingSource {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  margin-bottom: .8rem;
+}
+.readingMap { flex: 0 0 4rem; }
+.readingSource p { margin: 0; color: #efebcb; font-size: .85rem; }
+.readingSource strong { display: block; color: #fff9e6; font-size: 1.12rem; }
 .values {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -211,9 +220,9 @@
   outline: 3px solid var(--gold);
   outline-offset: 3px;
 }
-.header h2:focus-visible, .track:focus-visible { outline: 0; box-shadow: none; }
-.header h2:focus-visible::before,
-.stage:has(.track:focus-visible) .header h2::before {
+.track:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
+.header h2:focus-visible { outline: 0; box-shadow: none; }
+.header h2:focus-visible::before {
   content: "";
   position: absolute;
   inset: .18em auto .18em -.32em;

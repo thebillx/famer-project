@@ -207,8 +207,9 @@
   margin-top: 1rem;
 }
 
-/* A loading shortcut already under the keyboard stays actionable at first paint. */
-.fieldActions[data-hidden]:not(:focus-within) { display: none; }
+/* Reserve the action row so the caption stays put when the shortcut disappears.
+   Preserve a shortcut that already has keyboard focus. */
+.fieldActions[data-hidden]:not(:focus-within) { visibility: hidden; }
 
 .fieldLink {
   display: inline-flex;

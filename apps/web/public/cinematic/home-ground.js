@@ -255,10 +255,13 @@ function addBanks(scene,source,atlas,surveyMaterial,viewportHeight) {
 
 // Store decoded textures only while this scene is alive. Fetch and decoding also
 // reject during unmount, including when a sibling asset has already failed.
-export async function createGroundScene({renderer,signal}) {
+export async function createGroundScene({renderer,signal,regionalTexture,onAssetLoaded}) {
   const scene=new THREE.Scene();
   const camera=new THREE.PerspectiveCamera(35,1,1,105000);
   const textures=[];
+  // Reuse the orbit's decoded regional image with the ground's terrain sampling.
+  const delta=regionalTexture.clone();
+  delta.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   const controller=new AbortController();
   const abort=()=>controller.abort();
   signal?.addEventListener('abort',abort,{once:true});
@@ -282,6 +285,7 @@ export async function createGroundScene({renderer,signal}) {
     tex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     tex.needsUpdate=true;
     textures.push(tex);
+    onAssetLoaded?.();
     return tex;
   }
   const highAir={value:1},wind={value:0},viewportHeight={value:800};
@@ -295,15 +299,20 @@ export async function createGroundScene({renderer,signal}) {
       if(object.isInstancedMesh) object.dispose();
     });
     for(const material of materials) material.dispose();
+    delta.dispose();
     for(const t of textures) { t.dispose(); t.image.close(); }
     textures.length=0;
     scene.clear();
   }
   try {
-    const [delta,district,landing,paddy,water,sky,trees,banks]=await Promise.all([
-      texture('delta.webp'),texture('district.webp'),texture('landing.webp'),texture('paddy.webp'),
+    const [district,landing,paddy,water,sky,trees,banks]=await Promise.all([
+      texture('district.webp'),texture('landing.webp'),texture('paddy.webp'),
       texture('water.png',false),texture('sky.webp'),texture('trees.webp'),
-      fetchAsset('banks.json').then(response=>response.json())
+      fetchAsset('banks.json').then(response=>response.json()).then(banks=>{
+        controller.signal.throwIfAborted();
+        onAssetLoaded?.();
+        return banks;
+      })
     ]);
     controller.signal.throwIfAborted();
     const survey=new THREE.ShaderMaterial({
