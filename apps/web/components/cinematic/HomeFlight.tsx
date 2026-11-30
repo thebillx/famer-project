@@ -14,7 +14,7 @@ const RegistrationForm = dynamic(() => import("../RegistrationForm").then(module
 const mediaRoot = "/cinematic/home-flight";
 const portraitQuery = "(max-aspect-ratio: 1/1)";
 const chapters = [
-  { start: 0, name: "earth", title: "จากอวกาศถึงแปลงนา", description: "เลื่อนลงจากวงโคจรไปถึงแปลงนาริมคลอง" },
+  { start: 0, name: "earth", title: "จากอวกาศถึงแปลงนา", description: "เลื่อนดูว่าภาพดาวเทียมสองวันช่วยให้เห็นความเปลี่ยนแปลงในแปลงได้อย่างไร" },
   { start: .095, name: "spacecraft", title: "ดาวเทียมสำรวจโลก", description: "เมื่อดาวเทียมกลับมาถ่ายภาพพื้นที่เดิม เราก็เทียบภาพคนละวันได้" },
   { start: .38, name: "turn", title: "กล้องหันเข้าหาโลก" },
   { start: .52, name: "orbit", title: "จากขอบฟ้าสู่ผืนดิน" },
@@ -26,9 +26,10 @@ const chapters = [
 function FlightStill({ field = false }: { field?: boolean }) {
   const name = field ? "field" : "earth";
   return <picture>
-    <source media={portraitQuery} srcSet={mediaRoot + "/" + name + "-portrait.jpg"} />
+    <source media={field ? portraitQuery : "(max-aspect-ratio: 3/5)"} srcSet={mediaRoot + "/" + name + "-portrait.jpg"} />
+    {!field && <source media="(max-aspect-ratio: 23/25)" srcSet={mediaRoot + "/earth-tablet.jpg"} />}
     <img src={mediaRoot + "/" + name + "-desktop.jpg"} alt={field ? "ภาพจำลองผืนนาริมทางน้ำ" : "โลกเมื่อมองจากวงโคจร"}
-      loading={field ? "lazy" : "eager"} fetchPriority={field ? "auto" : "high"} />
+      data-orbit-poster={!field || undefined} loading={field ? "lazy" : "eager"} fetchPriority={field ? "auto" : "high"} />
   </picture>;
 }
 
@@ -38,6 +39,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
   const results = useRef<HTMLElement>(null);
   const signup = useRef<HTMLDialogElement>(null);
   const returnScroll = useRef({ y: 0, height: 0 });
+  const closingSignup = useRef(false);
   const pendingRestore = useRef<AbortController | null>(null);
   const signupTrigger = useRef<HTMLAnchorElement>(null);
   const [signupOpen, setSignupOpen] = useState(false);
@@ -82,16 +84,58 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
 
   useLayoutEffect(() => () => pendingRestore.current?.abort(), []);
 
-  function openSignup(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !signup.current?.showModal) return;
-    event.preventDefault();
+  function showSignup(position: { y: number; height: number }) {
+    const panel = signup.current;
+    if (!panel?.showModal || panel.open) return;
     pendingRestore.current?.abort();
-    returnScroll.current = { y: window.scrollY, height: window.visualViewport?.height ?? window.innerHeight };
-    signup.current.showModal();
+    returnScroll.current = position;
+    window.scrollTo({ top: position.y, behavior: "instant" });
+    panel.showModal();
     setSignupOpen(true);
   }
 
+  useLayoutEffect(() => {
+    function followSignupEntry() {
+      closingSignup.current = false;
+      const position = history.state?.homeSignup;
+      if (position && Number.isFinite(position.y) && Number.isFinite(position.height)) {
+        showSignup(position);
+      } else if (signup.current?.open) {
+        if (submitting) {
+          // Replace the forward entry while this request finishes. The same
+          // form stays mounted and the browser history does not grow.
+          history.pushState({ homeSignup: returnScroll.current }, "");
+        } else {
+          signup.current.close();
+          setSignupOpen(false);
+        }
+      }
+    }
+    followSignupEntry();
+    window.addEventListener("popstate", followSignupEntry);
+    return () => window.removeEventListener("popstate", followSignupEntry);
+  }, [submitting]);
+
+  function openSignup(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !signup.current?.showModal) return;
+    event.preventDefault();
+    const position = { y: window.scrollY, height: window.visualViewport?.height ?? window.innerHeight };
+    history.pushState({ homeSignup: position }, "");
+    showSignup(position);
+  }
+
+  function dismissSignup() {
+    if (submitting || closingSignup.current) return;
+    if (history.state?.homeSignup) {
+      closingSignup.current = true;
+      history.back();
+    } else {
+      signup.current?.close();
+    }
+  }
+
   function closeSignup() {
+    if (signup.current?.open) return;
     setSignupOpen(false);
     const trigger = signupTrigger.current;
     const { y, height } = returnScroll.current;
@@ -123,8 +167,8 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
   const loading = mode === "loading";
   const showFieldStill = loading && chapter.name === "landed";
   const displayed = live || showFieldStill ? chapter : chapters[0];
-  const caption = staticMode || mode === "initial" ? "เลื่อนลงเพื่อดูวิธีติดตามแปลงด้วยภาพดาวเทียม"
-    : "description" in displayed ? displayed.description : undefined;
+  const caption = "description" in displayed ? displayed.description : undefined;
+  const showFieldActions = !live || displayed.name === "earth" || (displayed.name === "landed" && atField);
   const storyLink = <a className={styles.fieldLink} href="#explore-field">ดูวิธีติดตามแปลง <span aria-hidden="true">↓</span></a>;
   return (
     <main>
@@ -150,14 +194,16 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
                 <FlightStill field={showFieldStill} />
                 <canvas ref={flight} id="flight" aria-hidden="true" />
                 <figcaption className={styles.overlay}>
-                  <div className={styles.credit}><span className={styles.track} aria-hidden="true" />ภาพจำลอง</div>
+                  <div className={styles.credit}><span className={styles.track} aria-hidden="true" />ภาพจำลอง
+                    {loading && <span role="status">กำลังโหลดภาพ…</span>}
+                  </div>
                   <h1 id="home-flight-title">{displayed.title}</h1>
-                  {loading ? <p role="status">กำลังโหลดภาพ…</p> : caption && <p>{caption}</p>}
-                  {live && displayed.name === "landed" && atField && storyLink}
-                  {(staticMode || mode === "initial") && <div className={styles.fieldActions}>
+                  {caption && <p>{caption}</p>}
+                  <div className={styles.fieldActions} data-hidden={!showFieldActions || undefined}>
                     {storyLink}
-                    <a className={styles.stillLink} href={mediaRoot + "/field-desktop.jpg"}>ดูภาพนิ่งแปลงนาริมคลอง</a>
-                  </div>}
+                    {(staticMode || mode === "initial") &&
+                      <a className={styles.stillLink} href={mediaRoot + "/field-desktop.jpg"}>ดูภาพนิ่งแปลงนาริมคลอง</a>}
+                  </div>
                   {mode === "failed" && <span className={styles.status} role="status">เปิดภาพสามมิติไม่ได้ เลื่อนลงเพื่อดูภาพนิ่งและตัวอย่างได้</span>}
                 </figcaption>
               </figure>
@@ -190,16 +236,16 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
         </section>
       </div>
       <dialog ref={signup} className={styles.signupDialog} aria-labelledby="signup-title"
-        onCancel={event => { if (submitting) event.preventDefault(); }}
+        onCancel={event => { event.preventDefault(); dismissSignup(); }}
         onClose={closeSignup}>
         <div className={styles.dialogHeader}>
           <h2 id="signup-title">สมัครสมาชิก</h2>
           <button type="button" className={styles.close} disabled={submitting} aria-label="ปิดหน้าต่างสมัครสมาชิก"
-            onClick={() => signup.current?.close()}><span aria-hidden="true">×</span></button>
+            onClick={dismissSignup}><span aria-hidden="true">×</span></button>
         </div>
         <div className={styles.dialogBody}>
           <p className={styles.dialogIntro}>เมื่อสมัครแล้ว คุณจะเพิ่มฟาร์มและวาดขอบแปลงบนแผนที่ได้</p>
-          {signupOpen && <RegistrationForm onPendingChange={setSubmitting} />}
+          {signupOpen && <RegistrationForm onPendingChange={setSubmitting} replaceOnSuccess />}
         </div>
       </dialog>
     </main>

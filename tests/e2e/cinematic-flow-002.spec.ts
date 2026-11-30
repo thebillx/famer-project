@@ -290,7 +290,8 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       await expect(registerLink(page)).toBeInViewport();
       await page.goBack();
       await expect(page).toHaveURL(/#results$/);
-      await expect(realHeading(page)).toBeInViewport();
+      await expect(archiveInvitation(page)).toBeFocused();
+      await expect(archiveInvitation(page)).toBeInViewport();
     });
 
     test("an unavailable required scene asset leaves a short static route", async ({ page }) => {
@@ -701,7 +702,42 @@ test.describe("without JavaScript", () => {
   }
 });
 
-test("a first wheel gesture made while the scene loads is applied when it is ready", async ({ page }) => {
+test("loading preserves the opening view and eases to the pending wheel position after the first frame", async ({ page }) => {
+  let allowAsset!: () => void;
+  const gate = new Promise<void>(resolve => { allowAsset = resolve; });
+  await page.route("**/cinematic/models/spacecraft.mesh.json", async route => {
+    await gate;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const journey = page.locator("#journey");
+  const positions = await journey.evaluateHandle(el => {
+    const values: number[] = [];
+    const canvas = el.querySelector("canvas")!;
+    new MutationObserver(() => values.push(Number((el as HTMLElement).style.getPropertyValue("--flight-progress"))))
+      .observe(canvas, { attributes: true, attributeFilter: ["data-draws"] });
+    return values;
+  });
+  try {
+    await expect(journey).toHaveAttribute("data-loading", "true");
+    await wheel(page, page.viewportSize()!.height * .75);
+    await at(page, 0);
+    await expect(journey).toHaveAttribute("data-chapter", "earth");
+    await expect(journey.getByRole("link", { name: "ดูวิธีติดตามแปลง" })).toBeInViewport();
+    await expect(page.getByRole("status")).toContainText("กำลังโหลด");
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  } finally {
+    allowAsset();
+  }
+  await live(page);
+  await at(page, .25);
+  const painted = await positions.jsonValue();
+  expect(painted).toContain(0);
+  expect(new Set(painted.filter(value => value > 0 && value < .25)).size).toBeGreaterThan(1);
+  await expect(journey).toHaveAttribute("data-chapter", "spacecraft");
+});
+
+test("a slow opening stays still after an old gesture and responds to the next wheel input", async ({ page }) => {
   let allowAsset!: () => void;
   const gate = new Promise<void>(resolve => { allowAsset = resolve; });
   await page.route("**/cinematic/models/spacecraft.mesh.json", async route => {
@@ -712,13 +748,36 @@ test("a first wheel gesture made while the scene loads is applied when it is rea
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.locator("#journey")).toHaveAttribute("data-loading", "true");
     await wheel(page, page.viewportSize()!.height * .75);
-    await at(page, .25);
-    await expect(page.getByRole("status")).toContainText("กำลังโหลด");
-    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await page.waitForTimeout(2000);
   } finally {
     allowAsset();
   }
   await live(page);
-  await at(page, .25);
-  await expect(page.locator("#journey")).toHaveAttribute("data-chapter", "spacecraft");
+  await page.waitForTimeout(400);
+  await at(page, 0);
+  await expect(page.locator("#journey")).toHaveAttribute("data-chapter", "earth");
+  await wheel(page, page.viewportSize()!.height * .6);
+  await at(page, .2);
+});
+
+test("the loading shortcut opens the cards immediately and a late scene cannot pull the reader back", async ({ page }) => {
+  let allowAsset!: () => void;
+  const gate = new Promise<void>(resolve => { allowAsset = resolve; });
+  await page.route("**/cinematic/models/spacecraft.mesh.json", async route => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#journey")).toHaveAttribute("data-loading", "true");
+    await wheel(page, 540);
+    await page.locator("#journey").getByRole("link", { name: "ดูวิธีติดตามแปลง" }).click();
+    await expect(exploreHeading(page)).toBeFocused();
+    await expect(exploreHeading(page)).toBeInViewport();
+  } finally {
+    allowAsset();
+  }
+  await expect(page.locator("#journey")).toHaveAttribute("data-enhanced", "true");
+  await expect(exploreHeading(page)).toBeFocused();
+  await expect(exploreHeading(page)).toBeInViewport();
 });

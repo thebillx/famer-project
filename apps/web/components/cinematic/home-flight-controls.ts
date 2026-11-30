@@ -6,12 +6,13 @@ type HomeScene = {
 };
 
 type HomeSceneModule = {
-  mountHomeScene(canvas: HTMLCanvasElement, options: { signal: AbortSignal }): Promise<HomeScene>;
+  mountHomeScene(canvas: HTMLCanvasElement, options: { signal: AbortSignal; onAssetLoaded(): void }): Promise<HomeScene>;
 };
 
 export type FlightMode = "static" | "loading" | "live" | "failed";
 
 const reloadKey = "agriscope.home-flight.position";
+const homeFragments = new Set(["#explore-field", "#start-field", "#field-reading", "#results", "#field"]);
 const sceneUrl = "/cinematic/home-scene.js";
 const protectedInput = "input,textarea,select,button,summary,[contenteditable]:not([contenteditable=false]),[role=slider]";
 
@@ -38,9 +39,16 @@ export function bindHomeFlight(
   const events = new AbortController();
   const { signal } = events;
   const restored = savedPosition();
+  // Native fragment entries (for example the global skip link) can lack page state.
+  const initialPageState = history.state;
   let progress = restored?.progress ?? 0;
   let glide: ReturnType<typeof scrollGlide> | undefined;
   let glideSource = "";
+  let loadingInput: { target: number; expiresAt: number } | undefined;
+  let overflow = 0;
+  let pageGlide: ReturnType<typeof scrollGlide> | undefined;
+  let appliedPixels = 0;
+  let lastReplayY = 0;
   let failed = false;
   let scene: HomeScene | undefined;
   let loading: AbortController | undefined;
@@ -48,7 +56,7 @@ export function bindHomeFlight(
   let frame = 0;
   let fragmentFrame = 0;
   let approachingChapter = false;
-  let touch: { id: number; x: number; y: number; owned: boolean; excess: number } | null = null;
+  let touch: { id: number; x: number; y: number; owned: boolean } | null = null;
 
   const modalOpen = () => document.querySelector("dialog[open]") !== null;
   const canAnimate = () => !staticRequested && !reduced.matches && !failed;
@@ -58,6 +66,7 @@ export function bindHomeFlight(
   const chapterHeading = chapter?.querySelector("h2");
   const archiveHeading = results.querySelector("h2");
   const reading = results.querySelector<HTMLElement>("#field-reading");
+  const readingDisclosure = reading?.closest("details");
   const evidenceDisclosure = results.closest("details");
   const ending = document.getElementById("start-field");
 
@@ -68,11 +77,20 @@ export function bindHomeFlight(
     onProgress(progress);
   }
 
+  function resetFlightInput() {
+    glide = undefined;
+    loadingInput = undefined;
+    overflow = 0;
+    pageGlide = undefined;
+    touch = null;
+    approachingChapter = false;
+  }
+
   function stopScene() {
     window.clearTimeout(loadTimer);
     window.cancelAnimationFrame(frame);
     frame = 0;
-    glide = undefined;
+    resetFlightInput();
     loading?.abort();
     loading = undefined;
     scene?.dispose();
@@ -91,16 +109,45 @@ export function bindHomeFlight(
     frame = 0;
     if (!scene) return;
     if (glide) {
-      const next = glide.at(time);
+      let next = glide.at(time);
+      // The camera is parked from .90 and the field invitation is visible from .94.
+      // Use the rest of the approach for reading before passing the gesture on.
+      if (overflow > 0 && glide.to === 1 && next >= .99) next = 1;
       updateProgress(next);
       if (next === glide.to) glide = undefined;
     }
-    try { scene.render(progress); } catch { fail(); }
-    if (glide) requestFrame();
+    if (!pageGlide) {
+      try { scene.render(progress); } catch { fail(); return; }
+    }
+    if (progress === 1 && overflow > 0 && !touch?.owned) {
+      // Allow the landed heading and link to be painted before moving the page.
+      const invitation = section.querySelector('figcaption a[href="#explore-field"]');
+      if (section.dataset.chapter === "landed" && invitation?.getClientRects().length) {
+        pageGlide = scrollGlide(0, Math.round(overflow));
+        appliedPixels = 0;
+        lastReplayY = window.scrollY;
+        overflow = 0;
+      }
+    }
+    // Native touch, scrollbar and keyboard reversals take precedence too.
+    if (pageGlide && window.scrollY < lastReplayY - 1) pageGlide = undefined;
+    if (pageGlide) {
+      const pixels = Math.round(pageGlide.at(time));
+      if (pixels !== appliedPixels) scrollDocument(pixels - appliedPixels);
+      appliedPixels = pixels;
+      lastReplayY = window.scrollY;
+      if (pixels === pageGlide.to) pageGlide = undefined;
+    }
+    if (glide || pageGlide || (overflow > 0 && !touch?.owned)) requestFrame();
   }
 
   function requestFrame() {
     if (scene && !frame) frame = window.requestAnimationFrame(paint);
+  }
+
+  // Only carry a gesture into the live scene while the reader is still interacting.
+  function recentLoadingTarget() {
+    return loadingInput && performance.now() < loadingInput.expiresAt ? loadingInput.target : undefined;
   }
 
   async function startScene() {
@@ -108,17 +155,28 @@ export function bindHomeFlight(
     const attempt = new AbortController();
     loading = attempt;
     onMode("loading");
-    // A stalled transfer must eventually release native scrolling.
-    loadTimer = window.setTimeout(fail, 20000);
+    // Give a slow connection more time while required assets are still arriving.
+    function onAssetLoaded() {
+      window.clearTimeout(loadTimer);
+      loadTimer = window.setTimeout(fail, 20000);
+    }
+    onAssetLoaded();
     try {
       const module: HomeSceneModule = await import(/* webpackIgnore: true */ sceneUrl);
       if (attempt.signal.aborted) return;
-      const mounted = await module.mountHomeScene(canvas, { signal: attempt.signal });
+      onAssetLoaded();
+      const mounted = await module.mountHomeScene(canvas, { signal: attempt.signal, onAssetLoaded });
       if (attempt.signal.aborted) { mounted.dispose(); return; }
       scene = mounted;
       window.clearTimeout(loadTimer);
       scene.render(progress);
       onMode("live");
+      const loadingTarget = recentLoadingTarget();
+      if (loadingTarget !== undefined && stageAtTop() && loadingTarget !== progress) {
+        glide = scrollGlide(progress, loadingTarget);
+        requestFrame();
+      }
+      loadingInput = undefined;
     } catch {
       if (!attempt.signal.aborted) fail();
     } finally {
@@ -136,14 +194,13 @@ export function bindHomeFlight(
       destination = ending;
       focusTarget = ending?.querySelector("h2");
     } else if (hash === "#field-reading" && reading) {
-      const details = reading.closest("details");
-      if (details) details.open = true;
+      if (readingDisclosure) readingDisclosure.open = true;
       destination = focusTarget = reading;
     } else if (hash !== "#results" && hash !== "#field") {
       return;
     }
     if (evidenceDisclosure && (destination === results || destination === reading)) evidenceDisclosure.open = true;
-    approachingChapter = false;
+    resetFlightInput();
     destination?.scrollIntoView({ block: "start", behavior: "instant" });
     focusTarget?.focus({ preventScroll: true });
     return focusTarget;
@@ -151,7 +208,8 @@ export function bindHomeFlight(
 
   function onScroll() {
     if (modalOpen()) return;
-    if (stageAtTop()) {
+    // The first pixel of the handoff is already forward travel.
+    if (window.scrollY <= 0) {
       approachingChapter = false;
       // After returning with the mouse, navigation keys belong to the visible story.
       if (document.activeElement === chapterHeading || document.activeElement === archiveHeading) section.querySelector<HTMLElement>("#main-content")?.focus({ preventScroll: true });
@@ -193,12 +251,26 @@ export function bindHomeFlight(
     window.scrollBy({ top: pixels, behavior: "instant" });
   }
 
-  function advance(change: number, pixels: number, event: Event, carry = scrollDocument) {
+  function advance(change: number, pixels: number, event: Event) {
     if (!event.cancelable || !change || modalOpen() || !canAnimate() || !stageAtTop() || zoomed()) return false;
     const analog = event.type === "wheel" || event.type === "touchmove";
     const pending = analog && event.type === glideSource ? glide : undefined;
-    const previous = pending?.to ?? progress;
-    if (change > 0 && previous === 1) { approachingChapter = true; return false; }
+    const previous = recentLoadingTarget() ?? pending?.to ?? progress;
+    if (change < 0) {
+      overflow = 0;
+      pageGlide = undefined;
+      approachingChapter = false;
+    }
+    if (change > 0 && previous === 1) {
+      approachingChapter = true;
+      if (scene && (progress < 1 || overflow > 0 || touch?.owned)) {
+        event.preventDefault();
+        overflow += pixels;
+        requestFrame();
+        return true;
+      }
+      return false;
+    }
     if (change < 0 && previous === 0) return false;
     event.preventDefault();
     let wanted = previous + change;
@@ -210,13 +282,17 @@ export function bindHomeFlight(
     const target = Number(Math.min(1, Math.max(0, wanted)).toFixed(7));
     glide = scene && analog && target !== progress ? scrollGlide(progress, target, pending) : undefined;
     glideSource = event.type;
-    if (!glide) updateProgress(target);
+    if (!scene) loadingInput = { target, expiresAt: performance.now() + 1500 };
+    else if (!glide) updateProgress(target);
     void startScene();
     requestFrame();
     if (wanted >= 1) {
       approachingChapter = true;
       const excess = (wanted - 1) / change * pixels;
-      if (excess > 0) carry(excess);
+      if (excess > 0) {
+        if (scene) overflow += excess;
+        else scrollDocument(excess);
+      }
     }
     return true;
   }
@@ -256,7 +332,7 @@ export function bindHomeFlight(
   function startTouch(event: TouchEvent) {
     const point = event.touches[0];
     touch = event.touches.length === 1 && inStory(event.target) && canAnimate() && stageAtTop() && !zoomed()
-      ? { id: point.identifier, x: point.clientX, y: point.clientY, owned: false, excess: 0 } : null;
+      ? { id: point.identifier, x: point.clientX, y: point.clientY, owned: false } : null;
   }
 
   function moveTouch(event: TouchEvent) {
@@ -268,22 +344,16 @@ export function bindHomeFlight(
     touch.x = point.clientX;
     touch.y = point.clientY;
     if (Math.abs(horizontal) > Math.abs(pixels)) return;
-    const contact = touch;
-    // WebKit shifts touch coordinates if the document moves beneath a canceled
-    // pan. Carry this contact's excess on lift; new pans are immediately native.
-    const remaining = pixels + contact.excess;
-    contact.excess = 0;
-    if (advance(remaining / (1.5 * section.clientHeight), remaining, event, excess => { contact.excess = excess; })) {
-      contact.owned = true;
-    } else if (contact.owned && event.cancelable) {
+    if (advance(pixels / (1.5 * section.clientHeight), pixels, event)) {
+      touch.owned = true;
+    } else if (touch.owned && event.cancelable) {
       event.preventDefault();
-      if ((glide?.to ?? progress) === 1) contact.excess = Math.max(0, remaining);
     }
   }
 
   function endTouch() {
-    if (touch?.excess) scrollDocument(touch.excess);
     touch = null;
+    if (overflow > 0) requestFrame();
   }
 
   function remember() {
@@ -291,31 +361,76 @@ export function bindHomeFlight(
     catch { /* A blocked store must never interrupt navigation. */ }
   }
 
+  function followHistory() {
+    const saved = history.state?.homeFlightReturn;
+    if (saved?.url === location.href && Number.isFinite(saved.progress) && Number.isFinite(saved.scrollY)) {
+      const source = document.getElementById(saved.sectionId);
+      const link = Array.from(source?.querySelectorAll("a") ?? []).find(anchor => anchor.getAttribute("href") === saved.hash);
+      if (link) {
+        resetFlightInput();
+        if (evidenceDisclosure) evidenceDisclosure.open = saved.archiveOpen;
+        if (readingDisclosure) readingDisclosure.open = saved.readingOpen;
+        updateProgress(canAnimate() ? saved.progress : 0);
+        requestFrame();
+        // A card's focus handler positions the rail. Restore the reader's exact
+        // position afterwards, including offsets partway through a card.
+        link.focus({ preventScroll: true });
+        window.scrollTo({ top: saved.scrollY, behavior: "instant" });
+        return link;
+      }
+    }
+    return openFragment(location.hash);
+  }
+
   section.closest("main")?.addEventListener("click", event => {
-    // Reopening the current fragment does not emit hashchange.
     if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.target instanceof Element ? event.target.closest("a") : null;
-    if (link?.getAttribute("href") === location.hash && openFragment(location.hash)) event.preventDefault();
+    const hash = link?.getAttribute("href");
+    const source = link?.closest("section[id]");
+    if (!hash || !homeFragments.has(hash) || !source) return;
+    event.preventDefault();
+    if (hash !== location.hash) {
+      const homeFlightReturn = {
+        url: location.href, sectionId: source.id, hash, progress, scrollY: window.scrollY,
+        archiveOpen: evidenceDisclosure?.open, readingOpen: readingDisclosure?.open,
+      };
+      history.replaceState({ ...(history.state ?? initialPageState), homeFlightReturn }, "");
+      history.pushState(null, "", hash);
+    }
+    openFragment(hash);
   }, { signal });
+  // A deliberate reversal anywhere on the page interrupts the residual handoff.
+  window.addEventListener("wheel", event => {
+    if (event.deltaY < 0) pageGlide = undefined;
+  }, { signal, passive: true, capture: true });
+  window.addEventListener("pointerdown", event => {
+    if (event.pointerType === "mouse" || (event.target instanceof Element && event.target.closest("a,button,summary"))) {
+      pageGlide = undefined;
+    }
+  }, { signal, passive: true });
   section.addEventListener("wheel", onWheel, { signal, passive: false });
   section.addEventListener("touchstart", startTouch, { signal, passive: true });
   section.addEventListener("touchmove", moveTouch, { signal, passive: false });
   section.addEventListener("touchend", endTouch, { signal });
-  section.addEventListener("touchcancel", () => { touch = null; }, { signal });
+  section.addEventListener("touchcancel", () => {
+    if (touch?.owned) overflow = 0;
+    touch = null;
+  }, { signal });
   window.addEventListener("keydown", onKey, { signal });
   window.addEventListener("scroll", onScroll, { signal, passive: true });
   window.addEventListener("resize", requestFrame, { signal });
   window.addEventListener("pagehide", remember, { signal });
-  window.addEventListener("hashchange", () => { openFragment(location.hash); }, { signal });
+  // During traversal, hashchange follows the browser's own scroll restoration.
+  window.addEventListener("hashchange", followHistory, { signal });
   reduced.addEventListener("change", onMotionChange, { signal });
   canvas.addEventListener("webglcontextlost", fail, { signal });
 
   if (restored) {
     if (["#results", "#field", "#field-reading"].includes(location.hash)) openFragment(location.hash);
     window.scrollTo({ top: restored.scrollY, behavior: "instant" });
-  } else if (location.hash) {
+  } else if (location.hash || history.state?.homeFlightReturn) {
     const fragment = location.hash;
-    const initialFocus = openFragment(fragment);
+    const initialFocus = followHistory();
     // Some browsers perform the initial native fragment jump after hydration.
     // A history traversal may also restore the previous registration link's scroll
     // after pageshow while focus stays on the archive heading.
@@ -323,7 +438,7 @@ export function bindHomeFlight(
       fragmentFrame = window.requestAnimationFrame(() => {
         const focused = document.activeElement;
         if (location.hash === fragment && (focused === document.getElementById(fragment.slice(1)) || focused === initialFocus)) {
-          openFragment(fragment);
+          followHistory();
         }
       });
     }

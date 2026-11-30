@@ -40,14 +40,14 @@ export function useRegistrationForm(): UseFormReturn<RegistrationValues> {
   });
 }
 
-type PendingProps = { onPendingChange?: (pending: boolean) => void };
+type RegistrationOptions = { onPendingChange?: (pending: boolean) => void; replaceOnSuccess?: boolean };
 
-export function RegistrationForm(props: PendingProps) {
+export function RegistrationForm(props: RegistrationOptions) {
   const form = useRegistrationForm();
   return <RegistrationFields form={form} {...props} />;
 }
 
-export function RegistrationFields({ form, onPendingChange }: PendingProps & { form: UseFormReturn<RegistrationValues> }) {
+export function RegistrationFields({ form, onPendingChange, replaceOnSuccess }: RegistrationOptions & { form: UseFormReturn<RegistrationValues> }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const pending = form.formState.isSubmitting;
@@ -64,7 +64,8 @@ export function RegistrationFields({ form, onPendingChange }: PendingProps & { f
         body: JSON.stringify(values)
       });
       clearTenantAuthCache(queryClient);
-      router.push("/farms");
+      if (replaceOnSuccess) router.replace("/farms");
+      else router.push("/farms");
     } catch {
       form.setError("root.server", { type: "server", message: REGISTER_FAILURE });
     }

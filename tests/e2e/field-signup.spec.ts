@@ -26,7 +26,7 @@ function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
 
-async function mockRegistration(page: Page) {
+async function mockRegistration(page: Page, firstResponse: Promise<void>) {
   const state = { csrfCalls: 0, registerCalls: 0, payloads: [] as unknown[] };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -41,6 +41,7 @@ async function mockRegistration(page: Page) {
       state.registerCalls += 1;
       state.payloads.push(route.request().postDataJSON());
       if (state.registerCalls === 1) {
+        await firstResponse;
         return json(route, { error: { code: "service_unavailable", message: "private fixture detail" } }, 503);
       }
       return json(route, { user, organization }, 201);
@@ -57,7 +58,8 @@ async function mockRegistration(page: Page) {
 }
 
 test("registration submits the four-field auth contract, retries safely, and reaches the authenticated farms route", async ({ page }) => {
-  const state = await mockRegistration(page);
+  let release!: () => void;
+  const state = await mockRegistration(page, new Promise(resolve => { release = resolve; }));
   await page.goto("/#start-field");
   await expect(page.locator("#start-field h2")).toBeFocused();
   await page.locator("#start-field").getByRole("link", { name: "สมัครสมาชิก", exact: true }).click();
@@ -74,6 +76,14 @@ test("registration submits the four-field auth contract, retries safely, and rea
 
   const submit = form.getByRole("button", { name: "สมัครสมาชิก", exact: true });
   await submit.click();
+  try {
+    await expect.poll(() => state.registerCalls).toBe(1);
+    await expect(dialog.getByRole("button", { name: "ปิดหน้าต่างสมัครสมาชิก" })).toBeDisabled();
+    await page.goBack();
+    await expect(dialog).toBeVisible();
+    await expect(form.getByLabel("อีเมล")).toHaveValue(registrationValues.email);
+    expect(state.registerCalls).toBe(1);
+  } finally { release(); }
   const formError = form.getByRole("alert");
   await expect(formError).toContainText("สมัครสมาชิกไม่สำเร็จ ตรวจสอบข้อมูลที่กรอกแล้วลองอีกครั้ง");
   await expect(formError).not.toContainText("private fixture detail");
@@ -85,6 +95,51 @@ test("registration submits the four-field auth contract, retries safely, and rea
   expect(state.csrfCalls).toBe(1);
   expect(state.registerCalls).toBe(2);
   expect(state.payloads).toEqual([registrationValues, registrationValues]);
+  await page.goBack();
+  await expect(page).toHaveURL(/#start-field$/);
+  await expect(dialog).toBeHidden();
+  await page.locator('#start-field a[aria-haspopup="dialog"]').click();
+  await expect(dialog.getByLabel("อีเมล")).toHaveValue("");
+});
+
+test("Back dismisses signup, Forward opens a fresh form, and explicit close consumes the same entry", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#results");
+  await expect(page.locator("#results h2")).toBeFocused();
+  const invitation = page.locator('#results a[href="#start-field"]');
+  await invitation.click();
+  const trigger = page.locator('#start-field a[aria-haspopup="dialog"]');
+  await expect(trigger).toBeInViewport();
+  const y = await page.evaluate(() => window.scrollY);
+  const length = await page.evaluate(() => history.length);
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  const email = dialog.getByLabel("อีเมล");
+  await email.fill(registrationValues.email);
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(page).toHaveURL(/#start-field$/);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
+  for (const close of ["Escape", "button"]) {
+    await page.goForward();
+    await expect(email).toHaveValue("");
+    if (close === "Escape") {
+      await email.fill(registrationValues.email);
+      await page.reload();
+      await expect(email).toHaveValue("");
+      await page.keyboard.press("Escape");
+    } else {
+      await dialog.getByRole("button", { name: "ปิดหน้าต่างสมัครสมาชิก" }).click();
+    }
+    await expect(trigger).toBeFocused();
+    await expect(dialog).toBeHidden();
+    expect(await page.evaluate(() => history.length)).toBe(length + 1);
+  }
+  await page.goBack();
+  await expect(invitation).toBeFocused();
+  await expect(page).toHaveURL(/#results$/);
 });
 
 test("invalid registration in the ending scene stays local and makes no API request", async ({ page }) => {

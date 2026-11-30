@@ -1,6 +1,6 @@
 # จากโลกถึงแปลงนา
 
-ภาพนิ่งโลกและแปลงนาเป็นงานจำลองที่จัดทำสำหรับ AgriScope ใน Blender ภาพโลกใช้พื้นผิว NASA Earth Observatory ชุด Blue Marble Next Generation เดือนตุลาคม 2004 ภาพแปลงนาเป็นภาพประกอบ ส่วนภาพแม่เหียะหลังฉากจำลองเป็นข้อมูล Sentinel-2B ที่ระบุวันถ่ายและแหล่งที่มาในหน้าข้อมูล
+ภาพนิ่งโลกทั้งสามสัดส่วนถอดจากเฟรมแรกของฉาก WebGL ของ AgriScope ภาพโลกใช้พื้นผิว NASA Earth Observatory ชุด Blue Marble Next Generation เดือนตุลาคม 2004 ภาพนิ่งแปลงนาเป็นภาพประกอบที่จัดทำใน Blender ส่วนภาพแม่เหียะหลังฉากจำลองเป็นข้อมูล Sentinel-2B ที่ระบุวันถ่ายและแหล่งที่มาในหน้าข้อมูล
 
 เครดิตสำหรับยาน พื้นผิวโลก และเมฆอยู่ใน [เครดิตฉากสามมิติ](../CREDITS.md) และ [คลัง Blue Marble ของ NASA](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/)
 

@@ -96,6 +96,29 @@
   object-fit: cover;
 }
 
+.viewer > picture:has(img[data-orbit-poster]) {
+  background: #040810;
+}
+
+/* Match the opening camera as it shifts the globe from the centre to the left.
+   The wide frame has enough star field for screens up to 24:10. */
+.viewer > picture img[data-orbit-poster] {
+  --fov-inset: clamp(0px, 18.6dvh - 15.2vw, 4.4dvh);
+  height: calc(100% - var(--fov-inset));
+  top: calc(-1.32 * var(--fov-inset));
+  object-position: calc(36% + clamp(0px, 47dvh - 37.5vw, 11.5dvh)) center;
+}
+
+@media (max-aspect-ratio: 23/25) {
+  /* In portrait the orbit camera fits the globe to the width, centred at 41% height. */
+  .viewer > picture img[data-orbit-poster] {
+    top: 41%;
+    height: auto;
+    object-position: center;
+    transform: translateY(-41%);
+  }
+}
+
 .viewer canvas {
   visibility: hidden;
 }
@@ -183,6 +206,9 @@
   gap: .25rem 1.15rem;
   margin-top: 1rem;
 }
+
+/* A loading shortcut already under the keyboard stays actionable at first paint. */
+.fieldActions[data-hidden]:not(:focus-within) { display: none; }
 
 .fieldLink {
   display: inline-flex;

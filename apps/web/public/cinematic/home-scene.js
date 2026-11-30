@@ -55,7 +55,7 @@ function releaseScene(scene) {
   scene.clear();
 }
 
-export async function mountHomeScene(canvas, { signal }) {
+export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
   signal.throwIfAborted();
   const controller = new AbortController();
   const active = controller.signal;
@@ -120,6 +120,7 @@ export async function mountHomeScene(canvas, { signal }) {
         texture.anisotropy = anisotropy;
         texture.needsUpdate = true;
         textures.add(texture);
+        onAssetLoaded?.();
         return texture;
       } finally {
         URL.revokeObjectURL(objectUrl);
@@ -130,6 +131,7 @@ export async function mountHomeScene(canvas, { signal }) {
     function adopt(value, assign) {
       if (active.aborted) { value.dispose(); active.throwIfAborted(); }
       assign(value);
+      onAssetLoaded?.();
     }
     await Promise.all([
       createOrbit({ scene: orbitalScene, renderer, signal: active, loadTexture }).then(value => adopt(value, result => { orbit = result; })),
