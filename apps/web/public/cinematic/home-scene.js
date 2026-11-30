@@ -193,8 +193,10 @@ export async function mountHomeScene(canvas, { signal }) {
       canvas.dataset.draws = String(renderer.info.render.calls);
       canvas.dataset.triangles = String(renderer.info.render.triangles);
     }
-    // Allocate the full-size blend target and upload the ground textures while
-    // the poster is visible. The caller paints its requested progress before reveal.
+    // Warm both spacecraft shader variants while the poster is visible. The
+    // ground blend looks away from the craft, so it cannot warm those draws.
+    render(.09);
+    render(.20);
     render(.57);
     return { render, dispose };
   } catch (error) {

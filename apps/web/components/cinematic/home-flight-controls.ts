@@ -1,4 +1,4 @@
-import { wheelDuration, wheelGlide } from "./wheel-motion";
+import { scrollGlide } from "./scroll-glide";
 
 type HomeScene = {
   render(progress: number): void;
@@ -39,8 +39,8 @@ export function bindHomeFlight(
   const { signal } = events;
   const restored = savedPosition();
   let progress = restored?.progress ?? 0;
-  let glide: ReturnType<typeof wheelGlide> | undefined;
-  let lastWheel = -Infinity;
+  let glide: ReturnType<typeof scrollGlide> | undefined;
+  let glideSource = "";
   let failed = false;
   let scene: HomeScene | undefined;
   let loading: AbortController | undefined;
@@ -193,20 +193,23 @@ export function bindHomeFlight(
     window.scrollBy({ top: pixels, behavior: "instant" });
   }
 
-  function advance(change: number, pixels: number, event: Event, carry = scrollDocument, duration = 0) {
+  function advance(change: number, pixels: number, event: Event, carry = scrollDocument) {
     if (!event.cancelable || !change || modalOpen() || !canAnimate() || !stageAtTop() || zoomed()) return false;
-    const previous = duration > 0 ? glide?.to ?? progress : progress;
+    const analog = event.type === "wheel" || event.type === "touchmove";
+    const pending = analog && event.type === glideSource ? glide : undefined;
+    const previous = pending?.to ?? progress;
     if (change > 0 && previous === 1) { approachingChapter = true; return false; }
     if (change < 0 && previous === 0) return false;
     event.preventDefault();
     let wanted = previous + change;
     // A small reversal should move the visible camera back immediately, even
     // if the old notch still had more distance to travel than the new input.
-    if (glide && change * (previous - progress) < 0 && change * (wanted - progress) < 0) {
+    if (pending && change * (previous - progress) < 0 && change * (wanted - progress) < 0) {
       wanted = progress + change;
     }
     const target = Number(Math.min(1, Math.max(0, wanted)).toFixed(7));
-    glide = scene && duration > 16 && target !== progress ? wheelGlide(progress, target, duration) : undefined;
+    glide = scene && analog && target !== progress ? scrollGlide(progress, target, pending) : undefined;
+    glideSource = event.type;
     if (!glide) updateProgress(target);
     void startScene();
     requestFrame();
@@ -227,10 +230,7 @@ export function bindHomeFlight(
         !inStory(event.target) || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? section.clientHeight : 1;
     const pixels = event.deltaY * unit;
-    const now = performance.now();
-    const duration = wheelDuration(pixels, now - lastWheel);
-    lastWheel = now;
-    advance(pixels / (3 * section.clientHeight), pixels, event, scrollDocument, duration);
+    advance(pixels / (3 * section.clientHeight), pixels, event);
   }
 
   function onKey(event: KeyboardEvent) {
@@ -277,7 +277,7 @@ export function bindHomeFlight(
       contact.owned = true;
     } else if (contact.owned && event.cancelable) {
       event.preventDefault();
-      if (progress === 1) contact.excess = Math.max(0, remaining);
+      if ((glide?.to ?? progress) === 1) contact.excess = Math.max(0, remaining);
     }
   }
 

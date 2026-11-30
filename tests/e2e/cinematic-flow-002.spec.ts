@@ -65,6 +65,18 @@ async function at(page: Page, expected: number) {
   await expect.poll(() => progress(page)).toBeCloseTo(expected, 4);
 }
 
+async function expectWheelResponse(page: Page, fractionTraveled: () => Promise<number>) {
+  // Normalized distance for the reference wheel gesture, timed from its final packet.
+  await page.clock.runFor(100);
+  const early = await fractionTraveled();
+  expect(early).toBeGreaterThan(.05);
+  expect(early).toBeLessThan(.38);
+  await page.clock.runFor(300);
+  const late = await fractionTraveled();
+  expect(late).toBeGreaterThan(.75);
+  expect(late).toBeLessThan(.94);
+}
+
 async function expectArchive(page: Page) {
   const evidence = page.locator("#results");
   await expect(evidence.getByRole("heading", { name: "แม่เหียะ เชียงใหม่" })).toBeVisible();
@@ -333,6 +345,28 @@ test("desktop wheel paints intermediate flight frames, reverses in flight, and s
   expect((await canvas.screenshot()).equals(original)).toBe(true);
 });
 
+test("a wheel notch and a burst of smaller deltas ease the flight over the same distance", async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await page.clock.install();
+  await page.goto("/");
+  const canvas = await live(page);
+  await page.clock.pauseAt(Date.now() + 1_000);
+  const pixels = 540;
+  const distance = pixels / (3 * desktop.height);
+  for (const packets of [1, 6]) {
+    const start = await progress(page);
+    for (let i = 0; i < packets; i++) {
+      if (i) await page.clock.runFor(8);
+      await canvas.dispatchEvent("wheel", { deltaY: pixels / packets });
+    }
+    await expectWheelResponse(page, async () => ((await progress(page)) - start) / distance);
+    await page.clock.runFor(1_600);
+    expect(await progress(page)).toBe(start + distance);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  }
+  await page.clock.resume();
+});
+
 test("a wheel notch leaves the page in native scroll and moves the cards through intermediate positions", async ({ page }) => {
   await page.setViewportSize(desktop);
   await page.goto("/#explore-field");
@@ -343,11 +377,8 @@ test("a wheel notch leaves the page in native scroll and moves the cards through
   await page.clock.pauseAt(Date.now() + 1_000);
   await wheel(page, 400);
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(startY + 400);
-  await page.clock.runFor(64);
-  const intermediate = await track.evaluate(el => el.scrollLeft);
-  expect(intermediate).toBeGreaterThan(0);
-  expect(intermediate).toBeLessThan(400);
-  await page.clock.runFor(500);
+  await expectWheelResponse(page, () => track.evaluate(el => el.scrollLeft / 400));
+  await page.clock.runFor(1_600);
   expect(await track.evaluate(el => el.scrollLeft)).toBe(400);
   await page.clock.resume();
 });
@@ -390,12 +421,31 @@ test("a single-finger drag moves through the scene and can reverse", async ({ pa
   expect(await page.evaluate(() => scrollY)).toBe(0);
   await drag(290, 490);
   await expect.poll(() => progress(page)).toBeLessThan(previous - .03);
-  // Finish the approach, then cross the boundary without lifting the finger.
-  await wheel(page, (.8 - await progress(page)) * 3 * portrait.height);
-  await at(page, .8);
-  await drag(700, 180);
+  // The touch glide can still move between input events. Sample the camera
+  // at wheel delivery, before the flight handler takes over the gesture.
+  const handover = await page.evaluateHandle(() => {
+    const section = document.querySelector<HTMLElement>("#journey")!;
+    const delivery = new Promise<{ displayed: number; pixels: number }>(resolve => {
+      window.addEventListener("wheel", event => resolve({
+        displayed: Number(section.style.getPropertyValue("--flight-progress")),
+        pixels: event.deltaY,
+      }), { capture: true, once: true });
+    });
+    return { delivery };
+  });
+  const pixels = Math.round((.85 - await progress(page)) * 3 * portrait.height);
+  await wheel(page, pixels);
+  const delivery = await handover.evaluate(result => result.delivery);
+  expect(delivery.pixels).toBe(pixels);
+  const approach = Number((delivery.displayed + delivery.pixels / (3 * portrait.height)).toFixed(7));
+  expect(approach).toBeLessThan(1);
+  await expect.poll(() => progress(page)).toBe(approach);
+  const dragStart = 720;
+  const dragEnd = 120;
+  await drag(dragStart, dragEnd);
   await at(page, 1);
-  const excess = Math.round(520 - .2 * 1.5 * portrait.height);
+  const excess = Math.round(dragStart - dragEnd - (1 - approach) * 1.5 * portrait.height);
+  expect(excess).toBeGreaterThan(0);
   await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - excess)).toBeLessThan(3);
   await expect(exploreHeading(page)).toBeFocused();
   const release = await page.evaluate(() => scrollY);

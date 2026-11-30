@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import archive from "../../public/product/mae-hia/manifest.json";
 import { MaeHiaWindowImage } from "../MaeHiaEvidence";
-import { wheelDuration, wheelGlide } from "./wheel-motion";
+import { scrollGlide } from "./scroll-glide";
 import styles from "./field-explore.module.css";
 
 const cards = [
@@ -90,9 +90,8 @@ export function FieldExplore() {
     let travel = 0;
 
     let frame = 0;
-    let glide: ReturnType<typeof wheelGlide> | undefined;
+    let glide: ReturnType<typeof scrollGlide> | undefined;
     let lastWheel = -Infinity;
-    let duration = 0;
 
     function place(distance: number) {
       if (!row) return;
@@ -123,7 +122,7 @@ export function FieldExplore() {
       else frame = window.requestAnimationFrame(paint);
     }
 
-    function synchronize(ease = 0) {
+    function synchronize(ease = false) {
       if (!section || !row || !stops.current.length) return;
       const bounds = section.getBoundingClientRect();
       travel = Math.min(stops.current[stops.current.length - 1], Math.max(0, -bounds.top));
@@ -139,8 +138,8 @@ export function FieldExplore() {
           distance = start + span * t * t * (3 - 2 * t);
         }
       }
-      if (ease > 16 && bounds.top <= 0 && bounds.bottom >= window.innerHeight && Math.abs(row.scrollLeft - distance) > 1) {
-        glide = wheelGlide(row.scrollLeft, distance, ease);
+      if (ease && bounds.top <= 0 && bounds.bottom >= window.innerHeight && Math.abs(row.scrollLeft - distance) > 1) {
+        glide = scrollGlide(row.scrollLeft, distance, glide);
         if (!frame) frame = window.requestAnimationFrame(paint);
       } else {
         cancelGlide();
@@ -151,16 +150,13 @@ export function FieldExplore() {
     // Only ease the card's presentation for a wheel-driven scroll. The page,
     // touch gestures, focus jumps and the controls all keep their native travel.
     function noteWheel(event: WheelEvent) {
-      const now = performance.now();
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
-      duration = event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)
-        ? 0 : wheelDuration(event.deltaY * unit, now - lastWheel);
-      lastWheel = now;
+      lastWheel = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)
+        ? -Infinity : performance.now();
     }
 
     function onScroll() {
-      synchronize(performance.now() - lastWheel < 80 ? duration : 0);
-      duration = 0;
+      synchronize(performance.now() - lastWheel < 80);
+      lastWheel = -Infinity;
     }
 
     function measure() {
