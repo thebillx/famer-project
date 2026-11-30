@@ -1,3 +1,5 @@
+import { wheelDuration, wheelGlide } from "./wheel-motion";
+
 type HomeScene = {
   render(progress: number): void;
   dispose(): void;
@@ -37,6 +39,8 @@ export function bindHomeFlight(
   const { signal } = events;
   const restored = savedPosition();
   let progress = restored?.progress ?? 0;
+  let glide: ReturnType<typeof wheelGlide> | undefined;
+  let lastWheel = -Infinity;
   let failed = false;
   let scene: HomeScene | undefined;
   let loading: AbortController | undefined;
@@ -68,6 +72,7 @@ export function bindHomeFlight(
     window.clearTimeout(loadTimer);
     window.cancelAnimationFrame(frame);
     frame = 0;
+    glide = undefined;
     loading?.abort();
     loading = undefined;
     scene?.dispose();
@@ -82,11 +87,16 @@ export function bindHomeFlight(
     onMode("failed");
   }
 
-  function paint() {
+  function paint(time: number) {
     frame = 0;
-    if (scene) {
-      try { scene.render(progress); } catch { fail(); }
+    if (!scene) return;
+    if (glide) {
+      const next = glide.at(time);
+      updateProgress(next);
+      if (next === glide.to) glide = undefined;
     }
+    try { scene.render(progress); } catch { fail(); }
+    if (glide) requestFrame();
   }
 
   function requestFrame() {
@@ -147,7 +157,8 @@ export function bindHomeFlight(
       if (document.activeElement === chapterHeading || document.activeElement === archiveHeading) section.querySelector<HTMLElement>("#main-content")?.focus({ preventScroll: true });
       void startScene();
     } else if (canAnimate()) {
-      if (progress !== 1) {
+      if (progress !== 1 && !(glide?.to === 1 && section.getBoundingClientRect().bottom > 1)) {
+        glide = undefined;
         // A native jump (Tab, fragment, scrollbar) bypasses the story. Re-enter at its field end.
         updateProgress(1);
         requestFrame();
@@ -182,13 +193,21 @@ export function bindHomeFlight(
     window.scrollBy({ top: pixels, behavior: "instant" });
   }
 
-  function advance(change: number, pixels: number, event: Event, carry = scrollDocument) {
+  function advance(change: number, pixels: number, event: Event, carry = scrollDocument, duration = 0) {
     if (!event.cancelable || !change || modalOpen() || !canAnimate() || !stageAtTop() || zoomed()) return false;
-    if (change > 0 && progress === 1) { approachingChapter = true; return false; }
-    if (change < 0 && progress === 0) return false;
+    const previous = duration > 0 ? glide?.to ?? progress : progress;
+    if (change > 0 && previous === 1) { approachingChapter = true; return false; }
+    if (change < 0 && previous === 0) return false;
     event.preventDefault();
-    const wanted = progress + change;
-    updateProgress(wanted);
+    let wanted = previous + change;
+    // A small reversal should move the visible camera back immediately, even
+    // if the old notch still had more distance to travel than the new input.
+    if (glide && change * (previous - progress) < 0 && change * (wanted - progress) < 0) {
+      wanted = progress + change;
+    }
+    const target = Number(Math.min(1, Math.max(0, wanted)).toFixed(7));
+    glide = scene && duration > 16 && target !== progress ? wheelGlide(progress, target, duration) : undefined;
+    if (!glide) updateProgress(target);
     void startScene();
     requestFrame();
     if (wanted >= 1) {
@@ -208,7 +227,10 @@ export function bindHomeFlight(
         !inStory(event.target) || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? section.clientHeight : 1;
     const pixels = event.deltaY * unit;
-    advance(pixels / (3 * section.clientHeight), pixels, event);
+    const now = performance.now();
+    const duration = wheelDuration(pixels, now - lastWheel);
+    lastWheel = now;
+    advance(pixels / (3 * section.clientHeight), pixels, event, scrollDocument, duration);
   }
 
   function onKey(event: KeyboardEvent) {

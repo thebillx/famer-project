@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import archive from "../../public/product/mae-hia/manifest.json";
 import { MaeHiaWindowImage } from "../MaeHiaEvidence";
+import { wheelDuration, wheelGlide } from "./wheel-motion";
 import styles from "./field-explore.module.css";
 
 const cards = [
@@ -83,18 +84,24 @@ export function FieldExplore() {
     if (!section || !panel || !row || new URLSearchParams(location.search).get("motion") === "reduce") return;
 
     const eligible = window.matchMedia("(prefers-reduced-motion: no-preference) and (min-height: 34rem)");
+    const narrow = window.matchMedia("(max-width: 48rem)");
     let previousPosition: RailPosition | null = null;
     let measured = false;
+    let travel = 0;
 
-    function synchronize() {
-      if (!section || !row || !stops.current.length) return;
-      const distance = Math.min(stops.current[stops.current.length - 1], Math.max(0, -section.getBoundingClientRect().top));
+    let frame = 0;
+    let glide: ReturnType<typeof wheelGlide> | undefined;
+    let lastWheel = -Infinity;
+    let duration = 0;
+
+    function place(distance: number) {
+      if (!row) return;
       if (Math.abs(row.scrollLeft - distance) > .5) row.scrollLeft = distance;
       const found: RailPosition = { current: 0, previous: null, next: null };
       for (const [index, stop] of stops.current.entries()) {
         if (Math.abs(stop - distance) < Math.abs(stops.current[found.current] - distance)) found.current = index;
-        if (stop < distance - 1) found.previous = index;
-        if (stop > distance + 1 && found.next === null) found.next = index;
+        if (stop < travel - 1) found.previous = index;
+        if (stop > travel + 1 && found.next === null) found.next = index;
       }
       if (previousPosition?.current !== found.current || previousPosition.previous !== found.previous || previousPosition.next !== found.next) {
         previousPosition = found;
@@ -102,7 +109,62 @@ export function FieldExplore() {
       }
     }
 
+    function cancelGlide() {
+      window.cancelAnimationFrame(frame);
+      frame = 0;
+      glide = undefined;
+    }
+
+    function paint(time: number) {
+      if (!glide) return;
+      const left = glide.at(time);
+      place(left);
+      if (left === glide.to) cancelGlide();
+      else frame = window.requestAnimationFrame(paint);
+    }
+
+    function synchronize(ease = 0) {
+      if (!section || !row || !stops.current.length) return;
+      const bounds = section.getBoundingClientRect();
+      travel = Math.min(stops.current[stops.current.length - 1], Math.max(0, -bounds.top));
+      let distance = travel;
+      if (narrow.matches) {
+        const index = stops.current.findIndex(stop => stop > travel);
+        if (index > 0) {
+          const start = stops.current[index - 1];
+          const span = stops.current[index] - start;
+          // Reserve a reading interval on either side of each centered card.
+          // This is a reversible scroll position, so lifting a finger never moves the page.
+          const t = Math.min(1, Math.max(0, ((travel - start) / span - .16) / .68));
+          distance = start + span * t * t * (3 - 2 * t);
+        }
+      }
+      if (ease > 16 && bounds.top <= 0 && bounds.bottom >= window.innerHeight && Math.abs(row.scrollLeft - distance) > 1) {
+        glide = wheelGlide(row.scrollLeft, distance, ease);
+        if (!frame) frame = window.requestAnimationFrame(paint);
+      } else {
+        cancelGlide();
+        place(distance);
+      }
+    }
+
+    // Only ease the card's presentation for a wheel-driven scroll. The page,
+    // touch gestures, focus jumps and the controls all keep their native travel.
+    function noteWheel(event: WheelEvent) {
+      const now = performance.now();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
+      duration = event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)
+        ? 0 : wheelDuration(event.deltaY * unit, now - lastWheel);
+      lastWheel = now;
+    }
+
+    function onScroll() {
+      synchronize(performance.now() - lastWheel < 80 ? duration : 0);
+      duration = 0;
+    }
+
     function measure() {
+      cancelGlide();
       if (!section || !panel || !row) return;
       const items = Array.from(row.children) as HTMLElement[];
       const wasPinned = stops.current.length > 0;
@@ -118,7 +180,8 @@ export function FieldExplore() {
       if (eligible.matches && panel.offsetHeight <= window.innerHeight + 1) {
         const maximum = row.scrollWidth - row.clientWidth;
         if (maximum > 0) {
-          stops.current = items.map(item => Math.min(maximum, item.offsetLeft - items[0].offsetLeft));
+          const firstLeft = items[0].getBoundingClientRect().left;
+          stops.current = items.map(item => Math.min(maximum, Math.round(item.getBoundingClientRect().left - firstLeft)));
           stops.current[items.length - 1] = maximum;
           section.style.setProperty("--rail-travel", maximum + "px");
           if (stackedIndex >= 0) {
@@ -141,12 +204,15 @@ export function FieldExplore() {
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
     window.addEventListener("resize", measure);
-    window.addEventListener("scroll", synchronize, { passive: true });
+    section.addEventListener("wheel", noteWheel, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
     eligible.addEventListener("change", measure);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", synchronize);
+      section.removeEventListener("wheel", noteWheel);
+      window.removeEventListener("scroll", onScroll);
+      cancelGlide();
       eligible.removeEventListener("change", measure);
     };
   }, []);

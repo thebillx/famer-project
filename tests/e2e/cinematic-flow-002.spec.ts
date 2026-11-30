@@ -290,6 +290,68 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
   });
 }
 
+test("desktop wheel paints intermediate flight frames, reverses in flight, and stops at the same camera", async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await page.clock.install();
+  await page.goto("/");
+  const canvas = await live(page);
+  await page.keyboard.press("PageDown");
+  await at(page, .2);
+  const original = await canvas.screenshot();
+  await page.clock.pauseAt(Date.now() + 1_000);
+
+  // The scene publishes draw counts after each render, even at an identical pose.
+  const paints = await canvas.evaluateHandle(node => {
+    const section = node.closest<HTMLElement>("#journey")!;
+    const positions: number[] = [];
+    new MutationObserver(() => positions.push(Number(section.style.getPropertyValue("--flight-progress"))))
+      .observe(node, { attributes: true, attributeFilter: ["data-draws"] });
+    return positions;
+  });
+  const deltaY = desktop.height * 1.5;
+  await canvas.dispatchEvent("wheel", { deltaY });
+  await expect.poll(async () => {
+    await page.clock.runFor(16);
+    const frames = await paints.jsonValue();
+    return new Set(frames.filter(value => value > .2 && value < .7)).size;
+  }, { intervals: [0] }).toBeGreaterThanOrEqual(2);
+  const forward = await paints.jsonValue();
+  const peak = forward.at(-1)!;
+  expect(forward).toEqual([...forward].sort((a, b) => a - b));
+  expect(peak).toBeLessThan(.7);
+
+  await canvas.dispatchEvent("wheel", { deltaY: -deltaY });
+  await page.clock.runFor(2_000);
+  const settled = await paints.jsonValue();
+  const reversed = [peak, ...settled.slice(forward.length)];
+  expect(new Set(reversed.filter(value => value < peak && value > .2)).size).toBeGreaterThanOrEqual(2);
+  expect(reversed).toEqual([...reversed].sort((a, b) => b - a));
+  expect(reversed.at(-1)).toBe(.2);
+  await page.clock.runFor(500);
+  expect(await paints.jsonValue()).toEqual(settled);
+  await page.clock.resume();
+  expect((await canvas.screenshot()).equals(original)).toBe(true);
+});
+
+test("a wheel notch leaves the page in native scroll and moves the cards through intermediate positions", async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await page.goto("/#explore-field");
+  await expect(exploreHeading(page)).toBeFocused();
+  const track = cardTrack(page);
+  const startY = await page.evaluate(() => scrollY);
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1_000);
+  await wheel(page, 400);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(startY + 400);
+  await page.clock.runFor(64);
+  const intermediate = await track.evaluate(el => el.scrollLeft);
+  expect(intermediate).toBeGreaterThan(0);
+  expect(intermediate).toBeLessThan(400);
+  await page.clock.runFor(500);
+  expect(await track.evaluate(el => el.scrollLeft)).toBe(400);
+  await page.clock.resume();
+});
+
 test("the landed CTA leads into the product chapter and keeps the header routes", async ({ page }) => {
   await page.goto("/");
   await live(page);
@@ -464,6 +526,23 @@ test("native vertical touch panning moves the mobile product cards and can rever
   await pan(100);
   await expect.poll(firstX).toBeGreaterThan(advancedX + 20);
   await input.detach();
+});
+
+test("small scrolls around the middle phone card keep it fully in view in either direction", async ({ page }) => {
+  await page.setViewportSize(portrait);
+  await page.goto("/#explore-field");
+  await expect(nextCard(page)).toBeEnabled();
+  const card = cards(page).nth(1);
+  const firstLeft = await cards(page).first().evaluate(el => el.getBoundingClientRect().left);
+  const middle = await card.evaluate(el => window.scrollY + el.getBoundingClientRect().left -
+    el.parentElement!.firstElementChild!.getBoundingClientRect().left);
+  for (const offset of [0, 30, -30]) {
+    await page.evaluate(y => window.scrollTo({ top: y, behavior: "instant" }), Math.round(middle) + offset);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(Math.round(middle) + offset);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await card.evaluate(el => el.getBoundingClientRect().left)).toBeCloseTo(firstLeft, 0);
+  }
+  await expect(card.getByRole("heading")).toBeInViewport({ ratio: .99 });
 });
 
 test("a short landscape viewport can read every card through ordinary document scrolling", async ({ page }) => {

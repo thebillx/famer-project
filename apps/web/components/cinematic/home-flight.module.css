@@ -504,7 +504,16 @@
   color: #f8f7ec;
   font-family: var(--as-font-ui);
 }
-.endingCopy { align-self: center; max-width: 32rem; }
+/* Let the field reappear beneath the closed archive as it scrolls away. */
+.archive:not([open]) + .ending::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(18svh, 9rem);
+  background: linear-gradient(#15291f, transparent);
+  pointer-events: none;
+}
+.endingCopy { position: relative; align-self: center; max-width: 32rem; }
 .endingCopy h2 {
   margin: 0;
   width: fit-content;
