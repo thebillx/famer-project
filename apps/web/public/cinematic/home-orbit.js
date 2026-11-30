@@ -13,8 +13,8 @@ const landscapeWidth = 17200 * localScale;
 // finishes on the line from the craft to the center of the landscape.
 const views = [
   { p: 0, pos: [-43, 91, -23], target: [0, -40, 0], fov: 43, roll: 0 },
-  { p: .065, pos: [-18, 57, 24], target: [0, -17, 1], fov: 43, roll: -.018 },
-  { p: .13, pos: [1, 18, 29], target: [-3.7, 5.8, 4.2], fov: 39, roll: -.06 },
+  { p: .08, pos: [-13, 18, 43], target: [-3, 2, 4], fov: 43, roll: -.018 },
+  { p: .13, pos: [-4, 13.8, 27], target: [-4.5, 6.6, 5], fov: 39, roll: -.06 },
   { p: .20, pos: [-1, 12.2, 18.7], target: [-4.8, 8.8, 5.2], fov: 37, roll: -.07 },
   { p: .30, pos: [-2.3, 11.5, 17.5], target: [-4.6, 8.65, 5.3], fov: 35, roll: -.055 },
   { p: .38, pos: [2.1, 9.4, 15], target: [-4.6, 8.42, 4.8], fov: 39, roll: -.045 },
@@ -121,9 +121,11 @@ export async function createOrbit({ scene, renderer, signal, loadTexture }) {
   const craft = buildSpacecraft(ship, { metal: surfaceMaps(metal), solar: surfaceMaps(solar) });
   scene.add(craft);
   craft.position.copy(craftPosition);
+  const craftMaterials = [];
   craft.traverse(part => {
     if (!part.isMesh) return;
     const material = part.material;
+    craftMaterials.push(material);
     material.emissive.setHex(0);
     material.emissiveIntensity = 0;
     if (part.name.includes('optical activation')) {
@@ -249,7 +251,16 @@ export async function createOrbit({ scene, renderer, signal, loadTexture }) {
       'YXZ',
     );
     craft.userData.apply({ deployment: smooth(.16, .41, progress), activation: 0 });
-    craft.visible = progress < .58;
+    // Reveal the craft against open sky once both wings have cleared the limb.
+    const reveal = smooth(.08, .10, progress);
+    craft.visible = reveal > 0 && progress < .58;
+    for (const material of craftMaterials) {
+      if (material.transparent !== (reveal < 1)) {
+        material.transparent = reveal < 1;
+        material.needsUpdate = true;
+      }
+      material.opacity = reveal;
+    }
     bounce.position.copy(craftPosition).addScaledVector(cameraSide.copy(camera.position).sub(craftPosition).normalize(), 7);
     const approach = smooth(.46, .605, progress);
     const expansion = 1 + 1.6*smooth(.26, .565, progress);

@@ -15,7 +15,7 @@ const mediaRoot = "/cinematic/home-flight";
 const portraitQuery = "(max-aspect-ratio: 1/1)";
 const chapters = [
   { start: 0, name: "earth", title: "จากอวกาศถึงแปลงนา", description: "เลื่อนลงจากวงโคจรไปถึงแปลงนาริมคลอง" },
-  { start: .15, name: "spacecraft", title: "ดาวเทียมสำรวจโลก", description: "เมื่อดาวเทียมกลับมาถ่ายภาพพื้นที่เดิม เราก็เทียบภาพคนละวันได้" },
+  { start: .095, name: "spacecraft", title: "ดาวเทียมสำรวจโลก", description: "เมื่อดาวเทียมกลับมาถ่ายภาพพื้นที่เดิม เราก็เทียบภาพคนละวันได้" },
   { start: .38, name: "turn", title: "กล้องหันเข้าหาโลก" },
   { start: .52, name: "orbit", title: "จากขอบฟ้าสู่ผืนดิน" },
   { start: .68, name: "river", title: "ตามสายน้ำไปหาผืนนา" },
