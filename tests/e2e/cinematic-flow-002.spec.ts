@@ -64,6 +64,17 @@ async function swipe(input: CDPSession, from: { x: number; y: number }, to: { x:
 async function at(page: Page, expected: number) {
   await expect.poll(() => progress(page)).toBeCloseTo(expected, 4);
 }
+// Software WebGL in CI can need longer than the input lifetime to draw the
+// deferred ground. Tests about other behaviour start with it already drawable.
+async function groundReady(page: Page) {
+  await expect(page.locator("#journey")).toHaveAttribute("data-ground-ready", "", { timeout: 60_000 });
+}
+async function prepareGround(page: Page) {
+  await wheel(page, 24);
+  await wheel(page, -24);
+  await groundReady(page);
+  await at(page, 0);
+}
 
 async function expectWheelResponse(page: Page, fractionTraveled: () => Promise<number>) {
   // Normalized distance for the reference wheel gesture, timed from its final packet.
@@ -161,6 +172,7 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
     test("renders distinct reversible 3D views while the document stays still", async ({ page }) => {
       await page.goto("/");
       const canvas = await live(page);
+      await prepareGround(page);
       const size = await canvas.boundingBox();
       expect(size!.width).toBe(viewport.width);
       expect(size!.height).toBe(viewport.height);
@@ -189,6 +201,7 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
     test("releases the wheel into the card chapter, focuses its heading, and allows native return", async ({ page }) => {
       await page.goto("/");
       await live(page);
+      await prepareGround(page);
       await wheel(page, viewport.height * 2.88);
       await at(page, .96);
       await expect(page.getByText("แปลงนาริมคลอง", { exact: true })).toBeInViewport();
@@ -355,6 +368,7 @@ test("a wheel notch and a burst of smaller deltas ease the flight over the same 
   await page.clock.install();
   await page.goto("/");
   const canvas = await live(page);
+  await prepareGround(page);
   await page.clock.pauseAt(Date.now() + 1_000);
   const pixels = 540;
   const distance = pixels / (3 * desktop.height);
@@ -391,6 +405,7 @@ test("a wheel notch leaves the page in native scroll and moves the cards through
 test("the landed CTA leads into the product chapter and keeps the header routes", async ({ page }) => {
   await page.goto("/");
   await live(page);
+  await prepareGround(page);
   await wheel(page, page.viewportSize()!.height * 2.88);
   await at(page, .96);
   const journey = page.locator("#journey");
@@ -725,8 +740,9 @@ test("loading preserves the opening view and eases to the pending wheel position
   try {
     await expect(journey).toHaveAttribute("data-loading", "true");
     // Asset decoding can take longer than the short-input window on a busy GPU.
+    // A software renderer can also take longer than 100 ms to install the clock.
     await page.clock.install();
-    await page.clock.pauseAt(Date.now() + 100);
+    await page.clock.pauseAt(Date.now() + 1_000);
     await wheel(page, page.viewportSize()!.height * .75);
     await at(page, 0);
     await expect(journey).toHaveAttribute("data-chapter", "earth");
@@ -815,6 +831,7 @@ for (const [device, size] of [["phone", portrait], ["desktop", desktop]] as cons
     await wheel(page, size.height * .6);
     await at(page, .2);
     await expect.poll(() => paths.includes("/cinematic/home-flight/ground/district.webp")).toBe(true);
+    await groundReady(page);
     for (let i = 0; i < 3; i++) await page.keyboard.press("PageDown");
     await at(page, .8);
     expect(paths.filter(path => path.endsWith("/delta.webp"))).toHaveLength(1);

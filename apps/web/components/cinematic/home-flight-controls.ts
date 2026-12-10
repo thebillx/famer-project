@@ -107,6 +107,7 @@ export function bindHomeFlight(
     scene?.dispose();
     scene = undefined;
     groundLoading = false;
+    section.removeAttribute("data-ground-ready");
   }
 
   function fail() {
@@ -131,6 +132,7 @@ export function bindHomeFlight(
       if (scene !== mounted) return;
       groundLoading = false;
       window.clearTimeout(loadTimer);
+      section.setAttribute("data-ground-ready", "");
       if (groundTarget !== undefined) {
         const now = performance.now();
         // After a visible stop, wheel and touch packets accumulated against
