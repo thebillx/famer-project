@@ -1,0 +1,253 @@
+.section {
+  --edge: max(7vw, calc((100vw - 72rem) / 2));
+  --gap: clamp(.75rem, 2vw, 2rem);
+  --gold: #efdf9a;
+  position: relative;
+  color: #f9f8ee;
+  font-family: var(--as-font-ui);
+  background: linear-gradient(180deg, transparent, rgb(10 20 14 / 76%) min(14svh, 7rem), rgb(11 23 17 / 91%) 50%, rgb(10 20 14 / 82%));
+}
+
+.stage {
+  display: grid;
+  align-content: center;
+  gap: clamp(1rem, 3.8vh, 2.4rem);
+  padding-block: clamp(2rem, 6vh, 5rem);
+}
+
+.header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-inline: var(--edge);
+}
+
+.header h2 {
+  position: relative;
+  margin: 0;
+  max-width: 20em;
+  font-size: clamp(2rem, 4.1vw, 4.35rem);
+  font-weight: 620;
+  letter-spacing: -.035em;
+  line-height: 1.28;
+  text-wrap: balance;
+}
+
+.header h2 span { display: inline-block; }
+
+.controls { display: none; }
+.controls button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgb(234 230 196 / 52%);
+  border-radius: 50%;
+  color: #fff8d3;
+  background: rgb(21 37 29 / 75%);
+  font: 1.15rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.controls button:hover:not([aria-disabled="true"]) { color: #102319; background: var(--gold); }
+.controls button[aria-disabled="true"] { opacity: .37; cursor: default; }
+.counter {
+  margin-right: .45rem;
+  white-space: nowrap;
+  color: var(--gold);
+  font: 500 .8rem/1 var(--as-font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .08em;
+}
+.counter i { padding-inline: .2em; color: #bbc7b4; font-style: normal; }
+
+.track {
+  position: relative;
+  display: grid;
+  gap: var(--gap);
+  margin: 0;
+  padding: 0 var(--edge);
+  list-style: none;
+}
+
+.card { min-width: 0; }
+.cardInner {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 1.14fr 1fr;
+  overflow: hidden;
+  border: 1px solid rgb(222 224 187 / 35%);
+  border-radius: clamp(.8rem, 1.5vw, 1.4rem);
+  background: linear-gradient(115deg, #192e23, #13251c 70%, #1c2e22);
+}
+
+.visual {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: clamp(16rem, 40svh, 28rem);
+  min-width: 0;
+  color: #f8f5e6;
+  background: #233528;
+}
+.fieldPhoto {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-width: 0;
+  padding: clamp(1.3rem, 3vw, 3.2rem);
+}
+.label {
+  margin: 0 0 .8rem;
+  color: var(--gold);
+  font-size: clamp(.82rem, 1vw, .96rem);
+  font-weight: 550;
+}
+.body h3 {
+  margin: 0;
+  font-size: clamp(1.6rem, 3vw, 3.15rem);
+  font-weight: 630;
+  letter-spacing: -.03em;
+  line-height: 1.28;
+  text-wrap: balance;
+}
+.description {
+  margin: .75rem 0 0;
+  max-width: 39ch;
+  color: #dfe6d9;
+  font-size: clamp(.95rem, 1.23vw, 1.17rem);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: .8rem;
+  min-height: 44px;
+  margin-top: .65rem;
+  color: #fff1a6;
+  font-size: .93rem;
+  font-weight: 620;
+  text-decoration: underline;
+  text-underline-offset: .27em;
+}
+.action:hover { color: white; }
+.credit {
+  margin: .6rem 0 0;
+  color: #b9c6b7;
+  font: .72rem/1.45 system-ui, sans-serif;
+}
+
+.diptych {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(.5rem, 1.1vw, 1.2rem);
+  padding: clamp(.9rem, 2vw, 2.5rem);
+}
+.diptych figure {
+  margin: 0;
+  padding: .35rem;
+  border: 1px solid rgb(218 213 164 / 40%);
+  background: #15271e;
+}
+.diptych figcaption {
+  padding: .48rem .15rem .12rem;
+  color: #f2e6b6;
+  font-size: clamp(.72rem, 1vw, .95rem);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.card[data-card="read-ndvi"] .visual {
+  background: linear-gradient(125deg, #354530, #263a2b 60%, #29392a);
+}
+.readings {
+  padding: clamp(1.2rem, 3.3vw, 3.7rem);
+}
+.readings > p { margin: 0; color: #ebeedc; font-size: .9rem; }
+.readingSource {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  margin-bottom: .8rem;
+}
+.readingMap { flex: 0 0 4rem; }
+.readingSource p { margin: 0; color: #efebcb; font-size: .85rem; }
+.readingSource strong { display: block; color: #fff9e6; font-size: 1.12rem; }
+.values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+  margin: 1.1rem 0 .8rem;
+  padding-block: 1rem;
+  border-block: 1px solid rgb(232 226 179 / 42%);
+}
+.values dt { font-size: clamp(.73rem, 1.1vw, .97rem); }
+.values dd {
+  margin: .1em 0 0;
+  font: 500 clamp(2.25rem, 4vw, 4.3rem)/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.06em;
+  color: #fff1af;
+}
+.readings .delta { font-size: .82rem; }
+
+.section[data-pinned] { height: calc(100svh + var(--rail-travel, 0px)); }
+.section[data-pinned] .stage { position: sticky; top: 0; min-height: 100svh; }
+.section[data-pinned] .controls { display: flex; flex: none; align-items: center; gap: .48rem; }
+.section[data-pinned] .track {
+  display: flex;
+  overflow: hidden;
+}
+.section[data-pinned] .card {
+  flex: 0 0 100%;
+}
+
+.body h3:focus-visible,
+.controls button:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+.track:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
+.header h2:focus-visible { outline: 0; box-shadow: none; }
+.header h2:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: .18em auto .18em -.32em;
+  border-left: 3px solid var(--gold);
+}
+
+@media (max-width: 48rem) {
+  .section { --edge: max(1.3rem, 6vw); }
+  .header { align-items: center; gap: .55rem; }
+  .header h2 { font-size: clamp(1.55rem, 5.4vw, 2.5rem); max-width: 14em; }
+  .counter { display: none; }
+  .cardInner { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .visual { min-height: clamp(9rem, 25svh, 16rem); }
+  .body { padding: clamp(1rem, 4.5vw, 1.65rem); }
+  .label { margin-bottom: .4rem; }
+  .body h3 { font-size: clamp(1.52rem, 5.5vw, 2.25rem); }
+  .description { margin-top: .45rem; }
+  .credit { margin-top: .25rem; }
+  .action { margin-top: .3rem; }
+  .diptych { width: min(100%, 30rem); margin-inline: auto; }
+  .readings { width: min(100%, 29rem); margin-inline: auto; }
+  .values { margin: .55rem 0; padding-block: .6rem; }
+}
+@media (forced-colors: active) {
+  .cardInner, .controls button { border-color: ButtonText; }
+  .header h2:focus-visible, .body h3:focus-visible, .track:focus-visible,
+  .controls button:focus-visible { outline: 3px solid Highlight; }
+}

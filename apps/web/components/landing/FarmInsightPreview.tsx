@@ -1,4 +1,5 @@
 import styles from "../../app/landing.module.css";
+import { AgriScopeWordmark } from "../AgriScopeWordmark";
 import { sampleField } from "./landing-content";
 
 export function FarmInsightPreview() {
@@ -6,8 +7,8 @@ export function FarmInsightPreview() {
     <figure className={styles.preview} aria-labelledby="preview-title">
       <div className={styles.previewTopbar}>
         <span className={styles.previewBrand}>
-          <span aria-hidden="true" />
-          AgriScope · แผนที่แปลงตัวอย่าง
+          <AgriScopeWordmark reverse />
+          <span className={styles.previewContext}>· แผนที่แปลงตัวอย่าง</span>
         </span>
         <span className={styles.previewStatus}>ข้อมูลตัวอย่าง</span>
       </div>

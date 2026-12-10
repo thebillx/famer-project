@@ -111,7 +111,12 @@ test("renders a public Thai-first landing page without API requests", async ({ p
   }
 
   await expect(page.getByText("ตัวอย่างข้อมูล").first()).toBeVisible();
-  await expect(page.getByText("AgriScope · แผนที่แปลงตัวอย่าง", { exact: true })).toBeVisible();
+  const headerLogo = page.getByRole("banner").getByRole("img", { name: "AgriScope", exact: true });
+  await expect(headerLogo).toHaveAttribute("src", "/brand/agriscope-logo.svg");
+  const sampleMap = page.getByRole("figure").filter({ hasText: "· แผนที่แปลงตัวอย่าง" });
+  const sampleLogo = sampleMap.getByRole("img", { name: "AgriScope", exact: true });
+  await expect(sampleLogo).toBeVisible();
+  await expect(sampleLogo).toHaveAttribute("src", "/brand/agriscope-logo-reverse.svg");
   await expect(page.getByText(/Live Farm Map/i)).toHaveCount(0);
   await expect(page.getByText(/ตัวเลขและชื่อแปลงทั้งหมดเป็นข้อมูลสมมติ/).first()).toBeVisible();
   await expect(page.getByText(/ข้อมูลดาวเทียมใช้ประกอบการตรวจแปลงภาคสนาม ไม่ยืนยันโรคพืช/)).toBeVisible();

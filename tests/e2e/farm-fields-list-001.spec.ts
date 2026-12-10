@@ -171,7 +171,8 @@ test("renders all fields in API order and one selection drives every field surfa
   await expect(first).toHaveAttribute("aria-pressed", "false");
   await expect(third).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("แปลงที่เลือก").locator("..")).toContainText(fields[2].name);
-  await expect(page.getByText("พื้นที่คำนวณโดยเซิร์ฟเวอร์").locator("..")).toContainText("4000 ตร.ม. / 2.50 ไร่");
+  const selectedArea = page.getByText("พื้นที่คำนวณโดยเซิร์ฟเวอร์").locator("..").getByRole("definition");
+  await expect(selectedArea).toHaveText("2.50 ไร่ 4000 ตร.ม.");
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-vertex-count", "5");
   await expect.poll(() => satelliteRequests).toContain(`/api/v1/fields/${fields[2].id}/satellite/latest`);
 

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type React from "react";
+import { AgriScopeWordmark } from "./AgriScopeWordmark";
 import styles from "./map-workspace.module.css";
 
 export function MapWorkspaceShell({
@@ -18,12 +19,13 @@ export function MapWorkspaceShell({
       <a className={styles.skipLink} href="#main-content">ข้ามไปยังพื้นที่ทำงาน</a>
       <header className={styles.header}>
         <Link href="/farms" className={styles.brand} aria-label="AgriScope พื้นที่ทำงานแผนที่">
-          <span className={styles.brandMark} aria-hidden="true">⌁</span>
-          <span className={styles.brandText}><strong>AgriScope</strong><small>พื้นที่ทำงานแผนที่</small></span>
+          <AgriScopeWordmark />
         </Link>
-        <nav className={styles.nav} aria-label="เมนูพื้นที่ทำงาน"><Link href="/farms">ฟาร์ม</Link></nav>
+        <nav className={styles.nav} aria-label="เมนูพื้นที่ทำงาน">
+          <Link href="/farms" aria-current="location">ฟาร์ม</Link>
+        </nav>
         <div className={styles.account}>
-          <span role="status" aria-label={`บัญชีที่กำลังใช้งาน ${accountLabel}`}><span className={styles.accountDot} aria-hidden="true" />{accountLabel}</span>
+          <span role="status" aria-label={`บัญชีที่กำลังใช้งาน ${accountLabel}`}>{accountLabel}</span>
           {showAccountSwitch ? <Link href="/login" aria-label="เปลี่ยนบัญชี">เปลี่ยนบัญชี</Link> : null}
         </div>
       </header>

@@ -10,10 +10,12 @@ import { Badge, Card } from "./Primitives";
 const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
 
 export function SatelliteStatusCard({
+  className = "",
   fieldId,
   identityId,
   onTerminalAuth
 }: {
+  className?: string;
   fieldId: string;
   identityId: string;
   onTerminalAuth: () => void;
@@ -126,7 +128,7 @@ export function SatelliteStatusCard({
   }
 
   return (
-    <Card premium className="p-5">
+    <Card premium className={`p-5 ${className}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Badge tone="satellite">
@@ -184,7 +186,7 @@ export function SatelliteStatusCard({
                     : "มีข้อมูลประกอบภาพล่าสุด"}
               </span>
             </div>
-            <div className="grid gap-3 md:grid-cols-2">
+            <div data-acquisition-facts className="grid gap-3 md:grid-cols-2">
               <Info
                 label={
                   demoAvailable

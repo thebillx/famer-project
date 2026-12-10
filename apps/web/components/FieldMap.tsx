@@ -8,6 +8,7 @@ import { FormInput } from "./Primitives";
 
 type LngLat = [number, number];
 type EntryMode = "map" | "coordinates";
+type MapStatus = "loading" | "ready" | "error";
 
 const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const THAILAND_CENTER: LngLat = [100.5232, 13.7367];
@@ -17,6 +18,8 @@ const THAILAND_BOUNDS: [LngLat, LngLat] = [
   [105.64, 20.47]
 ];
 const THAILAND_BOUNDS_ERROR = "พิกัดต้องอยู่ในกรอบพื้นที่ให้บริการประเทศไทยโดยประมาณ";
+const CROSSING_COLOR = "#aa3339";
+const FALLBACK_VIEWBOX = { width: 640, height: 360, padding: 42 };
 
 function isWithinThailandBounds([longitude, latitude]: LngLat) {
   return (
@@ -31,7 +34,98 @@ function closedPolygon(points: LngLat[]): GeoJsonPolygon {
   return { type: "Polygon", coordinates: [[...points, points[0]]] };
 }
 
-function drawingInstruction(mode: EntryMode, pointCount: number) {
+function orientation(a: LngLat, b: LngLat, c: LngLat) {
+  const first = (b[0] - a[0]) * (c[1] - a[1]);
+  const second = (b[1] - a[1]) * (c[0] - a[0]);
+  const value = first - second;
+  const epsilon = Number.EPSILON * 64 * Math.max(Math.abs(first), Math.abs(second), 1);
+  if (Math.abs(value) <= epsilon) return 0;
+  return value > 0 ? 1 : -1;
+}
+
+function pointOnSegment(a: LngLat, b: LngLat, point: LngLat) {
+  return (
+    point[0] >= Math.min(a[0], b[0]) - 1e-10 &&
+    point[0] <= Math.max(a[0], b[0]) + 1e-10 &&
+    point[1] >= Math.min(a[1], b[1]) - 1e-10 &&
+    point[1] <= Math.max(a[1], b[1]) + 1e-10
+  );
+}
+
+function segmentsIntersect(a: LngLat, b: LngLat, c: LngLat, d: LngLat) {
+  const first = orientation(a, b, c);
+  const second = orientation(a, b, d);
+  const third = orientation(c, d, a);
+  const fourth = orientation(c, d, b);
+  if (first !== second && third !== fourth) return true;
+  return (
+    (first === 0 && pointOnSegment(a, b, c)) ||
+    (second === 0 && pointOnSegment(a, b, d)) ||
+    (third === 0 && pointOnSegment(c, d, a)) ||
+    (fourth === 0 && pointOnSegment(c, d, b))
+  );
+}
+
+function hasSelfIntersection(points: LngLat[]) {
+  if (points.length < 4) return false;
+  for (let first = 0; first < points.length; first += 1) {
+    const firstEnd = (first + 1) % points.length;
+    for (let second = first + 1; second < points.length; second += 1) {
+      const secondEnd = (second + 1) % points.length;
+      if (first === second || firstEnd === second || secondEnd === first) continue;
+      if (segmentsIntersect(points[first], points[firstEnd], points[second], points[secondEnd])) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function fallbackPreviewPoints(points: LngLat[]) {
+  if (!points.length) return [] as Array<[number, number]>;
+  const meanLatitude =
+    (points.reduce((sum, [, latitude]) => sum + latitude, 0) / points.length) * (Math.PI / 180);
+  const longitudeScale = Math.max(Math.cos(meanLatitude), 1e-6);
+  const projected = points.map(([longitude, latitude]) => [longitude * longitudeScale, latitude]);
+  const xValues = projected.map(([x]) => x);
+  const yValues = projected.map(([, y]) => y);
+  const minX = Math.min(...xValues);
+  const maxX = Math.max(...xValues);
+  const minY = Math.min(...yValues);
+  const maxY = Math.max(...yValues);
+  const xSpan = Math.max(maxX - minX, 1e-6);
+  const ySpan = Math.max(maxY - minY, 1e-6);
+  const innerWidth = FALLBACK_VIEWBOX.width - FALLBACK_VIEWBOX.padding * 2;
+  const innerHeight = FALLBACK_VIEWBOX.height - FALLBACK_VIEWBOX.padding * 2;
+  const scale = Math.min(innerWidth / xSpan, innerHeight / ySpan);
+  const renderedWidth = xSpan * scale;
+  const renderedHeight = ySpan * scale;
+  const offsetX = FALLBACK_VIEWBOX.padding + (innerWidth - renderedWidth) / 2;
+  const offsetY = FALLBACK_VIEWBOX.padding + (innerHeight - renderedHeight) / 2;
+  return projected.map(([x, y]) => [
+    offsetX + (x - minX) * scale,
+    FALLBACK_VIEWBOX.height - offsetY - (y - minY) * scale
+  ]);
+}
+
+function drawingInstruction(
+  mode: EntryMode,
+  pointCount: number,
+  invalid: boolean,
+  mapStatus: MapStatus
+) {
+  if (invalid) return "เส้นขอบเขตตัดกัน โปรดลากหมุดหรือย้อนกลับ 1 จุดเพื่อแก้ไขก่อนบันทึก";
+  if (mapStatus === "loading") {
+    return mode === "coordinates"
+      ? "แผนที่กำลังโหลด จุดที่กรอกจะปรากฏบนแผนที่เมื่อพร้อม"
+      : "กำลังโหลดแผนที่เพื่อเริ่มวาดขอบเขต";
+  }
+  if (mapStatus === "error") {
+    if (pointCount >= 3) return "แสดงตัวอย่างขอบเขตจากพิกัดแล้ว แก้ไขจุดได้ด้านล่างหรือกดลองโหลดแผนที่อีกครั้ง";
+    return mode === "coordinates"
+      ? "แผนที่ใช้ไม่ได้ชั่วคราว คุณยังกรอกพิกัดและบันทึกได้"
+      : "แผนที่ใช้ไม่ได้ชั่วคราว เปลี่ยนเป็นกรอกพิกัดหรือกดลองโหลดอีกครั้ง";
+  }
   if (mode === "coordinates") {
     return pointCount >= 3
       ? "ขอบเขตพร้อมบันทึก คุณยังเพิ่มพิกัดหรือลากจุดบนแผนที่เพื่อปรับได้"
@@ -47,11 +141,13 @@ export function FieldMap({
   initialGeometry,
   onGeometryChange,
   onPointCountChange,
+  onMapStatusChange,
   editable = false
 }: {
   initialGeometry?: GeoJsonPolygon;
   onGeometryChange?: (geometry: GeoJsonPolygon | null) => void;
   onPointCountChange?: (count: number) => void;
+  onMapStatusChange?: (status: MapStatus) => void;
   editable?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -59,9 +155,14 @@ export function FieldMap({
   const markersRef = useRef<Marker[]>([]);
   const dragStateRef = useRef({ dragging: false, markerDragging: false });
   const entryModeRef = useRef<EntryMode>("map");
+  const mapReadyRef = useRef(false);
+  const pointsRef = useRef<LngLat[]>(
+    initialGeometry ? (initialGeometry.coordinates[0].slice(0, -1) as LngLat[]) : []
+  );
   const [entryMode, setEntryMode] = useState<EntryMode>("map");
   const [mapLoaded, setMapLoaded] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
+  const [mapAttempt, setMapAttempt] = useState(0);
   const [locationStatus, setLocationStatus] = useState<string | null>(null);
   const [geolocationAvailable, setGeolocationAvailable] = useState(false);
   const [latitudeInput, setLatitudeInput] = useState("");
@@ -71,6 +172,8 @@ export function FieldMap({
     initialGeometry ? (initialGeometry.coordinates[0].slice(0, -1) as LngLat[]) : []
   );
   const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? DEFAULT_STYLE_URL;
+  const draftHasSelfIntersection = points.length >= 4 && hasSelfIntersection(points);
+  const fallbackPoints = mapError && !mapLoaded ? fallbackPreviewPoints(points) : [];
 
   const changeEntryMode = (mode: EntryMode) => {
     entryModeRef.current = mode;
@@ -79,15 +182,34 @@ export function FieldMap({
   };
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: styleUrl,
-      center: points[0] ?? THAILAND_CENTER,
-      zoom: points.length ? 14 : THAILAND_ZOOM,
-      maxBounds: editable ? THAILAND_BOUNDS : undefined,
-      attributionControl: { compact: true }
-    });
+    if (!containerRef.current) return;
+    onMapStatusChange?.("loading");
+    let map: Map;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style: styleUrl,
+        center: pointsRef.current[0] ?? THAILAND_CENTER,
+        zoom: pointsRef.current.length ? 14 : THAILAND_ZOOM,
+        maxBounds: editable ? THAILAND_BOUNDS : undefined,
+        attributionControl: { compact: true }
+      });
+    } catch {
+      setMapLoaded(false);
+      setMapError("ไม่สามารถโหลดแผนที่พื้นฐานได้ กรุณาใช้กรอกพิกัดหรือกดลองโหลดอีกครั้ง");
+      onMapStatusChange?.("error");
+      return;
+    }
+    mapReadyRef.current = false;
+    mapRef.current = map;
+    const canvas = map.getCanvas();
+    const handleContextLost = () => {
+      mapReadyRef.current = false;
+      setMapLoaded(false);
+      setMapError("แผนที่หยุดทำงานชั่วคราว กรุณากดลองโหลดอีกครั้ง");
+      onMapStatusChange?.("error");
+    };
+    canvas.addEventListener("webglcontextlost", handleContextLost);
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
     map.on("dragstart", () => {
       dragStateRef.current.dragging = true;
@@ -98,7 +220,7 @@ export function FieldMap({
       }, 0);
     });
     map.on("click", (event) => {
-      if (!editable || entryModeRef.current !== "map") return;
+      if (!editable || !mapReadyRef.current || entryModeRef.current !== "map") return;
       if (dragStateRef.current.dragging || dragStateRef.current.markerDragging) return;
       const target = event.originalEvent.target as HTMLElement | null;
       if (target?.closest(".maplibregl-ctrl, .maplibregl-marker")) return;
@@ -111,98 +233,111 @@ export function FieldMap({
       setPoints((current) => [...current, point]);
     });
     map.on("load", () => {
+      mapReadyRef.current = true;
       setMapLoaded(true);
-      renderGeometry(map, points);
-      fitGeometry(map, points);
+      setMapError(null);
+      onMapStatusChange?.("ready");
+      syncMap(map, pointsRef.current, editable && hasSelfIntersection(pointsRef.current));
+      if (editable && pointsRef.current.length) {
+        fitCoordinateSequence(map, pointsRef.current);
+      } else {
+        fitGeometry(map, pointsRef.current);
+      }
     });
     map.on("error", () => {
       setMapError("ไม่สามารถโหลดแผนที่พื้นฐานได้ กรุณาตรวจสอบการเชื่อมต่อหรือค่าแผนที่");
+      if (!mapReadyRef.current) onMapStatusChange?.("error");
     });
-    mapRef.current = map;
     return () => {
+      mapReadyRef.current = false;
       markersRef.current.forEach((marker) => marker.remove());
+      markersRef.current = [];
+      canvas.removeEventListener("webglcontextlost", handleContextLost);
       map.remove();
-      mapRef.current = null;
+      if (mapRef.current === map) mapRef.current = null;
     };
-  }, [editable, styleUrl]);
+  }, [editable, mapAttempt, onMapStatusChange, styleUrl]);
 
   useEffect(() => {
     setGeolocationAvailable(typeof navigator !== "undefined" && "geolocation" in navigator);
   }, []);
 
   useEffect(() => {
+    pointsRef.current = points;
     onPointCountChange?.(points.length);
-    onGeometryChange?.(points.length >= 3 ? closedPolygon(points) : null);
+    onGeometryChange?.(
+      points.length >= 3 && !draftHasSelfIntersection ? closedPolygon(points) : null
+    );
     const map = mapRef.current;
-    if (!map || !map.loaded()) return;
-    renderGeometry(map, points);
+    if (map && mapReadyRef.current) syncMap(map, points, draftHasSelfIntersection);
+  }, [draftHasSelfIntersection, editable, onGeometryChange, onPointCountChange, points]);
+
+  function syncMap(map: Map, currentPoints: LngLat[], crossed: boolean) {
+    if (!mapReadyRef.current) return;
+    renderGeometry(map, currentPoints, crossed);
     markersRef.current.forEach((marker) => marker.remove());
     markersRef.current = [];
-    if (editable) {
-      points.forEach((point, index) => {
-        const element = document.createElement("div");
-        element.className = "as-field-vertex-marker";
-        element.textContent = String(index + 1);
-        element.setAttribute("aria-hidden", "true");
-        const marker = new maplibregl.Marker({ element, draggable: true })
-          .setLngLat(point)
-          .addTo(map);
-        marker.on("dragstart", () => {
-          dragStateRef.current.markerDragging = true;
-        });
-        marker.on("dragend", () => {
-          const lngLat = marker.getLngLat();
-          const nextPoint: LngLat = [lngLat.lng, lngLat.lat];
-          if (!isWithinThailandBounds(nextPoint)) {
-            marker.setLngLat(point);
-            setCoordinateError(THAILAND_BOUNDS_ERROR);
-            window.setTimeout(() => {
-              dragStateRef.current.markerDragging = false;
-            }, 0);
-            return;
-          }
-          setCoordinateError(null);
-          setPoints((current) =>
-            current.map((existing, existingIndex) =>
-              existingIndex === index ? nextPoint : existing
-            )
-          );
+    if (!editable) return;
+    currentPoints.forEach((point, index) => {
+      const element = document.createElement("div");
+      element.className = "as-field-vertex-marker";
+      element.textContent = String(index + 1);
+      element.setAttribute("aria-hidden", "true");
+      const marker = new maplibregl.Marker({ element, draggable: true })
+        .setLngLat(point)
+        .addTo(map);
+      marker.on("dragstart", () => {
+        dragStateRef.current.markerDragging = true;
+      });
+      marker.on("dragend", () => {
+        const lngLat = marker.getLngLat();
+        const nextPoint: LngLat = [lngLat.lng, lngLat.lat];
+        if (!isWithinThailandBounds(nextPoint)) {
+          marker.setLngLat(point);
+          setCoordinateError(THAILAND_BOUNDS_ERROR);
           window.setTimeout(() => {
             dragStateRef.current.markerDragging = false;
           }, 0);
-        });
-        markersRef.current.push(marker);
-      });
-    }
-  }, [editable, mapLoaded, onGeometryChange, onPointCountChange, points]);
-
-  function renderGeometry(map: Map, currentPoints: LngLat[]) {
-    const geometry = currentPoints.length >= 3 ? closedPolygon(currentPoints) : null;
-    const feature = geometry
-      ? {
-          type: "Feature" as const,
-          properties: {},
-          geometry
+          return;
         }
-      : {
-          type: "Feature" as const,
-          properties: {},
-          geometry: { type: "Polygon" as const, coordinates: [] }
-        };
-    const collection = { type: "FeatureCollection" as const, features: [feature] };
+        setCoordinateError(null);
+        setPoints((current) =>
+          current.map((existing, existingIndex) =>
+            existingIndex === index ? nextPoint : existing
+          )
+        );
+        window.setTimeout(() => {
+          dragStateRef.current.markerDragging = false;
+        }, 0);
+      });
+      markersRef.current.push(marker);
+    });
+  }
+
+  function renderGeometry(map: Map, currentPoints: LngLat[], crossed: boolean) {
+    const ring = currentPoints.length >= 3 ? closedPolygon(currentPoints) : null;
+    // A crossed ring can disappear during polygon tessellation. Its ordered edges are still drawable.
+    const geometry = ring && crossed
+      ? { type: "LineString" as const, coordinates: ring.coordinates[0] }
+      : ring;
+    const collection = {
+      type: "FeatureCollection" as const,
+      features: geometry ? [{ type: "Feature" as const, properties: { crossed }, geometry }] : []
+    };
     if (!map.getSource("field")) {
       map.addSource("field", { type: "geojson", data: collection });
       map.addLayer({
         id: "field-fill",
         type: "fill",
         source: "field",
+        filter: ["==", ["geometry-type"], "Polygon"],
         paint: { "fill-color": "#2f8f55", "fill-opacity": 0.22 }
       });
       map.addLayer({
         id: "field-line",
         type: "line",
         source: "field",
-        paint: { "line-color": "#173f35", "line-width": 3 }
+        paint: { "line-color": ["case", ["==", ["get", "crossed"], true], CROSSING_COLOR, "#173f35"], "line-width": 3 }
       });
       return;
     }
@@ -212,6 +347,17 @@ export function FieldMap({
 
   function fitGeometry(map: Map, currentPoints: LngLat[]) {
     if (editable || currentPoints.length < 3) return;
+    const bounds = new LngLatBounds(currentPoints[0], currentPoints[0]);
+    currentPoints.forEach((point) => bounds.extend(point));
+    map.fitBounds(bounds, { padding: 72, maxZoom: 16, duration: 0 });
+  }
+
+  function fitCoordinateSequence(map: Map, currentPoints: LngLat[]) {
+    if (!mapReadyRef.current || !currentPoints.length) return;
+    if (currentPoints.length === 1) {
+      map.jumpTo({ center: currentPoints[0], zoom: Math.max(map.getZoom(), 15) });
+      return;
+    }
     const bounds = new LngLatBounds(currentPoints[0], currentPoints[0]);
     currentPoints.forEach((point) => bounds.extend(point));
     map.fitBounds(bounds, { padding: 72, maxZoom: 16, duration: 0 });
@@ -244,6 +390,13 @@ export function FieldMap({
     );
   }
 
+  function retryMap() {
+    setMapError(null);
+    setMapLoaded(false);
+    onMapStatusChange?.("loading");
+    setMapAttempt((current) => current + 1);
+  }
+
   function addCoordinatePoint(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const latitude = Number(latitudeInput.trim());
@@ -271,12 +424,8 @@ export function FieldMap({
     setLongitudeInput("");
     setCoordinateError(null);
     const map = mapRef.current;
-    if (map) {
-      map.jumpTo({ center: point, zoom: Math.max(map.getZoom(), 16) });
-    }
-    window.requestAnimationFrame(() => {
-      document.getElementById("field-coordinate-latitude")?.focus();
-    });
+    if (map && mapReadyRef.current) fitCoordinateSequence(map, [...points, point]);
+    document.getElementById("field-coordinate-latitude")?.focus({ preventScroll: true });
   }
 
   function removePoint(index: number) {
@@ -323,42 +472,111 @@ export function FieldMap({
           aria-label="Field map"
           data-map-style-url={styleUrl}
           data-vertex-count={points.length}
+          data-map-ready={mapLoaded ? "true" : "false"}
+          data-map-status={mapError && !mapLoaded ? "error" : mapLoaded ? "ready" : "loading"}
+          data-polygon-preview={
+            draftHasSelfIntersection ? "invalid" : points.length >= 3 ? "ready" : "incomplete"
+          }
           data-map-bounds={editable ? "97.34,5.61,105.64,20.47" : undefined}
         />
-        <div className="pointer-events-none absolute left-3 right-3 top-3 flex flex-wrap items-start justify-between gap-3">
+        {fallbackPoints.length > 0 ? (
+          <div
+            className="absolute inset-0 z-10 flex flex-col bg-[var(--as-surface-map)] p-5"
+            aria-label="ตัวอย่างขอบเขตจากพิกัด"
+          >
+            <div>
+              <p className="text-xs font-bold text-[var(--as-primary)]">ตัวอย่างขอบเขตจากพิกัด</p>
+              <p className="mt-1 text-sm text-[var(--as-ink-muted)]">
+                แผนที่พื้นฐานโหลดไม่ได้ รูปนี้แสดงตามพิกัดที่กรอกไว้
+              </p>
+            </div>
+            <svg
+              className="min-h-0 w-full flex-1"
+              viewBox={`0 0 ${FALLBACK_VIEWBOX.width} ${FALLBACK_VIEWBOX.height}`}
+              role="img"
+              aria-label="เส้นขอบเขตจากจุดพิกัด"
+            >
+              {fallbackPoints.length >= 3 ? (
+                <polygon
+                  points={fallbackPoints.map(([x, y]) => `${x},${y}`).join(" ")}
+                  fill={draftHasSelfIntersection ? "none" : "rgba(47, 143, 85, 0.22)"}
+                  stroke={draftHasSelfIntersection ? CROSSING_COLOR : "#173f35"}
+                  strokeWidth="4"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+              {fallbackPoints.length === 2 ? (
+                <polyline
+                  points={fallbackPoints.map(([x, y]) => `${x},${y}`).join(" ")}
+                  fill="none"
+                  stroke="#173f35"
+                  strokeWidth="4"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+              {fallbackPoints.map(([x, y], index) => (
+                <g key={`${x}-${y}-${index}`}>
+                  <circle cx={x} cy={y} r="22" fill="#2f8f55" stroke="#fffef9" strokeWidth="4" />
+                  <text x={x} y={y + 8} textAnchor="middle" fill="#fffef9" fontSize="24" fontWeight="800">
+                    {index + 1}
+                  </text>
+                </g>
+              ))}
+            </svg>
+            <button type="button" onClick={retryMap} className="min-h-11 self-start rounded-[var(--as-radius-sm)] border border-[var(--as-border-strong)] bg-white px-4 text-sm font-bold text-[var(--as-primary)]">
+              ลองโหลดอีกครั้ง
+            </button>
+          </div>
+        ) : null}
+        <div hidden={fallbackPoints.length > 0} className="pointer-events-none absolute left-3 right-3 top-3 flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-[min(82%,34rem)] rounded-2xl border border-[var(--as-border)] bg-white/94 px-3 py-2 shadow-[var(--as-shadow-sm)] backdrop-blur">
             <p className="text-xs font-bold text-[var(--as-primary)]">
               {editable ? `กำหนดขอบเขต · ${points.length} จุด` : "ขอบเขตที่บันทึกแล้ว"}
             </p>
             {editable ? (
               <p role="status" className="mt-1 text-xs leading-5 text-[var(--as-ink-muted)]">
-                {drawingInstruction(entryMode, points.length)}
+                {drawingInstruction(
+                  entryMode,
+                  points.length,
+                  draftHasSelfIntersection,
+                  mapError && !mapLoaded ? "error" : mapLoaded ? "ready" : "loading"
+                )}
               </p>
             ) : null}
           </div>
         </div>
 
-        {!mapLoaded ? (
+        {!mapLoaded && !mapError ? (
           <div className="absolute bottom-4 left-4 rounded-[var(--as-radius-md)] bg-white px-3 py-2 text-sm font-semibold text-[var(--as-primary)] shadow-[var(--as-shadow-sm)]">
             กำลังโหลดแผนที่…
           </div>
         ) : null}
-        {mapError ? (
-          <div className="absolute bottom-4 left-4 max-w-sm rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] px-3 py-2 text-sm font-semibold text-[var(--as-danger)] shadow-[var(--as-shadow-sm)]">
-            {mapError}
+        {mapError && fallbackPoints.length === 0 ? (
+          <div
+            role="alert"
+            className="absolute bottom-4 left-4 flex max-w-sm flex-wrap items-center gap-2 rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] px-3 py-2 text-sm font-semibold text-[var(--as-danger)] shadow-[var(--as-shadow-sm)]"
+          >
+            <span>{mapError}</span>
+            <button
+              type="button"
+              className="min-h-9 rounded-[var(--as-radius-sm)] border border-[var(--as-danger)] px-2 text-xs font-bold hover:bg-white"
+              onClick={retryMap}
+            >
+              ลองโหลดอีกครั้ง
+            </button>
           </div>
         ) : null}
-        {geolocationAvailable ? (
+        {geolocationAvailable && mapLoaded && !mapError ? (
           <button
             type="button"
             onClick={locateMe}
-            className="absolute bottom-4 right-4 min-h-11 rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/92 px-4 text-sm font-bold text-[var(--as-primary)] shadow-[var(--as-shadow-sm)] backdrop-blur transition hover:bg-[var(--as-surface-soft)]"
+            className="absolute bottom-16 right-4 min-h-11 rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/92 px-4 text-sm font-bold text-[var(--as-primary)] shadow-[var(--as-shadow-sm)] backdrop-blur transition hover:bg-[var(--as-surface-soft)]"
           >
             ไปที่ตำแหน่งฉัน
           </button>
         ) : null}
         {locationStatus ? (
-          <div className="absolute bottom-16 right-4 max-w-xs rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/94 px-3 py-2 text-sm text-[var(--as-ink-muted)] shadow-[var(--as-shadow-sm)]">
+          <div className="absolute bottom-28 right-4 max-w-xs rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/94 px-3 py-2 text-sm text-[var(--as-ink-muted)] shadow-[var(--as-shadow-sm)]">
             {locationStatus}
           </div>
         ) : null}
@@ -372,6 +590,15 @@ export function FieldMap({
               className="rounded-[var(--as-radius-sm)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] px-3 py-2 text-sm font-semibold text-[var(--as-danger)]"
             >
               {coordinateError}
+            </p>
+          ) : null}
+          {draftHasSelfIntersection ? (
+            <p
+              role="alert"
+              data-validation="self-intersection"
+              className="rounded-[var(--as-radius-sm)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] px-3 py-2 text-sm font-semibold text-[var(--as-danger)]"
+            >
+              เส้นขอบเขตตัดกัน โปรดลากหมุดหรือย้อนกลับ 1 จุดเพื่อแก้ไขก่อนบันทึก
             </p>
           ) : null}
 
@@ -472,9 +699,11 @@ export function FieldMap({
             >
               ล้างขอบเขต
             </Button>
-            <span className="self-center text-sm text-[var(--as-ink-muted)]">
-              {points.length >= 3 ? "ขอบเขตพร้อมบันทึก" : `ต้องมีอย่างน้อย 3 จุด · ตอนนี้ ${points.length} จุด`}
-            </span>
+            {points.length < 3 ? (
+              <span className="self-center text-sm text-[var(--as-ink-muted)]">
+                ต้องมีอย่างน้อย 3 จุด · ตอนนี้ {points.length} จุด
+              </span>
+            ) : null}
           </div>
         </div>
       ) : null}

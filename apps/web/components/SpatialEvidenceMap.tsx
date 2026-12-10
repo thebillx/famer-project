@@ -8,6 +8,8 @@ import styles from "./observation-workspace.module.css";
 
 type SpatialImage = { url: string; bounds: SpatialBounds };
 const STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/liberty";
+const DEFAULT_MAP_PADDING = 0;
+const CHANGE_MAP_PADDING = { top: 214, right: 12, bottom: 140, left: 12 };
 
 function fieldBounds(field: FieldBoundary): SpatialBounds {
   const ring = field.geometry.coordinates[0] ?? [];
@@ -28,10 +30,10 @@ function path(ctx: CanvasRenderingContext2D, map: Map, ring: number[][]) {
   ctx.closePath();
 }
 
-function polygon(ctx: CanvasRenderingContext2D, map: Map, rings: number[][][]) {
+function polygon(ctx: CanvasRenderingContext2D, map: Map, rings: number[][][], fill = true) {
   ctx.beginPath();
   rings.forEach((ring) => path(ctx, map, ring));
-  ctx.fill("evenodd");
+  if (fill) ctx.fill("evenodd");
   ctx.stroke();
 }
 
@@ -45,12 +47,11 @@ function draw(
   canvas: HTMLCanvasElement,
   map: Map,
   field: FieldBoundary,
+  images: Readonly<Record<string, HTMLImageElement>>,
   before: SpatialImage | undefined,
   after: SpatialImage | undefined,
-  beforeImage: HTMLImageElement | undefined,
-  afterImage: HTMLImageElement | undefined,
-  overlayBefore: HTMLImageElement | undefined,
-  overlayAfter: HTMLImageElement | undefined,
+  overlayBefore: SpatialImage | undefined,
+  overlayAfter: SpatialImage | undefined,
   change: GeoJsonMultiPolygon | null | undefined,
   split: number,
 ) {
@@ -60,39 +61,38 @@ function draw(
   canvas.width = Math.max(1, container.clientWidth);
   canvas.height = Math.max(1, container.clientHeight);
   context.clearRect(0, 0, canvas.width, canvas.height);
-  const fieldExtent = fieldBounds(field);
-  const firstBounds = before?.bounds ?? fieldExtent;
-  const first = placement(map, firstBounds);
-  if (beforeImage) context.drawImage(beforeImage, first.x, first.y, first.width, first.height);
-  if (afterImage && after) {
-    const second = placement(map, after.bounds);
+  const divider = canvas.width * split / 100;
+
+  const drawLayer = (layer: SpatialImage | undefined, left: number, right: number, withinField: boolean) => {
+    if (!layer || !images[layer.url]) return;
+    const rect = placement(map, layer.bounds);
     context.save();
     context.beginPath();
-    context.rect(canvas.width * split / 100, 0, canvas.width, canvas.height);
+    context.rect(left, 0, right - left, canvas.height);
     context.clip();
-    context.drawImage(afterImage, second.x, second.y, second.width, second.height);
+    if (withinField) {
+      context.beginPath();
+      field.geometry.coordinates.forEach((ring) => path(context, map, ring));
+      context.clip("evenodd");
+      context.globalAlpha = 0.82;
+    }
+    context.drawImage(images[layer.url], rect.x, rect.y, rect.width, rect.height);
     context.restore();
-  }
-  const clipToField = () => {
-    context.beginPath();
-    field.geometry.coordinates.forEach((ring) => path(context, map, ring));
-    context.clip("evenodd");
   };
-  if (overlayBefore) {
-    context.save(); clipToField(); context.globalAlpha = 0.82;
-    context.drawImage(overlayBefore, first.x, first.y, first.width, first.height); context.restore();
-  }
-  if (overlayAfter && after) {
-    const second = placement(map, after.bounds);
-    context.save(); context.beginPath(); context.rect(canvas.width * split / 100, 0, canvas.width, canvas.height); context.clip(); clipToField();
-    context.globalAlpha = 0.82; context.drawImage(overlayAfter, second.x, second.y, second.width, second.height); context.restore();
-  }
+
+  drawLayer(before, 0, after ? divider : canvas.width, false);
+  drawLayer(after, before ? divider : 0, canvas.width, false);
+  drawLayer(overlayBefore, 0, overlayAfter ? divider : canvas.width, true);
+  drawLayer(overlayAfter, overlayBefore ? divider : 0, canvas.width, true);
   if (change) {
     context.fillStyle = "rgba(181, 91, 56, .38)"; context.strokeStyle = "#b55b38"; context.lineWidth = 1.5;
     change.coordinates.forEach((rings) => polygon(context, map, rings));
   }
-  context.fillStyle = "rgba(181, 101, 67, .06)"; context.strokeStyle = "#f2eee0"; context.lineWidth = 2;
+  const hasSpatialImage = Boolean(before || after || overlayBefore || overlayAfter);
+  context.fillStyle = hasSpatialImage ? "rgba(181, 101, 67, .06)" : "rgba(0, 0, 0, 0)"; context.strokeStyle = "#f6f6ef"; context.lineWidth = 4;
   polygon(context, map, field.geometry.coordinates);
+  context.strokeStyle = "#204a37"; context.lineWidth = 2;
+  polygon(context, map, field.geometry.coordinates, false);
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -105,7 +105,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 export function SpatialEvidenceMap({
-  field, before, after, overlayBefore, overlayAfter, change, split = 50, label, renderKey,
+  field, before, after, overlayBefore, overlayAfter, change, split = 50, label, renderKey, fitFrame = "default",
 }: {
   field: FieldBoundary;
   before?: SpatialImage;
@@ -116,18 +116,19 @@ export function SpatialEvidenceMap({
   split?: number;
   label: string;
   renderKey: string;
+  fitFrame?: "default" | "change";
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapRef = useRef<Map | null>(null);
-  const imagesRef = useRef<{ before?: HTMLImageElement; after?: HTMLImageElement; overlayBefore?: HTMLImageElement; overlayAfter?: HTMLImageElement }>({});
-  const epochRef = useRef(0);
+  const [images, setImages] = useState<Record<string, HTMLImageElement>>({});
   const [mapReady, setMapReady] = useState(false);
-  const [imageReady, setImageReady] = useState(false);
   const [mapError, setMapError] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
-  const extent = unionBounds([fieldBounds(field), ...(before ? [before.bounds] : []), ...(after ? [after.bounds] : [])]);
+  const userInteractedRef = useRef(false);
+  const layers = [before, after, overlayBefore, overlayAfter].filter((layer): layer is SpatialImage => Boolean(layer));
+  const extent = unionBounds([fieldBounds(field), ...layers.map((layer) => layer.bounds)]);
   const [west, south, east, north] = extent;
 
   useEffect(() => {
@@ -142,35 +143,55 @@ export function SpatialEvidenceMap({
       bearing: 0, pitch: 0, maxPitch: 0, dragRotate: false, touchPitch: false, attributionControl: { compact: true },
     });
     map.touchZoomRotate.disableRotation(); map.keyboard.disable(); mapRef.current = map;
-    const onLoad = () => { map.resize(); map.fitBounds(new LngLatBounds([west, south], [east, north]), { padding: 0, duration: 0 }); setMapError(false); setMapReady(true); };
+    userInteractedRef.current = false;
+    const onLoad = () => { map.resize(); setMapError(false); setMapReady(true); };
     const onError = () => setMapError(true);
-    map.on("load", onLoad); map.on("error", onError);
+    const onInteraction = (event: { originalEvent?: unknown }) => { if (event.originalEvent) userInteractedRef.current = true; };
+    map.on("load", onLoad); map.on("error", onError); map.on("dragstart", onInteraction); map.on("zoomstart", onInteraction);
     const resize = new ResizeObserver(() => map.resize()); resize.observe(container);
-    return () => { resize.disconnect(); map.off("load", onLoad); map.off("error", onError); map.remove(); if (mapRef.current === map) mapRef.current = null; canvas.remove(); canvasRef.current = null; setMapReady(false); };
+    return () => { resize.disconnect(); map.off("load", onLoad); map.off("error", onError); map.off("dragstart", onInteraction); map.off("zoomstart", onInteraction); map.remove(); if (mapRef.current === map) mapRef.current = null; canvas.remove(); canvasRef.current = null; setMapReady(false); };
   }, [west, south, east, north, retryToken]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady) return;
-    map.resize(); map.fitBounds(new LngLatBounds([west, south], [east, north]), { padding: 0, duration: 0 });
-  }, [west, south, east, north, mapReady]);
+    if (!map || !mapReady || userInteractedRef.current) return;
+    map.resize();
+    const height = map.getContainer().clientHeight;
+    const padding = fitFrame === "change"
+      ? { ...CHANGE_MAP_PADDING, top: Math.min(CHANGE_MAP_PADDING.top, height * 0.48), bottom: Math.min(CHANGE_MAP_PADDING.bottom, height * 0.32) }
+      : DEFAULT_MAP_PADDING;
+    map.fitBounds(new LngLatBounds([west, south], [east, north]), { padding, duration: 0 });
+  }, [east, fitFrame, mapReady, north, south, west]);
+
+  const beforeUrl = before?.url;
+  const afterUrl = after?.url;
+  const overlayBeforeUrl = overlayBefore?.url;
+  const overlayAfterUrl = overlayAfter?.url;
+  useEffect(() => {
+    let active = true;
+    const urls = new Set([beforeUrl, afterUrl, overlayBeforeUrl, overlayAfterUrl].filter((url): url is string => Boolean(url)));
+    setImageError(false);
+    setImages((current) => Object.fromEntries(Object.entries(current).filter(([url]) => urls.has(url))));
+    if (urls.size) {
+      void Promise.all(Array.from(urls, async (url) => [url, await loadImage(url)] as const))
+        .then((entries) => { if (active) setImages(Object.fromEntries(entries)); })
+        .catch(() => { if (active) setImageError(true); });
+    }
+    return () => { active = false; };
+  }, [beforeUrl, afterUrl, overlayBeforeUrl, overlayAfterUrl]);
 
   useEffect(() => {
-    const map = mapRef.current; const canvas = canvasRef.current; const epoch = ++epochRef.current;
-    imagesRef.current = {}; setImageReady(false); setImageError(false);
+    const map = mapRef.current;
+    const canvas = canvasRef.current;
     if (!map || !canvas || !mapReady) return;
-    const drawCurrent = () => draw(canvas, map, field, before, after, imagesRef.current.before, imagesRef.current.after, imagesRef.current.overlayBefore, imagesRef.current.overlayAfter, change, split);
-    const urls = [before, after, overlayBefore, overlayAfter].filter((item): item is SpatialImage => Boolean(item));
-    if (!urls.length) { drawCurrent(); return; }
-    void Promise.all(urls.map((item) => loadImage(item.url))).then((images) => {
-      if (epochRef.current !== epoch) return;
-      imagesRef.current = { before: before ? images[urls.indexOf(before)] : undefined, after: after ? images[urls.indexOf(after)] : undefined, overlayBefore: overlayBefore ? images[urls.indexOf(overlayBefore)] : undefined, overlayAfter: overlayAfter ? images[urls.indexOf(overlayAfter)] : undefined };
-      drawCurrent(); setImageReady(true);
-    }).catch(() => { if (epochRef.current === epoch) setImageError(true); });
-    map.on("move", drawCurrent); map.on("resize", drawCurrent);
-    return () => { epochRef.current++; map.off("move", drawCurrent); map.off("resize", drawCurrent); };
-  }, [after, before, change, field, mapReady, overlayAfter, overlayBefore, split]);
+    const drawCurrent = () => draw(canvas, map, field, images, before, after, overlayBefore, overlayAfter, change, split);
+    drawCurrent();
+    map.on("move", drawCurrent);
+    map.on("resize", drawCurrent);
+    return () => { map.off("move", drawCurrent); map.off("resize", drawCurrent); };
+  }, [after, before, change, field, images, mapReady, overlayAfter, overlayBefore, split]);
 
+  const imageReady = mapReady && layers.length > 0 && layers.every((layer) => images[layer.url]);
   return <div ref={containerRef} className={styles.spatialMap} role="img" aria-label={label} data-spatial-extent={extent.join(",")} data-field-id={field.id} data-render-key={renderKey} data-map-ready={mapReady ? "true" : "false"} data-image-ready={imageReady ? "true" : "false"} data-map-error={mapError ? "true" : "false"}>
     {mapError ? <div className={styles.mapError} role="alert"><strong>แผนที่โหลดไม่สำเร็จ</strong><button type="button" onClick={() => { setMapError(false); setMapReady(false); setRetryToken((value) => value + 1); }}>ลองแผนที่อีกครั้ง</button></div> : null}
     {imageError ? <div className={styles.mapError} role="alert"><strong>โหลดภาพประกอบไม่สำเร็จ</strong><span>ขอบเขตแปลงยังแสดงอยู่บนแผนที่</span></div> : null}

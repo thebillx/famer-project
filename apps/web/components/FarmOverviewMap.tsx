@@ -1,12 +1,19 @@
 "use client";
 
-import maplibregl, { LngLatBounds, type ExpressionSpecification, type IControl, type Map } from "maplibre-gl";
+import maplibregl, {
+  LngLatBounds,
+  type ExpressionSpecification,
+  type IControl,
+  type Map,
+  type StyleSpecification
+} from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import type { FieldBoundary } from "../lib/types";
 import styles from "./map-workspace.module.css";
 
 const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const EMPTY_PRIORITY_FIELD_IDS: string[] = [];
+const FALLBACK_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [] };
 
 export function FarmOverviewMap({
   fields,
@@ -38,8 +45,13 @@ export function FarmOverviewMap({
   const selectedFieldIdRef = useRef(selectedFieldId);
   const visibleFieldIdsRef = useRef(visibleFieldIds);
   const priorityFieldIdsRef = useRef(priorityFieldIds);
+  const fallbackStyleUsedRef = useRef(false);
+  const cameraFitKeyRef = useRef<string | null>(null);
+  const cameraTargetRef = useRef(selectedFieldId);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
+  const [fallbackStyleUsed, setFallbackStyleUsed] = useState(false);
   const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? DEFAULT_STYLE_URL;
   const selected = fields.find((field) => field.id === selectedFieldId) ?? null;
   const selectedIsPriority = selected ? priorityFieldIds.includes(selected.id) : false;
@@ -58,6 +70,11 @@ export function FarmOverviewMap({
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+    fallbackStyleUsedRef.current = false;
+    cameraFitKeyRef.current = null;
+    setLoaded(false);
+    setError(false);
+    setFallbackStyleUsed(false);
     const firstPoint = fields[0]?.geometry.coordinates[0]?.[0];
     const map = new maplibregl.Map({
       container: containerRef.current,
@@ -66,19 +83,29 @@ export function FarmOverviewMap({
       zoom: firstPoint ? 14 : 5.4,
       attributionControl: { compact: true }
     });
-    map.addControl(new FieldWorkspaceControl(fieldsRef), "top-right");
+    map.addControl(new FieldWorkspaceControl(() => {
+      cameraTargetRef.current = null;
+      fitFields(map, fieldsRef.current, null);
+    }), "top-right");
     map.on("load", () => {
       map.resize();
-      setError(false);
+      if (!map.getSource("farm-fields") || !map.getLayer("farm-fields-fill")) {
+        installFieldLayers(
+          map,
+          fieldsRef.current,
+          selectedFieldIdRef.current,
+          visibleFieldIdsRef.current,
+          priorityFieldIdsRef.current
+        );
+      }
+      setError(fallbackStyleUsedRef.current);
       setLoaded(true);
-      installFieldLayers(
-        map,
-        fieldsRef.current,
-        selectedFieldIdRef.current,
-        visibleFieldIdsRef.current,
-        priorityFieldIdsRef.current
-      );
-      fitFields(map, fieldsRef.current, selectedFieldIdRef.current);
+      const cameraKey = fieldCameraKey(fieldsRef.current, selectedFieldIdRef.current);
+      if (cameraFitKeyRef.current !== cameraKey) {
+        cameraTargetRef.current = selectedFieldIdRef.current;
+        fitFields(map, fieldsRef.current, cameraTargetRef.current);
+        cameraFitKeyRef.current = cameraKey;
+      }
       markMapSynchronized(containerRef.current, map, selectedFieldIdRef.current);
     });
     map.on("click", "farm-fields-fill", (event) => {
@@ -92,12 +119,26 @@ export function FarmOverviewMap({
       map.getCanvas().style.cursor = "";
     });
     map.on("error", () => {
-      if (!map.isStyleLoaded()) setError(true);
+      if (!map.getStyle()) {
+        setError(true);
+        if (!fallbackStyleUsedRef.current) {
+          fallbackStyleUsedRef.current = true;
+          setFallbackStyleUsed(true);
+          cameraFitKeyRef.current = null;
+          try {
+            map.setStyle(FALLBACK_STYLE, { diff: false });
+          } catch {
+            // Keep the recoverable warning visible when the style cannot be replaced.
+          }
+        }
+      }
     });
     mapRef.current = map;
     return () => {
       map.remove();
       mapRef.current = null;
+      fallbackStyleUsedRef.current = false;
+      cameraFitKeyRef.current = null;
     };
   }, [styleUrl]);
 
@@ -112,43 +153,90 @@ export function FarmOverviewMap({
     updateFieldSource(map, fields, visibleFieldIds, priorityFieldIds);
     setSelectedPaint(map, selectedFieldId);
     map.resize();
-    fitFields(map, fields, selectedFieldId);
     markMapSynchronized(containerRef.current, map, selectedFieldId);
   }, [fields, priorityFieldIds, selectedFieldId, visibleFieldIds]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.getSource("farm-fields")) return;
+    const cameraKey = fieldCameraKey(fields, selectedFieldId);
+    if (cameraFitKeyRef.current === cameraKey) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (mapRef.current !== map || cameraFitKeyRef.current === cameraKey) return;
+      cameraTargetRef.current = selectedFieldId;
+      fitFields(map, fields, selectedFieldId);
+      cameraFitKeyRef.current = cameraKey;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [fields, selectedFieldId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const viewport = viewportRef.current;
+    if (!map || !viewport) return;
+    const inspector = viewport.closest(`.${styles.workspace}`)?.querySelector(`.${styles.inspector}`);
+    let frame = 0;
+    const scheduleFit = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        map.resize();
+        if (map.getSource("farm-fields")) fitFields(map, fieldsRef.current, cameraTargetRef.current);
+      });
+    };
+    // A mobile scroll changes how much map is above the fixed sheet, without resizing it.
+    const onScroll = () => {
+      if (inspector && window.matchMedia("(max-width: 720px)").matches) scheduleFit();
+    };
+    const observer = new ResizeObserver(scheduleFit);
+    observer.observe(map.getContainer());
+    observer.observe(viewport);
+    if (inspector) observer.observe(inspector);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [selectedFieldId, styleUrl]);
+
   return (
-    <div className={styles.mapFill}>
+    <>
       <div
         ref={containerRef}
-        className={styles.mapFill}
+        className={styles.mapCanvas}
         aria-label={ariaLabel}
         data-field-count={fields.length}
         data-selected-field-id={selectedFieldId ?? undefined}
+        data-map-fit-mode={selectedFieldId ? "selected" : "overview"}
+        data-style-fallback={fallbackStyleUsed ? "true" : undefined}
         data-vertex-count={selectedVertexCount}
         data-visible-field-count={visibleFieldIds?.length ?? fields.length}
         data-priority-field-count={priorityFieldIds.length}
         data-selected-field-priority={selected ? String(selectedIsPriority) : undefined}
       />
-      {contextLabel ? (
-        <div className={styles.mapContext} aria-label="บริบทพื้นที่บนแผนที่">
-          <strong>{contextLabel}</strong>
-          {contextDetail ? <span>{contextDetail}</span> : null}
-        </div>
-      ) : null}
-      {loaded && !error && fields.length === 0 && emptyMessage ? (
-        <div className={styles.mapEmpty} role="status">
-          <strong>{emptyMessage}</strong>
-          {emptyDetail ? <span>{emptyDetail}</span> : null}
-        </div>
-      ) : null}
-      {!loaded && !error ? <div className={styles.loading} role="status">กำลังโหลดแผนที่...</div> : null}
-      {error ? (
-        <div className={styles.notice} role="alert">
-          <h2>โหลดแผนที่พื้นฐานไม่สำเร็จ</h2>
-          <p>ข้อมูลแปลงยังอยู่ครบ กรุณาตรวจสอบการเชื่อมต่อแผนที่แล้วลองใหม่</p>
-        </div>
-      ) : null}
-    </div>
+      <div ref={viewportRef} className={styles.mapViewport}>
+        {contextLabel ? (
+          <div className={styles.mapContext} aria-label="บริบทพื้นที่บนแผนที่">
+            <strong>{contextLabel}</strong>
+            {contextDetail ? <span>{contextDetail}</span> : null}
+          </div>
+        ) : null}
+        {loaded && !error && fields.length === 0 && emptyMessage ? (
+          <div className={styles.mapEmpty} role="status">
+            <strong>{emptyMessage}</strong>
+            {emptyDetail ? <span>{emptyDetail}</span> : null}
+          </div>
+        ) : null}
+        {!loaded && !error ? <div className={styles.loading} role="status">กำลังโหลดแผนที่...</div> : null}
+        {error ? (
+          <div className={`${styles.notice} ${fallbackStyleUsed ? styles.noticeCompact : ""}`} role="alert">
+            <h2>โหลดแผนที่พื้นฐานไม่สำเร็จ</h2>
+            <p>ข้อมูลแปลงยังอยู่ครบ กรุณาตรวจสอบการเชื่อมต่อแผนที่แล้วลองใหม่</p>
+          </div>
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -166,14 +254,14 @@ class FieldWorkspaceControl implements IControl {
   private container: HTMLElement | null = null;
   private labelsVisible = true;
 
-  constructor(private readonly fieldsRef: { current: FieldBoundary[] }) {}
+  constructor(private readonly onFitAll: () => void) {}
 
   onAdd(map: Map): HTMLElement {
     this.container = document.createElement("div");
     this.container.className = "maplibregl-ctrl agri-map-controls";
     const labelsButton = this.addButton("สลับชื่อแปลงบนแผนที่", "◇", () => this.toggleLabels(map));
     labelsButton.setAttribute("aria-pressed", "true");
-    this.addButton("ปรับมุมมองให้เห็นแปลงทั้งหมด", "⌾", () => fitFields(map, this.fieldsRef.current, null));
+    this.addButton("ปรับมุมมองให้เห็นแปลงทั้งหมด", "⌾", this.onFitAll);
     this.addButton("ขยายแผนที่", "+", () => map.zoomIn());
     this.addButton("ย่อแผนที่", "−", () => map.zoomOut());
     return this.container;
@@ -250,6 +338,17 @@ function installFieldLayers(
     }
   });
   map.addLayer({
+    id: "farm-fields-selected-outline",
+    type: "line",
+    source: "farm-fields",
+    paint: {
+      "line-color": "#202a24",
+      "line-width": selectedOutlineWidthExpression(selectedFieldId),
+      "line-opacity": selectedOutlineOpacityExpression(selectedFieldId),
+      "line-blur": 0.35
+    }
+  });
+  map.addLayer({
     id: "farm-fields-line",
     type: "line",
     source: "farm-fields",
@@ -299,6 +398,18 @@ function setSelectedPaint(map: Map, selectedFieldId: string | null) {
   if (!map.getLayer("farm-fields-fill")) return;
   map.setPaintProperty("farm-fields-fill", "fill-color", fieldColorExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-fill", "fill-opacity", fieldFillOpacityExpression(selectedFieldId));
+  if (map.getLayer("farm-fields-selected-outline")) {
+    map.setPaintProperty(
+      "farm-fields-selected-outline",
+      "line-width",
+      selectedOutlineWidthExpression(selectedFieldId)
+    );
+    map.setPaintProperty(
+      "farm-fields-selected-outline",
+      "line-opacity",
+      selectedOutlineOpacityExpression(selectedFieldId)
+    );
+  }
   map.setPaintProperty("farm-fields-line", "line-color", fieldLineColorExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-line", "line-width", fieldLineWidthExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-line", "line-opacity", fieldLineOpacityExpression(selectedFieldId));
@@ -319,22 +430,22 @@ function priorityExpression(): ExpressionSpecification {
 }
 
 function fieldColorExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), "#ab7d4a", priorityExpression(), "#ab7d4a", "#8a978c"];
+  return ["case", selectedExpression(selectedFieldId), "#d0a143", priorityExpression(), "#ab7d4a", "#8a978c"];
 }
 
 function fieldFillOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
   return [
     "case",
     ["get", "dimmed"], 0.012,
-    ["all", selectedExpression(selectedFieldId), priorityExpression()], 0.18,
-    selectedExpression(selectedFieldId), 0.12,
+    ["all", selectedExpression(selectedFieldId), priorityExpression()], 0.24,
+    selectedExpression(selectedFieldId), 0.24,
     priorityExpression(), 0.08,
     0.025
   ];
 }
 
 function fieldLineColorExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), "#202a24", priorityExpression(), "#ab7d4a", "#8a978c"];
+  return ["case", selectedExpression(selectedFieldId), "#f3d16f", priorityExpression(), "#ab7d4a", "#8a978c"];
 }
 
 function fieldLineWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
@@ -349,12 +460,62 @@ function fieldLabelOpacityExpression(selectedFieldId: string | null): Expression
   return ["case", ["get", "dimmed"], 0.24, selectedExpression(selectedFieldId), 1, 0.78];
 }
 
+function selectedOutlineWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
+  return ["case", selectedExpression(selectedFieldId), 6, 0];
+}
+
+function selectedOutlineOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
+  return ["case", selectedExpression(selectedFieldId), 0.92, 0];
+}
+
+function fieldCameraKey(fields: FieldBoundary[], selectedFieldId: string | null): string {
+  const selected = fields.find((field) => field.id === selectedFieldId);
+  const candidates = selected ? [selected] : fields;
+  return `${selectedFieldId ?? "overview"}:${candidates
+    .map((field) => `${field.id}:${JSON.stringify(field.geometry)}`)
+    .sort()
+    .join("|")}`;
+}
+
 function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | null) {
   const selected = fields.find((field) => field.id === selectedFieldId);
-  const candidates = fields.length > 1 ? fields : selected ? [selected] : fields;
+  const candidates = selected ? [selected] : fields;
+  const container = map.getContainer();
+  const rect = container.getBoundingClientRect();
+  const viewport = container.parentElement?.querySelector(`.${styles.mapViewport}`);
+  if (!viewport) return;
+  const frame = viewport.getBoundingClientRect();
+  const compact = window.matchMedia("(max-width: 720px)").matches;
+  const sheet = compact
+    ? viewport.closest(`.${styles.workspace}`)?.querySelector(`.${styles.inspector}`)?.getBoundingClientRect()
+    : null;
+  const top = sheet?.height ? Math.max(0, frame.top) : frame.top;
+  const bottom = sheet?.height ? Math.min(frame.bottom, sheet.top) : frame.bottom;
+  const visibleHeight = bottom - top;
+  if (frame.width < 2 || visibleHeight < 2) return;
+
+  const controls = container.querySelector(".agri-map-controls")?.getBoundingClientRect();
+  const context = viewport.querySelector(`.${styles.mapContext}`)?.getBoundingClientRect();
+  const marginX = Math.min(76, frame.width * .1);
+  const marginY = Math.min(84, visibleHeight * .12);
+  const topSpace = context ? context.bottom - top + 8 : 0;
+  // The selected mobile sheet moves attribution to the top left.
+  const credits = sheet?.height
+    ? container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect()
+    : null;
+  const creditSpace = credits?.height ? credits.bottom - top + 4 : 0;
+  const rightSpace = controls ? frame.right - controls.left + 8 : 0;
+  // Persistent padding makes zoom buttons and keyboard zoom use the same visible center.
+  map.setPadding({
+    top: Math.round(top - rect.top + Math.min(visibleHeight * .45, Math.max(marginY, topSpace, creditSpace))),
+    bottom: Math.round(rect.bottom - bottom + marginY),
+    left: Math.round(frame.left - rect.left + marginX),
+    right: Math.round(rect.right - frame.right + Math.min(frame.width * .45, Math.max(marginX, rightSpace)))
+  });
+
   const points = candidates.flatMap((field) => field.geometry.coordinates[0] ?? []);
   if (!points.length) return;
   const bounds = new LngLatBounds([points[0][0], points[0][1]], [points[0][0], points[0][1]]);
   points.forEach(([longitude, latitude]) => bounds.extend([longitude, latitude]));
-  map.fitBounds(bounds, { padding: selected ? 120 : 80, maxZoom: 16, duration: 0 });
+  map.fitBounds(bounds, { padding: 0, maxZoom: selected ? 17.5 : 16, duration: 0 });
 }
