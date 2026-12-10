@@ -108,5 +108,6 @@ jobs:
           path: |
             evidence/
             test-results/
+            tests/cinematic/evidence/
           if-no-files-found: warn
           retention-days: 30

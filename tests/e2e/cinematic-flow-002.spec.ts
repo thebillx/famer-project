@@ -70,9 +70,12 @@ async function groundReady(page: Page) {
   await expect(page.locator("#journey")).toHaveAttribute("data-ground-ready", "", { timeout: 60_000 });
 }
 async function prepareGround(page: Page) {
-  await wheel(page, 24);
-  await wheel(page, -24);
+  // Let the first notch settle: a reversal during its glide starts from the visible camera.
+  const pixels = 24;
+  await wheel(page, pixels);
+  await at(page, pixels / (3 * page.viewportSize()!.height));
   await groundReady(page);
+  await wheel(page, -pixels);
   await at(page, 0);
 }
 
