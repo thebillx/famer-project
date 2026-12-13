@@ -400,8 +400,10 @@ test("desktop wheel paints intermediate flight frames, reverses in flight, and s
     expect(reversed.at(-1)).toBe(.2);
     await page.clock.runFor(500);
     expect(await paints.jsonValue()).toEqual(settled);
-    await page.clock.resume();
+    // Capture before resuming: the held ground keeps its 20 s load timer pending,
+    // and a slow software renderer can reach it during the capture.
     expect((await cameraFrame()).equals(original)).toBe(true);
+    await page.clock.resume();
   } finally { releaseGround(); }
 });
 
