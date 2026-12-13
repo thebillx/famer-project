@@ -81,11 +81,23 @@ jobs:
         env:
           # The Home film uses H.264. Google Chrome includes its native decoder.
           CINEMATIC_CHROMIUM: ""
+          CINEMATIC_SOFTWARE_WEBGL: "1"
           CINEMATIC_EVIDENCE: evidence/landing
           CINEMATIC_URL: http://127.0.0.1:5184
         run: |
           command -v google-chrome > /dev/null || npx playwright install --with-deps chrome
           npx playwright test --config tests/cinematic/playwright.config.ts tests/e2e/cinematic-flow-002.spec.ts --reporter=line
+
+      - name: Run the Home 3D flight behaviour on software WebGL
+        if: ${{ !cancelled() }}
+        env:
+          CINEMATIC_CHROMIUM: ""
+          CINEMATIC_SOFTWARE_WEBGL: "1"
+          # Presents SwiftShader as a GPU so the 3D flight runs; frame-timing tests skip.
+          CINEMATIC_FORCE_3D: "1"
+          CINEMATIC_EVIDENCE: evidence/landing-3d
+          CINEMATIC_URL: http://127.0.0.1:5184
+        run: npx playwright test --config tests/cinematic/playwright.config.ts tests/e2e/cinematic-flow-002.spec.ts --reporter=line
 
       - name: Run actual browser evidence for the cinematic lab route
         env:

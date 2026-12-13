@@ -30,6 +30,31 @@ function savedPosition() {
   return null;
 }
 
+const softwareRenderers = /swiftshader|llvmpipe|softpipe|basic render driver|software/i;
+
+// True only when WebGL exists but draws on the CPU: the browser reports a major
+// performance caveat, or names a known software renderer (a forced SwiftShader
+// does not report the caveat). Such renderers stall for seconds on the descent,
+// so the journey uses its still images, as with reduced motion. A browser
+// without any WebGL keeps the existing failure path.
+function softwareRendering() {
+  try {
+    const probe = document.createElement("canvas");
+    const gl = probe.getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+    if (!gl) {
+      const any = probe.getContext("webgl2");
+      any?.getExtension("WEBGL_lose_context")?.loseContext();
+      return any !== null;
+    }
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return softwareRenderers.test(renderer);
+  } catch {
+    return false;
+  }
+}
+
 export function bindHomeFlight(
   section: HTMLElement,
   canvas: HTMLCanvasElement,
@@ -38,7 +63,7 @@ export function bindHomeFlight(
   onMode: (mode: FlightMode) => void,
 ) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const staticRequested = new URLSearchParams(location.search).get("motion") === "reduce";
+  const staticRequested = new URLSearchParams(location.search).get("motion") === "reduce" || softwareRendering();
   const events = new AbortController();
   const { signal } = events;
   const restored = savedPosition();

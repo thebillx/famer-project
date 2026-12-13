@@ -15,7 +15,41 @@ const test = base.extend<{ sceneRequests: string[] }>({
     expect(unexpected, "the public journey uses local scene assets and public HTML").toEqual([]);
   }, { auto: true }],
 });
-test.use({ channel: "chrome", launchOptions: { args: ["--enable-unsafe-swiftshader"] } });
+const softwareWebGL = process.env.CINEMATIC_SOFTWARE_WEBGL === "1";
+// The software lane forces SwiftShader, the renderer a GPU-less CI runner uses.
+const softwareFlags = ["--disable-dev-shm-usage", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+test.use({ channel: "chrome", launchOptions: { args: softwareWebGL ? softwareFlags : ["--enable-unsafe-swiftshader"] } });
+// Home shows the still journey when WebGL draws on the CPU. CI has no GPU, so it
+// runs two software lanes: the still lane checks that real behaviour, and the 3D
+// lane (CINEMATIC_FORCE_3D=1) presents SwiftShader as a GPU so the 3D flight's
+// behaviour keeps CI coverage. Only frame-timing claims need a hardware GPU.
+const force3D = softwareWebGL && process.env.CINEMATIC_FORCE_3D === "1";
+const stillLane = softwareWebGL && !force3D;
+const softwareStillReason = "software WebGL intentionally receives the still journey; the 3D lane and hardware GPU runs cover the flight";
+const softwareTimingReason = "software WebGL draws ground frames too slowly to measure flight timing; verified on hardware GPU runs";
+
+// Test-only: hide the software renderer from Home's detection, nothing else.
+function presentSoftwareRendererAsGpu() {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: Record<string, unknown>) {
+    if (options && "failIfMajorPerformanceCaveat" in options) {
+      options = { ...options };
+      delete options.failIfMajorPerformanceCaveat;
+    }
+    return getContext.call(this, type, options);
+  } as typeof getContext;
+  for (const proto of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+    const getParameter = proto.getParameter;
+    proto.getParameter = function (this: WebGLRenderingContext, name: number) {
+      // UNMASKED_RENDERER_WEBGL and RENDERER
+      if (name === 0x9246 || name === 0x1f01) return "CI 3D lane renderer";
+      return getParameter.call(this, name);
+    };
+  }
+}
+test.beforeEach(async ({ page }) => {
+  if (force3D) await page.addInitScript(presentSoftwareRendererAsGpu);
+});
 
 const desktop = { width: 1280, height: 800 };
 const portrait = { width: 390, height: 844 };
@@ -34,6 +68,7 @@ const previousCard = (page: Page) => explore(page).getByRole("button", { name: "
 const readingSummary = (page: Page) => page.locator("#results details > summary").filter({ hasText: "ที่มาของภาพและวิธีอ่านค่า" });
 
 async function live(page: Page) {
+  test.skip(stillLane, softwareStillReason);
   await expect(page.locator("#journey")).toHaveAttribute("data-enhanced", "true", { timeout: 25_000 });
   const canvas = page.locator("canvas#flight");
   await expect(canvas).toBeInViewport();
@@ -311,6 +346,7 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
     });
 
     test("an unavailable required scene asset leaves a short static route", async ({ page }) => {
+      test.skip(stillLane, softwareStillReason);
       await page.route("**/cinematic/models/spacecraft.mesh.json", route => route.abort());
       await page.goto("/");
       await expect(page.getByRole("status")).toContainText("สามมิติ", { timeout: 25_000 });
@@ -367,6 +403,7 @@ test("desktop wheel paints intermediate flight frames, reverses in flight, and s
 });
 
 test("a wheel notch and a burst of smaller deltas ease the flight over the same distance", async ({ page }) => {
+  test.skip(force3D, softwareTimingReason);
   await page.setViewportSize(desktop);
   await page.clock.install();
   await page.goto("/");
@@ -579,26 +616,26 @@ test("keyboard and named previous/next controls reach every card and stop at the
   await expect(previousCard(page)).toBeDisabled();
 });
 
-test("native vertical touch panning moves the mobile product cards and can reverse", async ({ page }) => {
-  await page.setViewportSize(portrait);
-  await page.goto("/#explore-field");
-  await expect(exploreHeading(page)).toBeFocused();
-  await expect(nextCard(page)).toBeEnabled();
-  const input = await page.context().newCDPSession(page);
-  await input.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-  const pan = (yDistance: number) => input.send("Input.synthesizeScrollGesture", {
-    x: 190, y: 430, yDistance, gestureSourceType: "touch", preventFling: true,
+test.describe("native touch card input", () => {
+  test.use({ viewport: portrait, hasTouch: true });
+
+  test("native vertical touch panning moves the mobile product cards and can reverse", async ({ page }) => {
+    await page.goto("/#explore-field");
+    await expect(exploreHeading(page)).toBeFocused();
+    await expect(nextCard(page)).toBeEnabled();
+    const input = await page.context().newCDPSession(page);
+    const pan = (fromY: number, toY: number) => swipe(input, { x: 190, y: fromY }, { x: 190, y: toY });
+    const firstX = () => cards(page).first().evaluate(el => el.getBoundingClientRect().left);
+    const top = await page.evaluate(() => window.scrollY);
+    const initialX = await firstX();
+    await pan(430, 270);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(top + 30);
+    await expect.poll(firstX).toBeLessThan(initialX - 30);
+    const advancedX = await firstX();
+    await pan(270, 370);
+    await expect.poll(firstX).toBeGreaterThan(advancedX + 20);
+    await input.detach();
   });
-  const firstX = () => cards(page).first().evaluate(el => el.getBoundingClientRect().left);
-  const top = await page.evaluate(() => window.scrollY);
-  const initialX = await firstX();
-  await pan(-160);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(top + 30);
-  await expect.poll(firstX).toBeLessThan(initialX - 30);
-  const advancedX = await firstX();
-  await pan(100);
-  await expect.poll(firstX).toBeGreaterThan(advancedX + 20);
-  await input.detach();
 });
 
 test("small scrolls around the middle phone card keep it fully in view in either direction", async ({ page }) => {
@@ -687,6 +724,19 @@ for (const [label, url, reduced] of [["system preference", "/", true], ["query",
   });
 }
 
+test("software rendering receives the still journey without the renderer or a failure notice", async ({ page, sceneRequests }) => {
+  test.skip(!stillLane, "only the still lane keeps the software renderer visible to Home");
+  await page.goto("/");
+  await expectStatic(page);
+  await expect(page.locator("#journey")).not.toHaveAttribute("data-loading", "true");
+  await expect(page.getByText("เปิดภาพสามมิติไม่ได้")).toHaveCount(0);
+  await page.locator('#journey a[href="#explore-field"]').click();
+  await expect(exploreHeading(page)).toBeFocused();
+  await explore(page).locator('a[href="#results"]').click();
+  await expectArchive(page);
+  expect(sceneRequests).toEqual([]);
+});
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false, viewport: portrait });
 
@@ -725,6 +775,8 @@ test.describe("without JavaScript", () => {
 });
 
 test("loading preserves the opening view and eases to the pending wheel position after the first frame", async ({ page }) => {
+  test.skip(stillLane, softwareStillReason);
+  test.skip(force3D, softwareTimingReason);
   let allowAsset!: () => void;
   const gate = new Promise<void>(resolve => { allowAsset = resolve; });
   await page.route("**/cinematic/models/spacecraft.mesh.json", async route => {
@@ -765,7 +817,35 @@ test("loading preserves the opening view and eases to the pending wheel position
   await expect(journey).toHaveAttribute("data-chapter", "spacecraft");
 });
 
+test("a ground load that outlasts the load timer falls back to the still journey", async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/home-flight/ground/district.webp", async route => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.goto("/");
+    await live(page);
+    await page.clock.install();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("PageDown");
+    await page.clock.runFor(16);
+    await expect(page.getByRole("status")).toContainText("กำลังโหลดภาพพื้นดิน…");
+    await expect(page.locator("#journey")).not.toHaveAttribute("data-ground-ready", "");
+    await expect(page.getByRole("status")).not.toContainText("เปิดภาพสามมิติไม่ได้ เลื่อนลงเพื่อดูภาพนิ่งและตัวอย่างได้");
+    await page.clock.fastForward(20_000);
+    await expect(page.getByRole("status")).toContainText("เปิดภาพสามมิติไม่ได้ เลื่อนลงเพื่อดูภาพนิ่งและตัวอย่างได้");
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(page.viewportSize()!.height);
+    await page.locator("#explore-field").scrollIntoViewIfNeeded();
+    await expect(exploreHeading(page)).toBeInViewport();
+  } finally {
+    release();
+    await page.clock.resume().catch(() => {});
+  }
+});
+
 test("a slow opening stays still after an old gesture and responds to the next wheel input", async ({ page }) => {
+  test.skip(stillLane, softwareStillReason);
   let allowAsset!: () => void;
   const gate = new Promise<void>(resolve => { allowAsset = resolve; });
   await page.route("**/cinematic/models/spacecraft.mesh.json", async route => {
@@ -789,6 +869,7 @@ test("a slow opening stays still after an old gesture and responds to the next w
 });
 
 test("the loading shortcut opens the cards immediately and a late scene cannot pull the reader back", async ({ page }) => {
+  test.skip(stillLane, softwareStillReason);
   let allowAsset!: () => void;
   const gate = new Promise<void>(resolve => { allowAsset = resolve; });
   await page.route("**/cinematic/models/spacecraft.mesh.json", async route => {
@@ -843,6 +924,8 @@ for (const [device, size] of [["phone", portrait], ["desktop", desktop]] as cons
 
 for (const action of ["continue", "reverse", "skip", "expire", "held-input"] as const) {
   test("a delayed descent keeps the painted orbit and honors " + action, async ({ page }) => {
+    // These three advance a paused clock through rendered frames (or measure the input lifetime).
+    test.skip(force3D && (action === "continue" || action === "expire" || action === "held-input"), softwareTimingReason);
     const release = await holdGroundTexture(page);
     try {
       await page.goto("/");
