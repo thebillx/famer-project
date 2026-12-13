@@ -1,0 +1,22 @@
+.brand {
+  display: block;
+  flex: none;
+}
+
+.brand img {
+  display: block;
+  width: auto;
+  height: 25px;
+}
+
+@media (max-width: 680px) {
+  .brand img {
+    height: 22px;
+  }
+}
+
+@media (forced-colors: active) {
+  .brand {
+    background-color: Canvas;
+  }
+}

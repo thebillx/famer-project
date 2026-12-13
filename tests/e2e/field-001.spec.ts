@@ -21,7 +21,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
   await page.getByLabel("ชื่อของคุณ").fill("Field Farmer");
   await page.getByLabel("ชื่อองค์กร").fill("Field Org");
-  await page.locator("form").getByRole("button", { name: "สร้างบัญชี" }).click();
+  await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
   await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();
@@ -67,6 +67,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await expect(page.getByRole("heading", { name: "เพิ่มแปลงใน North Farm" })).toBeVisible();
   const map = page.locator(".maplibregl-canvas");
   const mapContainer = page.getByLabel("Field map");
+  const mapSurface = page.locator("[data-entry-mode]");
   await expect(mapContainer).toHaveAttribute("data-map-style-url", /tiles\.openfreemap\.org|style/);
   await expect(mapContainer).toHaveAttribute("data-map-bounds", "97.34,5.61,105.64,20.47");
   await expect(page.getByText("กำลังโหลดแผนที่…", { exact: true })).toBeHidden();
@@ -108,6 +109,47 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
     await expect(mapContainer).toHaveAttribute("data-vertex-count", "0");
   }
 
+  for (const [lat, lng] of [
+    ["18.7901", "98.9801"],
+    ["18.7911", "98.9811"],
+    ["18.7911", "98.9801"],
+    ["18.7901", "98.9811"]
+  ]) {
+    await latitude.fill(lat);
+    await longitude.fill(lng);
+    await page.getByRole("button", { name: /เพิ่มจุดที่ \d+/ }).click();
+  }
+  await expect(mapContainer).toHaveAttribute("data-vertex-count", "4");
+  await expect(mapContainer).toHaveAttribute("data-polygon-preview", "invalid");
+  await expect(page.locator('[data-validation="self-intersection"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeDisabled();
+  const crossedMarkers = mapContainer.locator(".as-field-vertex-marker");
+  await expect(crossedMarkers).toHaveCount(4);
+  await mapContainer.scrollIntoViewIfNeeded();
+  const crossing = await crossedMarkers.evaluateAll(([first, second]) => {
+    const a = first.getBoundingClientRect(), b = second.getBoundingClientRect();
+    return { x: Math.round((a.left + a.width / 2 + b.left + b.width / 2) / 2),
+      y: Math.round((a.top + a.height / 2 + b.top + b.height / 2) / 2) };
+  });
+  // At the center of the bow tie the two red edges must actually be painted.
+  await expect.poll(async () => {
+    const png = await page.screenshot({ clip: { x: crossing.x - 4, y: crossing.y - 4, width: 9, height: 9 } });
+    return page.evaluate(async (base64) => {
+      const blob = await (await fetch(`data:image/png;base64,${base64}`)).blob();
+      const image = await createImageBitmap(blob);
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      ctx.drawImage(image, 0, 0);
+      image.close();
+      const pixels = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height).data;
+      return pixels.some((red, i) => i % 4 === 0 && red > 120 && red > 2 * pixels[i + 1] && red > 2 * pixels[i + 2]);
+    }, png.toString("base64"));
+  }).toBe(true);
+  await page.getByRole("button", { name: "ย้อนกลับ 1 จุด" }).click();
+  await expect(mapContainer).toHaveAttribute("data-vertex-count", "3");
+  await expect(mapContainer).toHaveAttribute("data-polygon-preview", "ready");
+  await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeEnabled();
+  await page.getByRole("button", { name: "ล้างขอบเขต" }).click();
+
   await latitude.fill("18.7901");
   await longitude.fill("98.9801");
   await longitude.press("Enter");
@@ -130,7 +172,28 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
     await page.getByRole("button", { name: /เพิ่มจุดที่ \d+/ }).click();
   }
   await expect(mapContainer).toHaveAttribute("data-vertex-count", "4");
+  await expect(mapContainer).toHaveAttribute("data-map-ready", "true");
+  await expect(mapContainer).toHaveAttribute("data-polygon-preview", "ready");
+  const numberedMarkers = page.locator(".maplibregl-marker.as-field-vertex-marker");
+  await expect(numberedMarkers).toHaveCount(4);
+  await page.getByRole("button", { name: /วาดบนแผนที่/ }).click();
+  await expect(mapSurface).toHaveAttribute("data-entry-mode", "map");
+  await expect(numberedMarkers).toHaveCount(4);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.54, box.y + box.height * 0.54, { steps: 4 });
+  await page.mouse.up();
+  await expect(numberedMarkers).toHaveCount(4);
+  const saved = page.waitForResponse((response) =>
+    response.request().method() === "POST" &&
+    new URL(response.url()).pathname === `/api/v1/farms/${farmId}/fields`
+  );
   await page.getByRole("button", { name: "บันทึกแปลง" }).click();
+  const response = await saved;
+  expect(response.status()).toBe(201);
+  const { area_rai, area_sqm } = await response.json();
+  expect(Number(area_sqm)).toBeGreaterThan(0);
+  expect(Number(area_rai)).toBeGreaterThan(0);
 
   await expect.poll(() => submittedGeometry).toEqual({
     type: "Polygon",
@@ -143,8 +206,11 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
     ]]
   });
 
-  await expect(page.getByRole("button", { name: /^แปลง 1/ })).toBeVisible();
-  await expect(page.getByText(/ตร\.ม\. \/ .* ไร่/)).toBeVisible();
+  const fieldRow = page.getByRole("list", { name: "แปลงที่บันทึกไว้" }).getByRole("button", { name: /^แปลง 1/ });
+  const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
+  const area = inspector.locator("dl > div").filter({ has: page.getByText("พื้นที่คำนวณโดยเซิร์ฟเวอร์", { exact: true }) }).locator("dd");
+  await fieldRow.click();
+  await expect(area).toHaveText(`${area_rai} ไร่ ${area_sqm} ตร.ม.`);
   await page.getByRole("button", { name: "ตรวจสอบภาพดาวเทียมล่าสุด" }).click();
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
   await expect(page.getByText("Sentinel-2 Level-2A", { exact: true })).toBeVisible();
@@ -165,8 +231,8 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await page.getByText("รหัสภาพต้นทาง").click();
   await expect(page.getByText("S2A_MSIL2A_20260730T034541_E2E")).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("button", { name: /^แปลง 1/ })).toBeVisible();
-  await expect(page.getByText(/ตร\.ม\. \/ .* ไร่/)).toBeVisible();
+  await fieldRow.click();
+  await expect(area).toHaveText(`${area_rai} ไร่ ${area_sqm} ตร.ม.`);
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
   await expect(page.getByText("Sentinel-2 Level-2A", { exact: true })).toBeVisible();
   await expect(page.getByRole("img", { name: /ภาพสีจริง Sentinel-2/ })).toHaveCount(0);
@@ -174,6 +240,68 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   expect(previewRequests).toBe(1);
   expect(ndviRequests).toBe(1);
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+});
+
+test("field draft stays recoverable when the base map is unavailable", async ({ page }) => {
+  let blockStyle = true;
+  await page.route("**/styles/liberty*", (route) => (blockStyle ? route.abort() : route.continue()));
+
+  const email = `field-map-fallback-${Date.now()}@example.com`;
+  await page.goto("/login");
+  await page.getByLabel("อีเมล").fill(email);
+  await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
+  await page.getByLabel("ชื่อของคุณ").fill("Fallback Farmer");
+  await page.getByLabel("ชื่อองค์กร").fill("Fallback Org");
+  await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
+  await expect(page).toHaveURL(/\/farms$/);
+
+  await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();
+  await page.getByLabel("ชื่อฟาร์ม").fill("Fallback Farm");
+  await page.getByLabel("จังหวัด").fill("เชียงใหม่");
+  await page.getByRole("button", { name: "บันทึกและเพิ่มแปลง" }).click();
+  await expect(page).toHaveURL(/\/farms\/[^/]+\/fields\/new/);
+
+  const mapContainer = page.getByLabel("Field map");
+  await expect(mapContainer).toHaveAttribute("data-map-status", "error");
+  await expect(page.getByRole("button", { name: "ลองโหลดอีกครั้ง" })).toBeVisible();
+  await page.getByRole("button", { name: /กรอกพิกัด/ }).click();
+
+  const latitude = page.getByLabel("ละติจูด");
+  const longitude = page.getByLabel("ลองจิจูด");
+  const corners = [
+    ["18.7901", "98.9801"],
+    ["18.7911", "98.9811"],
+    ["18.7911", "98.9801"],
+    ["18.7901", "98.9811"]
+  ];
+  for (const [index, [lat, lng]] of corners.entries()) {
+    await latitude.fill(lat);
+    await longitude.fill(lng);
+    await page.getByRole("button", { name: `เพิ่มจุดที่ ${index + 1}`, exact: true }).click();
+    await expect(mapContainer).toHaveAttribute("data-vertex-count", String(index + 1));
+    await expect(latitude).toBeFocused();
+  }
+
+  const fallback = page.getByLabel("ตัวอย่างขอบเขตจากพิกัด");
+  await expect(fallback).toBeVisible();
+  await expect(fallback.locator("text")).toHaveCount(4);
+  await expect(mapContainer).toHaveAttribute("data-polygon-preview", "invalid");
+  await expect(page.getByText(/ขอบเขตพร้อมบันทึก|พร้อมบันทึกแปลง/)).toHaveCount(0);
+  await expect(page.locator('[data-validation="self-intersection"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "ย้อนกลับ 1 จุด" }).click();
+  await expect(mapContainer).toHaveAttribute("data-vertex-count", "3");
+  await expect(mapContainer).toHaveAttribute("data-polygon-preview", "ready");
+  await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeEnabled();
+
+  blockStyle = false;
+  await fallback.getByRole("button", { name: "ลองโหลดอีกครั้ง" }).click();
+  await expect(mapContainer).toHaveAttribute("data-map-status", "ready");
+  await expect(fallback).toHaveCount(0);
+  await expect(mapContainer).toHaveAttribute("data-vertex-count", "3");
+  await expect(page.locator(".maplibregl-marker.as-field-vertex-marker")).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeEnabled();
 });
 
 
@@ -186,7 +314,7 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
   await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
   await page.getByLabel("ชื่อของคุณ").fill("Map Farmer");
   await page.getByLabel("ชื่อองค์กร").fill("Map Org");
-  await page.locator("form").getByRole("button", { name: "สร้างบัญชี" }).click();
+  await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
   await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();

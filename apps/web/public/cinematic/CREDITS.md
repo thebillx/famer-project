@@ -52,6 +52,16 @@
 - Prior runtime SHA-256: `c15373b492a66f057e4fb1427c60d4cd42d34491b5154a6bab686ab0ad646a2b` (3,570,291 bytes; 4096×2048)
 - Current runtime SHA-256: `dc64a6fdad2ec0a23f10cfd57002f8d898a1f2cd891f3e7d3408d8d8fd341bbe` (714,957 bytes; 2048×1024)
 
+### Home orbit maps for the 2048-pixel texture limit
+
+The home scene uses these 2048×1024 WebP derivatives of the Earth maps credited above on narrow displays and devices with a 2048-pixel texture limit. All three retain the original equirectangular projection and orientation.
+
+| File | Processing from the credited runtime map | SHA-256 |
+| --- | --- | --- |
+| `earth-day-2048.webp` | Chromium canvas resize to the home scene's existing 2048×1024 sampling size, WebP quality 90 | `b9faaa8b20172fd971e2ee263f93c3bb821472245e644e95860cd6bd271c8ad9` |
+| `earth-clouds-2048.webp` | Solar System Scope cloud density at the original runtime resolution, WebP quality 82, CC BY 4.0 | `2650c5da617dcf9a846e7a3eac206914b6ee54afc7328c745dbfba6762a56999` |
+| `earth-night-2048.webp` | Lossless WebP of the decoded night lights at the original resolution | `36ad7e3d179b8f2bd8682cd4d39bf2c0b960159cae5a72e4402aa3bb13cef178` |
+
 ### Retired authoring artifacts
 
 The current five-shot entry graph does not load the following historical public

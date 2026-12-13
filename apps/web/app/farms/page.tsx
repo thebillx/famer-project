@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect } from "react";
 import type React from "react";
@@ -84,6 +84,14 @@ function StatePanel({
 
 export default function FarmsPage() {
   const queryClient = useQueryClient();
+  const logout = useMutation({
+    mutationFn: () => apiFetch<void>("/api/v1/auth/logout", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.clear();
+      window.location.replace("/login?mode=login");
+    }
+  });
+  const loggingOut = logout.isPending || logout.isSuccess;
   const identity = useQuery({
     queryKey: ["current-user"],
     queryFn: ({ signal }) => apiFetch<User>("/api/v1/auth/me", { signal }),
@@ -126,18 +134,38 @@ export default function FarmsPage() {
             <p className="as-kicker">พื้นที่ทำงานฟาร์ม</p>
             <h1 className="as-heading mt-3">ฟาร์มของคุณ</h1>
             <p className="mt-4 text-[var(--as-ink-muted)]">
-              เลือกฟาร์มเพื่อดูแปลงที่บันทึกไว้ หรือสร้างฟาร์มใหม่เมื่อบัญชีของคุณมีสิทธิ์
+              เลือกฟาร์มที่บัญชีนี้เปิดดูได้เพื่อดูแปลงที่บันทึกไว้
             </p>
-            {farmData && !(farms.isError && farmData.length === 0) ? (
+            {farmData && farmData.length > 0 ? (
               <p className="mt-4 font-bold text-[var(--as-primary)]" aria-live="polite">
-                ฟาร์มที่เข้าถึงได้ {farmData.length} แห่ง
+                {farmData.length} แห่ง
               </p>
             ) : null}
           </div>
-          {canCreateFarm && hasFarms && !terminalAuth ? (
-            <Link href="/farms/new" className={buttonClassName({ size: "lg" })}>
-              สร้างฟาร์ม
-            </Link>
+          {identitySettled && !terminalAuth ? (
+            <div className="flex shrink-0 flex-col items-start gap-2 md:items-end">
+              <div className="flex flex-wrap gap-2">
+                {canCreateFarm && hasFarms ? (
+                  <Link href="/farms/new" className={buttonClassName({ size: "lg" })}>
+                    สร้างฟาร์ม
+                  </Link>
+                ) : null}
+                <button
+                  type="button"
+                  className={buttonClassName({ variant: "secondary", size: "lg" })}
+                  disabled={loggingOut}
+                  aria-busy={loggingOut || undefined}
+                  onClick={() => logout.mutate()}
+                >
+                  {loggingOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}
+                </button>
+              </div>
+              {logout.isError ? (
+                <p role="alert" className="text-sm font-semibold text-[var(--as-danger)]">
+                  ยังยืนยันการออกจากระบบไม่ได้ กรุณาลองอีกครั้ง
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </section>
 
@@ -242,7 +270,7 @@ export default function FarmsPage() {
           ) : canCreateFarm ? (
             <StatePanel
               title="ยังไม่มีฟาร์ม"
-              description="เริ่มสร้างพื้นที่ทำงานฟาร์มแรกขององค์กรที่คุณมีสิทธิ์จัดการ"
+              description="ตั้งชื่อฟาร์มแรก แล้วระบบจะพาไปเพิ่มขอบเขตแปลงในขั้นตอนถัดไป"
               action={<Link href="/farms/new" className={buttonClassName()}>สร้างฟาร์มแรก</Link>}
             />
           ) : (

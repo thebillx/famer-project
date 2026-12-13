@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buttonClassName } from "../../../components/Button";
+import { MaeHiaEvidence, matchesMaeHiaWindow } from "../../../components/MaeHiaEvidence";
 import { FarmOverviewMap } from "../../../components/FarmOverviewMap";
 import { MapWorkspaceShell, mapWorkspaceStyles as styles } from "../../../components/MapWorkspaceShell";
 import { SatelliteStatusCard } from "../../../components/SatelliteStatusCard";
@@ -44,7 +45,9 @@ const thaiDate = (value: string) =>
 
 function inspectionListLabel(item: FarmInspectionOverviewItem | undefined) {
   if (!item) return "กำลังอ่านหลักฐาน…";
-  if (item.status === "NEEDS_INSPECTION") return "ควรตรวจ · " + (item.changed_area_rai?.toFixed(2) ?? "0.00") + " ไร่";
+  if (item.status === "NEEDS_INSPECTION") {
+    return item.changed_area_rai === null ? "ควรตรวจ" : "ควรตรวจ · " + item.changed_area_rai.toFixed(2) + " ไร่";
+  }
   if (item.status === "MEASURED") return "มีผลเปรียบเทียบ";
   if (item.status === "NOT_ASSESSABLE") return "ข้อมูลยังไม่พอ";
   if (item.status === "FIRST_OBSERVATION") return "รอข้อมูลเปรียบเทียบ";
@@ -53,11 +56,18 @@ function inspectionListLabel(item: FarmInspectionOverviewItem | undefined) {
 
 function inspectionTitle(item: FarmInspectionOverviewItem | undefined) {
   if (!item) return "กำลังอ่านหลักฐานล่าสุด…";
-  if (item.status === "NEEDS_INSPECTION") return "พบพื้นที่ควรตรวจ";
-  if (item.status === "MEASURED") {
-    if (item.direction === "increased") return "NDVI ล่าสุดเพิ่มขึ้น";
-    if (item.direction === "decreased") return "NDVI ล่าสุดลดลง";
-    return "NDVI ล่าสุดไม่เปลี่ยน";
+  if (item.status === "NEEDS_INSPECTION" || item.status === "MEASURED") {
+    const delta = item.ndvi_delta;
+    if (delta === null) return "มีผลเปรียบเทียบสองวัน";
+
+    const magnitude = Math.abs(delta);
+    const value = magnitude < 0.001 ? "น้อยกว่า 0.001" : new Intl.NumberFormat("th-TH", { maximumFractionDigits: 3 }).format(magnitude);
+    return <>
+      <span className={styles.readingLabel}>ดัชนีพืชพรรณ (NDVI)</span>{" "}
+      <span className={styles.reading}>{delta === 0 ? "เท่าเดิม" : <>
+        <span className={styles.direction}>{delta < 0 ? "ลดลง" : "เพิ่มขึ้น"}</span>{" "}{value}
+      </>}</span>
+    </>;
   }
   if (item.status === "NOT_ASSESSABLE") return "ข้อมูลยังไม่พอสำหรับเปรียบเทียบ";
   if (item.status === "FIRST_OBSERVATION") return "รอข้อมูลเปรียบเทียบอีกครั้ง";
@@ -65,7 +75,7 @@ function inspectionTitle(item: FarmInspectionOverviewItem | undefined) {
 }
 
 function inspectionDetail(item: FarmInspectionOverviewItem | undefined) {
-  if (!item) return "กำลังอ่านเฉพาะผลวัดที่บันทึกไว้ โดยไม่เรียกผู้ให้บริการดาวเทียมเพิ่ม";
+  if (!item) return "กำลังอ่านผลวัดที่บันทึกไว้";
   if (item.status === "NO_ANALYSIS") {
     return "ยังไม่มีผล NDVI ที่ผ่านเกณฑ์และบันทึกไว้สำหรับขอบเขตปัจจุบัน";
   }
@@ -83,13 +93,10 @@ function inspectionDetail(item: FarmInspectionOverviewItem | undefined) {
   const dates = item.previous_acquired_at && item.latest_acquired_at
     ? thaiDate(item.previous_acquired_at) + " → " + thaiDate(item.latest_acquired_at)
     : "คู่ภาพล่าสุด";
-  const delta = item.ndvi_delta === null
-    ? ""
-    : " · ΔNDVI " + (item.ndvi_delta >= 0 ? "+" : "") + item.ndvi_delta.toFixed(3);
-  if (item.status === "NEEDS_INSPECTION") {
-    return "พบพื้นที่ที่ NDVI ลดลงถึงเกณฑ์ " + (item.changed_area_rai?.toFixed(2) ?? "0.00") + " ไร่ · " + dates + delta;
-  }
-  return "วัดการเปลี่ยนแปลงจาก " + dates + delta + " โดยยังไม่ตีความว่าเป็นสาเหตุหรือสุขภาพพืช";
+  const area = item.status === "NEEDS_INSPECTION" && item.changed_area_rai !== null
+    ? " · พื้นที่ที่ค่าลดลงถึงเกณฑ์ " + item.changed_area_rai.toFixed(2) + " ไร่"
+    : "";
+  return dates + " · เทียบเฉพาะพื้นที่ที่วัดได้ทั้งสองวัน" + area;
 }
 export default function FarmDetailPage() {
   const params = useParams<{ id: string }>();
@@ -97,6 +104,8 @@ export default function FarmDetailPage() {
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
   const [satelliteTerminalAuth, setSatelliteTerminalAuth] = useState(false);
   const [fieldSearch, setFieldSearch] = useState("");
+  const [browsingFieldList, setBrowsingFieldList] = useState(false);
+  const mapPaneRef = useRef<HTMLElement>(null);
   const fieldRowRefs = useRef<Record<string, HTMLLIElement | null>>({});
 
   const identity = useQuery({
@@ -153,6 +162,10 @@ export default function FarmDetailPage() {
     ? fields.data.find((field) => field.id === selectedFieldId) ?? null
     : null;
   const selectedInspection = selectedField ? inspectionByField.get(selectedField.id) : undefined;
+  const selectedComparisonHref = selectedInspection?.latest_observation_id && selectedInspection.previous_observation_id
+    && (selectedInspection.status === "MEASURED" || selectedInspection.status === "NEEDS_INSPECTION")
+    ? `/fields/${selectedField?.id}/compare?before=${selectedInspection.previous_observation_id}&after=${selectedInspection.latest_observation_id}`
+    : null;
   const visibleFields = useMemo(() => {
     const query = fieldSearch.trim().toLocaleLowerCase("th-TH");
     if (!query) return orderedFields;
@@ -165,13 +178,25 @@ export default function FarmDetailPage() {
     enabled: identitySettled && Boolean(selectedField),
     retry: false
   });
+  const latestIsDemo = satelliteLatest.data?.status === "available"
+    && satelliteLatest.data.field_id === selectedField?.id
+    && satelliteLatest.data.acquisition.provider === "agriscope-demo"
+    && selectedInspection?.latest_acquired_at
+    && Date.parse(satelliteLatest.data.acquisition.acquired_at) === Date.parse(selectedInspection.latest_acquired_at);
   const terminalAuth = satelliteTerminalAuth || [identity.error, farm.error, fields.error, permission.error, satelliteLatest.error, inspectionOverview.error].some(isTerminalAuthError);
   const accountLabel = identitySettled && !terminalAuth
     ? identity.data.display_name
     : "บัญชีของฉัน";
   const selectField = (fieldId: string) => {
     if (fieldSearch.trim() && !visibleFields.some((field) => field.id === fieldId)) setFieldSearch("");
+    setBrowsingFieldList(false);
     setSelectedFieldId(fieldId);
+    if (window.matchMedia("(max-width: 720px)").matches) {
+      // Wait for the selected map and bottom sheet to reach their new sizes.
+      window.requestAnimationFrame(() => {
+        mapPaneRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+      });
+    }
   };
   const handleSatelliteTerminalAuth = useCallback(() => setSatelliteTerminalAuth(true), []);
 
@@ -179,6 +204,7 @@ export default function FarmDetailPage() {
     setSelectedFieldId(null);
     setSatelliteTerminalAuth(false);
     setFieldSearch("");
+    setBrowsingFieldList(false);
   }, [params.id]);
 
   useEffect(() => {
@@ -190,7 +216,7 @@ export default function FarmDetailPage() {
       || !overviewSettled
       || fieldSearch.trim()
     ) return;
-    if (window.matchMedia("(max-width: 720px)").matches) return;
+    if (window.matchMedia("(max-width: 960px)").matches) return;
     queryClient.setQueryData(DEFAULT_SELECTION_KEY, true);
     setSelectedFieldId((current) => current ?? (
       inspectionOverview.isSuccess
@@ -223,8 +249,30 @@ export default function FarmDetailPage() {
     }
   }, [fieldSearch, selectedFieldId, visibleFields]);
 
+  const observeSearchKeyboard = useCallback((input: HTMLInputElement | null) => {
+    const rail = input?.closest("aside");
+    const viewport = window.visualViewport;
+    if (!input || !rail || !viewport) return;
+
+    // Keep the page scrollable past the keyboard when filtering shortens the list.
+    const updateKeyboardSpace = () => {
+      const editing = document.activeElement === input && window.matchMedia("(max-width: 720px)").matches;
+      const inset = editing && viewport.scale === 1 ? Math.max(0, window.innerHeight - viewport.height) : 0;
+      if (inset > 0) rail.style.setProperty("--field-search-keyboard-inset", `${inset}px`);
+      else rail.style.removeProperty("--field-search-keyboard-inset");
+    };
+    input.addEventListener("focus", updateKeyboardSpace);
+    viewport.addEventListener("resize", updateKeyboardSpace);
+    return () => {
+      input.removeEventListener("focus", updateKeyboardSpace);
+      viewport.removeEventListener("resize", updateKeyboardSpace);
+      rail.style.removeProperty("--field-search-keyboard-inset");
+    };
+  }, []);
+
   useEffect(() => {
-    if (selectedFieldId) fieldRowRefs.current[selectedFieldId]?.scrollIntoView({ block: "nearest" });
+    if (!selectedFieldId || window.matchMedia("(max-width: 720px)").matches) return;
+    fieldRowRefs.current[selectedFieldId]?.scrollIntoView({ block: "nearest" });
   }, [selectedFieldId, visibleFields]);
 
   useEffect(() => {
@@ -270,9 +318,9 @@ export default function FarmDetailPage() {
         />
       ) : null}
       {!terminalAuth && identitySettled && farm.isSuccess ? (
-        <div className={styles.workspace} data-has-inspector={selectedField ? "true" : "false"}>
+        <div className={styles.workspace} data-has-inspector={selectedField ? "true" : "false"} data-browsing-field-list={browsingFieldList || undefined}>
           <aside className={`${styles.rail} ${styles.scrollPane}`} aria-label="แปลงในฟาร์ม">
-            <h1 className={styles.title}>{farm.data.name}</h1>
+            <h1 className={styles.farmTitle}>{farm.data.name}</h1>
             <p className={styles.meta}>
               {fieldSearch.trim()
                 ? `ค้นหาแปลง · ${visibleFields.length} จาก ${fields.data?.length ?? 0} แปลง`
@@ -303,9 +351,11 @@ export default function FarmDetailPage() {
               <label className={styles.searchLabel}>
                 <span>ค้นหาแปลง</span>
                 <input
+                  ref={observeSearchKeyboard}
                   className={styles.fieldSearch}
                   type="search"
                   value={fieldSearch}
+                  onFocus={() => setBrowsingFieldList(true)}
                   onChange={(event) => setFieldSearch(event.target.value)}
                   placeholder="ค้นหาแปลง..."
                 />
@@ -384,9 +434,12 @@ export default function FarmDetailPage() {
               </Link>
             ) : null}
             <Link href="/farms" className={styles.railBackLink}>← กลับรายการฟาร์ม</Link>
+            <label className={styles.opaqueOption} key={farm.data.id}>
+              <input type="checkbox" /> ใช้พื้นทึบ
+            </label>
           </aside>
 
-          <section className={styles.mapPane} aria-label="แผนที่ฟาร์มและแปลง">
+          <section ref={mapPaneRef} className={styles.mapPane} aria-label="แผนที่ฟาร์มและแปลง">
             {fields.isPending ? (
               <div className={styles.mapState} role="status">กำลังโหลดแปลงที่บันทึกไว้...</div>
             ) : fields.isError ? (
@@ -402,10 +455,10 @@ export default function FarmDetailPage() {
                 ariaLabel="Field map"
                 visibleFieldIds={filteredFieldIds}
                 priorityFieldIds={priorityFieldIds}
-                contextLabel={selectedField ? `${farm.data.name} · ${selectedField.name}` : farm.data.name}
+                contextLabel={selectedField ? undefined : farm.data.name}
                 contextDetail={
                   selectedField
-                    ? `${selectedField.area_rai} ไร่`
+                    ? undefined
                     : fieldSearch.trim()
                       ? `${visibleFields.length} จาก ${fields.data?.length ?? 0} แปลง`
                       : `${fields.data?.length ?? 0} แปลง`
@@ -435,18 +488,24 @@ export default function FarmDetailPage() {
                 aria-label="ปิดรายละเอียดแปลง"
                 onClick={() => setSelectedFieldId(null)}
               >
-                ปิด
+                <span aria-hidden="true">×</span>
               </button>
               <p className={styles.eyebrow}>แปลงที่เลือก</p>
-              <h2 className={styles.title}>แปลง {selectedField.name}</h2>
+              <h2 className={styles.title}>{selectedField.name}</h2>
               <p className={styles.meta}>{farm.data.name} · {selectedField.area_rai} ไร่</p>
               <div className={styles.rule} />
+              {matchesMaeHiaWindow(selectedField.geometry) && (
+                <details className={styles.archivedEvidence} key={selectedField.id}>
+                  <summary>ดูภาพ Sentinel-2 สองวันจากพื้นที่นี้</summary>
+                  <MaeHiaEvidence />
+                </details>
+              )}
               <section
                 className={styles.inspectionSummary}
                 data-inspection-status={selectedInspection?.status ?? (inspectionOverview.isError ? "ERROR" : "LOADING")}
                 aria-label="แนวโน้มล่าสุด"
               >
-                <p className={styles.eyebrow}>แนวโน้มล่าสุด</p>
+                <p className={styles.eyebrow}>{latestIsDemo ? "แนวโน้มล่าสุด · ผลวัดล่าสุดเป็นข้อมูลสาธิต" : "แนวโน้มล่าสุด"}</p>
                 <strong>
                   {inspectionOverview.isError && !isTerminalAuthError(inspectionOverview.error)
                     ? "ยังอ่านหลักฐานรวมไม่ได้"
@@ -458,12 +517,17 @@ export default function FarmDetailPage() {
                     : inspectionDetail(selectedInspection)}
                 </p>
               </section>
-              <div className={styles.rule} />
+              <Link
+                href={selectedComparisonHref ?? `/fields/${selectedField.id}`}
+                className={styles.inspectorAction}
+              >
+                {selectedComparisonHref ? "เปิดการเปรียบเทียบ" : "เปิดรายละเอียดแปลง"} <span aria-hidden="true">→</span>
+              </Link>
               <dl className={styles.metricList}>
                 <div className={styles.metricRow}>
                   <dt>พื้นที่คำนวณโดยเซิร์ฟเวอร์</dt>
                   <dd>
-                    {selectedField.area_sqm} ตร.ม. / {selectedField.area_rai} ไร่
+                    {selectedField.area_rai} ไร่ <small>{selectedField.area_sqm} ตร.ม.</small>
                   </dd>
                 </div>
                 <div className={styles.metricRow}>
@@ -474,6 +538,7 @@ export default function FarmDetailPage() {
               <div className={styles.rule} />
               <p className={styles.eyebrow}>ข้อมูลภาพ</p>
               <SatelliteStatusCard
+                className={styles.satelliteEvidence}
                 fieldId={selectedField.id}
                 identityId={identity.data.id}
                 onTerminalAuth={handleSatelliteTerminalAuth}

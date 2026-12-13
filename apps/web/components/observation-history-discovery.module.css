@@ -1,30 +1,102 @@
 .discovery {
-  border-bottom: 1px solid var(--agri-line-subtle, #c9cec5);
-  background: var(--agri-surface-panel, #faf9f4);
-  color: var(--agri-ink-strong, #202a24);
+  border-bottom: 1px solid var(--as-glass-edge);
+  background: #f6f6ef;
+  color: #192d24;
+  box-shadow: var(--as-glass-shadow);
   font-family: var(--as-font-ui);
   font-size: 14px;
 }
 
 .discovery summary {
   min-height: 44px;
-  padding: 12px 20px;
+  border-bottom: 1px solid rgba(246, 246, 239, 0.18);
+  background: #204a37;
+  color: #f6f6ef;
+  padding: 10px 20px;
   cursor: pointer;
   font-weight: 600;
+  line-height: 24px;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
-.content { padding: 0 20px 16px; }
-.content p { margin: 8px 0; max-width: 75ch; line-height: 1.6; }
-.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 12px 0; padding: 0; border: 0; }
-.controls label { display: grid; gap: 5px; }
+.discovery summary:hover,
+.discovery summary:focus-visible {
+  background: #192d24;
+  color: #f6f6ef;
+}
+
+.discovery summary::marker {
+  color: #d8c868;
+}
+
+.content { background: #f6f6ef; padding: 14px 20px 18px; }
+.content p { margin: 8px 0; max-width: 75ch; color: #5c6b62; line-height: 1.6; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; margin: 14px 0; padding: 0; border: 0; }
+.controls label { display: grid; gap: 5px; color: #192d24; font-size: 12px; font-weight: 600; }
 .legend { margin-bottom: 8px; font-weight: 600; }
-.controls input { min-height: 44px; max-width: 100%; padding: 8px; border: 1px solid var(--agri-line-subtle, #c9cec5); background: #fff; color: inherit; }
-.action { min-height: 44px; padding: 8px 14px; background: var(--agri-brand-olive, #3d543b); border: 1px solid var(--agri-brand-olive, #3d543b); color: #fff; font-weight: 600; cursor: pointer; }
-.action:disabled { opacity: .6; cursor: wait; }
-.action:hover:not(:disabled) { background: #2f432e; }
-.discovery summary:focus-visible, .controls input:focus-visible, .action:focus-visible { outline: 3px solid var(--agri-brand-olive, #3d543b); outline-offset: 3px; }
+.controls input { min-height: 44px; max-width: 100%; padding: 8px 10px; border: 1px solid rgba(25, 45, 36, 0.2); border-radius: 10px; background: #fffef8; color: #192d24; }
+.controls input:focus-visible { border-color: #204a37; outline: 3px solid rgba(32, 74, 55, 0.22); outline-offset: 2px; }
+.action { min-height: 44px; padding: 8px 14px; border: 1px solid #204a37; border-radius: 10px; background: #204a37; color: #f6f6ef; font-weight: 600; cursor: pointer; transition: background-color 160ms ease, transform 100ms ease; }
+.action:disabled { opacity: .62; cursor: wait; }
+.action:hover:not(:disabled) { background: #192d24; }
+.action:active:not(:disabled) { transform: translateY(1px); }
+.discovery summary:focus-visible, .action:focus-visible { outline: 3px solid #204a37; outline-offset: 3px; }
 
 @media (max-width: 560px) {
   .controls { display: grid; grid-template-columns: minmax(0, 1fr); }
   .controls label, .controls input { width: 100%; min-width: 0; }
+}
+
+/* Liquid Glass treatment: chrome is optional, while the form remains opaque and legible. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .discovery,
+  .content {
+    background: var(--as-glass-panel);
+    -webkit-backdrop-filter: var(--as-glass-blur);
+    backdrop-filter: var(--as-glass-blur);
+  }
+
+  .discovery summary {
+    background: var(--as-glass-chrome);
+    -webkit-backdrop-filter: var(--as-glass-blur);
+    backdrop-filter: var(--as-glass-blur);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .discovery summary,
+  .action {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .discovery,
+  .discovery summary,
+  .content,
+  .controls input,
+  .action {
+    background: Canvas;
+    border-color: ButtonText;
+    box-shadow: none;
+    color: CanvasText;
+  }
+
+  .discovery summary::marker,
+  .content p,
+  .controls label {
+    color: CanvasText;
+  }
+
+  .action {
+    background: ButtonFace;
+    color: ButtonText;
+  }
+
+  .action:focus-visible,
+  .discovery summary:focus-visible,
+  .controls input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }

@@ -4,26 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type React from "react";
+import { AgriScopeWordmark } from "./AgriScopeWordmark";
 
-function BrandMark() {
-  return (
-    <span className="as-brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 32 32" focusable="false">
-        <path d="M24.8 6.5C16.9 6.7 10.2 10.2 7.7 16c-1.8 4.2.6 8.9 5.2 9.6 4.7.7 8.2-2.4 9-6.5.9-4.5-1.2-7.9 2.9-12.6Z" />
-        <path d="M9.2 23.4c3.2-5.8 6.9-9.4 11.5-12.1M12.1 17.4c1.9.1 3.8.5 5.6 1.2M15.6 13.2c-.1 1.7.1 3.2.6 4.7" />
-      </svg>
-    </span>
-  );
-}
-
-function Brand({ compact = false }: { compact?: boolean }) {
+function Brand({ compact = false, reverse = false }: { compact?: boolean; reverse?: boolean }) {
   return (
     <Link className="as-app-brand" href="/farms" aria-label="AgriScope พื้นที่ทำงานฟาร์ม">
-      <BrandMark />
-      <span>
-        <strong>AgriScope</strong>
-        {compact ? null : <small>THAILAND · FARM INTELLIGENCE</small>}
-      </span>
+      <AgriScopeWordmark reverse={reverse} />
+      {compact ? null : <small className="as-brand-subtitle">THAILAND · FARM INTELLIGENCE</small>}
     </Link>
   );
 }
@@ -74,7 +61,7 @@ export function PageShell({ children }: { children: React.ReactNode }) {
       </a>
 
       <header className="as-app-header">
-        <Brand compact />
+        <Brand compact reverse />
         <button
           ref={menuToggleRef}
           type="button"
@@ -97,7 +84,7 @@ export function PageShell({ children }: { children: React.ReactNode }) {
         aria-label="พื้นที่นำทางของแอป"
       >
         <div className="as-sidebar-brand">
-          <Brand />
+          <Brand reverse />
         </div>
         <nav className="as-app-nav" aria-label="เมนูหลัก">
           <Link

@@ -1,8 +1,37 @@
 # Public cinematic journey integration
 
-## Current owner direction, 10 November 2026
+## Public Home and the cinematic lab, 29 November 2026
 
-The active journey has five orbital shots on both `/` and `/cinematic-lab`.
+On the public Home at `/`, the visitor moves a perspective camera through an
+illustrative flight using the wheel, a single-finger drag, or the keyboard. The
+scene occupies the current viewport. The satellite turns its optical instrument
+towards Earth. The camera continues down through the landscape to the bend in
+a canal beside a rice field. The field view settles before the visitor reaches
+the separate public evidence section. Scrolling in reverse retraces the flight.
+After the camera settles, ordinary vertical scrolling carries the visitor through
+three illustrated cards: draw the field boundary, find the same area in two
+Sentinel images, and read the NDVI change before deciding what to inspect.
+Reverse scrolling retraces the cards. On reduced-motion and non-scripted visits,
+the cards can be read in document order. The masthead skip and evidence links
+open the public archive; its details are optional on the main path.
+
+The final field scene offers sign-in and registration together. The sign-in
+link opens the existing login flow. The registration form opens over the field,
+returns focus and scroll to its invitation when closed, and uses the existing
+registration endpoint on submit. Its ordinary link also works without JavaScript.
+
+The handoff shows two archived Sentinel-2B images over the same Mae Hia analysis
+window on 2 and 12 February 2025. Public images, measurements, source records
+and credit are in `apps/web/public/product/mae-hia/`. The same evidence can be
+opened in a farm's field inspector when its boundary matches that window.
+The archive links back to the final invitation at `#start-field`. Existing accounts use `/login?mode=login`.
+
+The interactive five-shot WebGL journey is available at `/cinematic-lab`.
+The original product overview remains at `/overview`.
+
+## Five-shot integration record, 10 November 2026
+
+At the time the journey had five orbital shots on both `/` and `/cinematic-lab`.
 Their progress checkpoints are `0`, `.16`, `.34`, `.55`, and `.78`. The current
 Hermite sampler provides one continuous camera path and keeps Earth visible.
 At `.88` the single field handoff begins fading in and reaches full opacity at

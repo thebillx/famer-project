@@ -1,0 +1,28 @@
+.evidence {
+  color: #213b30;
+  font-family: inherit;
+  line-height: 1.5;
+  min-width: 0;
+}
+.evidence h2, .evidence p, .evidence figure { margin: 0; }
+.evidence h2 { font-size: clamp(1.35rem, 2.2vw, 2rem); line-height: 1.25; }
+.source { color: #386550; font-size: .8rem; font-weight: 650; }
+.intro { padding-block: .5rem .85rem; font-size: .92rem; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.image { position: relative; overflow: hidden; background: #d9e0d3; border-radius: 8px; }
+.image img { display: block; width: 100%; height: auto; }
+.image svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.image polygon { fill: none; stroke: #ffdc74; stroke-width: 2; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 1px #25281a); }
+.pair figcaption { padding-block: .4rem; display: grid; align-items: baseline; font-size: .85rem; }
+.pair strong { font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.pair strong span { font-size: .7rem; font-weight: 500; }
+.measurement { display: grid; gap: 2px; border-block-start: 1px solid #c7d0c1; padding-block: .65rem .25rem; font-size: .87rem; }
+.measurement b { font-size: 1.12rem; }
+.details { margin-top: .35rem; font-size: .85rem; }
+.details summary { cursor: pointer; align-content: center; min-height: 44px; color: #235940; font-weight: 650; }
+.detailImage { display: block; width: min(100%, 115px); height: auto; image-rendering: pixelated; }
+.details a { display: inline-block; align-content: center; min-height: 44px; }
+.details p { margin-block: .5rem; }
+.evidence a { color: #28533f; text-underline-offset: .16em; }
+.evidence :focus-visible { outline: 3px solid #9a591e; outline-offset: 2px; }
+.credit { font-size: .75rem; line-height: 1.45; }

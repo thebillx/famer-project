@@ -31,7 +31,7 @@ test("[api-backed] browser analysis reaches real FastAPI and disposable PostGIS 
   await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
   await page.getByLabel("ชื่อของคุณ").fill("API Backed Farmer");
   await page.getByLabel("ชื่อองค์กร").fill("API Backed Org");
-  await page.locator("form").getByRole("button", { name: "สร้างบัญชี" }).click();
+  await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
   const setup = await page.evaluate(async ({ apiBase, fieldGeometry }) => {

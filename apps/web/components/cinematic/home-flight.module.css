@@ -1,0 +1,602 @@
+.journey,
+.results {
+  --gutter: clamp(1.2rem, 5vw, 5.5rem);
+  font-family: var(--as-font-ui);
+}
+
+.journey {
+  --flight-progress: 0;
+  position: relative;
+  isolation: isolate;
+  color: white;
+  background: #02080c;
+}
+
+.stage {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.masthead {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto;
+  background: linear-gradient(to bottom, rgb(2 8 12 / 77%), rgb(2 8 12 / 43%) 70%, transparent);
+}
+
+.headerInner,
+.headerInner nav,
+.headerInner a {
+  display: flex;
+  align-items: center;
+}
+
+.headerInner {
+  width: min(100%, 100rem);
+  min-height: clamp(4.25rem, 6.5vw, 6.25rem);
+  justify-content: space-between;
+  gap: 1rem;
+  margin-inline: auto;
+  padding: env(safe-area-inset-top) max(var(--gutter), env(safe-area-inset-right)) 0 max(var(--gutter), env(safe-area-inset-left));
+}
+
+.headerInner nav {
+  gap: clamp(.75rem, 2.6vw, 2.75rem);
+}
+
+.headerInner a {
+  min-height: 44px;
+  justify-content: center;
+  gap: .45em;
+  font-size: .9375rem;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.headerInner a:hover,
+.stillLink:hover {
+  text-decoration: underline;
+}
+
+.headerInner a:last-child {
+  flex: none;
+  padding-inline: 1.2em;
+  border: 1px solid rgb(255 255 255 / 62%);
+  border-radius: 99rem;
+  background: rgb(2 8 12 / 35%);
+}
+
+.stageContent,
+.viewer,
+.viewer > picture,
+.viewer > picture img,
+.viewer canvas {
+  position: absolute;
+  display: block;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.stageContent:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border: 3px solid var(--as-focus-light);
+  outline: 2px solid var(--as-focus-dark);
+  outline-offset: -5px;
+  pointer-events: none;
+}
+
+.viewer > picture img {
+  object-fit: cover;
+}
+
+.viewer > picture:has(img[data-orbit-poster]) {
+  background: #040810;
+}
+
+/* Match the opening camera as it shifts the globe from the centre to the left.
+   The wide frame has enough star field for screens up to 24:10. */
+.viewer > picture img[data-orbit-poster] {
+  --fov-inset: clamp(0px, 18.6dvh - 15.2vw, 4.4dvh);
+  height: calc(100% - var(--fov-inset));
+  top: calc(-1.32 * var(--fov-inset));
+  object-position: calc(36% + clamp(0px, 47dvh - 37.5vw, 11.5dvh)) center;
+}
+
+@media (max-aspect-ratio: 23/25) {
+  /* In portrait the orbit camera fits the globe to the width, centred at 41% height. */
+  .viewer > picture img[data-orbit-poster] {
+    top: 41%;
+    height: auto;
+    object-position: center;
+    transform: translateY(-41%);
+  }
+}
+
+.viewer canvas {
+  visibility: hidden;
+}
+
+.journey[data-enhanced="true"] canvas {
+  visibility: visible;
+}
+
+.viewer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 54% 41% at 91% 84%, rgb(2 8 12 / 78%) 8%, rgb(2 8 12 / 45%) 50%, transparent);
+}
+
+.overlay {
+  position: absolute;
+  z-index: 1;
+  bottom: max(9%, calc(env(safe-area-inset-bottom) + 1rem));
+  inset-inline-start: 62%;
+  inset-inline-end: var(--gutter);
+  text-shadow: 0 1px 6px rgb(2 8 12 / 55%);
+}
+
+.credit {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  margin-bottom: .7rem;
+  color: #fff2c6;
+  font-size: .875rem;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
+.track {
+  display: inline-block;
+  position: relative;
+  width: 3.5rem;
+  height: 2px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 48%);
+}
+
+.track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--as-map-boundary);
+  transform-origin: left;
+  transform: scaleX(var(--flight-progress));
+}
+
+.overlay h1 {
+  margin: 0;
+  font-size: clamp(2.35rem, 4vw, 4.3rem);
+  font-weight: 650;
+  line-height: 1.22;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+
+.overlay p {
+  max-width: 32ch;
+  margin: .55rem 0 0;
+  font-size: clamp(.9375rem, 1.2vw, 1.15rem);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.stillLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #fff2c6;
+  text-decoration: underline;
+  font-size: .875rem;
+}
+
+.fieldActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem 1.15rem;
+  margin-top: 1rem;
+}
+
+/* Reserve the action row so the caption stays put when the shortcut disappears.
+   Preserve a shortcut that already has keyboard focus. */
+.fieldActions[data-hidden]:not(:focus-within) { visibility: hidden; }
+
+.fieldLink {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  font-size: .9rem;
+  text-decoration: underline;
+  text-underline-offset: .24em;
+}
+
+:global(html):has(.signupDialog[open]) {
+  overflow: hidden;
+}
+
+.signupDialog {
+  --panel-space: clamp(1.25rem, 2.5vw, 2rem);
+  width: clamp(20rem, 30vw, 23rem);
+  max-height: calc(var(--keyboard-height, 100dvh) - 2rem);
+  bottom: var(--keyboard-inset, 0px);
+  margin: auto clamp(1rem, 2vw, 2rem) auto auto;
+  padding: 0;
+  border: 1px solid var(--as-glass-edge);
+  border-radius: var(--as-radius-xl);
+  box-shadow: var(--as-glass-shadow);
+  background: var(--as-auth-panel);
+  color: var(--as-on-primary);
+  font-family: var(--as-font-ui);
+  overflow: hidden;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.signupDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--panel-space) max(var(--panel-space), env(safe-area-inset-bottom));
+}
+
+.signupDialog::backdrop {
+  background: rgb(3 15 11 / 24%);
+}
+
+.dialogHeader {
+  display: flex;
+  flex: none;
+  padding: var(--panel-space) var(--panel-space) 0;
+  justify-content: space-between;
+  gap: .75rem;
+  align-items: center;
+}
+
+.dialogHeader h2 {
+  margin: 0;
+  font-size: clamp(1.65rem, 2.5vw, 2.1rem);
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--as-glass-edge);
+  border-radius: 50%;
+  color: inherit;
+  font: 1.5rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.dialogIntro {
+  margin: .25rem 0 0;
+  color: var(--as-proof-text-strong);
+  font-size: .9375rem;
+  line-height: 1.55;
+}
+
+.signupDialog :global(.as-auth-form) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 1rem;
+  gap: .75rem;
+}
+
+.signupDialog :global(.as-registration-fields) {
+  min-height: 0;
+  padding: 5px;
+  margin: -5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.signupDialog :global(.as-auth-submit) {
+  flex: none;
+}
+
+@media (min-width: 23rem) and (max-width: 42rem) {
+  .signupDialog :global(.as-registration-fields) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .signupDialog :global(.as-registration-fields) > * { grid-column: 1 / -1; }
+  .signupDialog :global(.as-field:has(input[autocomplete="name"])),
+  .signupDialog :global(.as-field:has(input[autocomplete="organization"])) { grid-column: auto; }
+}
+
+@media (max-width: 42rem) {
+  .signupDialog {
+    inset: auto 0 var(--keyboard-inset, 0px);
+    width: 100%;
+    max-width: none;
+    max-height: min(61dvh, calc(var(--keyboard-height, 100dvh) - 2rem));
+    margin: 0;
+    border-radius: 1.25rem 1.25rem 0 0;
+  }
+}
+
+@media (max-height: 32rem) {
+  .signupDialog { max-height: calc(var(--keyboard-height, 100dvh) - 1rem); }
+}
+
+@media (forced-colors: active) {
+  .signupDialog { background: Canvas; color: CanvasText; }
+  .close { border-color: ButtonText; }
+}
+
+.status {
+  display: block;
+  line-height: 1.5;
+  font-size: .8125rem;
+}
+
+.results {
+  position: relative;
+  padding: clamp(2rem, 6vw, 6rem) var(--gutter);
+  background: var(--as-bg);
+  border-top: .35rem solid var(--as-primary);
+  border-bottom: 1px solid var(--as-border);
+}
+
+.resultsInner {
+  max-width: 42rem;
+  margin-inline: auto;
+  scroll-margin-top: 1.25rem;
+}
+
+.results:focus-visible,
+.resultsInner:focus-visible {
+  outline: 3px solid var(--as-primary);
+  outline-offset: -3px;
+}
+
+.primary {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.25rem;
+  padding: .65rem 1.2rem;
+  border-radius: var(--as-radius-sm);
+  background: var(--as-primary);
+  color: var(--as-on-primary);
+  font-weight: 650;
+}
+
+.primary:hover {
+  background: var(--as-primary-strong);
+}
+
+.primary span {
+  font: 1.3rem/1 system-ui, sans-serif;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .viewer::after {
+    background: linear-gradient(to top, rgb(2 8 12 / 84%), rgb(2 8 12 / 47%) 18%, transparent 35%);
+  }
+
+  .overlay {
+    inset-inline: max(var(--gutter), env(safe-area-inset-left)) var(--gutter);
+    bottom: max(5%, calc(env(safe-area-inset-bottom) + 1rem));
+  }
+
+  .overlay h1 {
+    font-size: clamp(2rem, 8.1vw, 3.5rem);
+  }
+
+  .overlay p {
+    font-size: 1rem;
+    max-width: 36ch;
+  }
+}
+
+@media (max-width: 35rem) {
+  .headerInner {
+    min-height: 3.75rem;
+    gap: .45rem;
+  }
+
+  .headerInner nav {
+    gap: .5rem;
+  }
+
+  .headerInner a {
+    gap: .2rem;
+    font-size: .8125rem;
+  }
+
+  .headerInner a:last-child {
+    padding-inline: .75em;
+  }
+
+  .primary {
+    display: flex;
+  }
+}
+
+@media (max-height: 28rem) and (min-aspect-ratio: 1/1) {
+  .headerInner {
+    min-height: 3.25rem;
+  }
+
+  .overlay {
+    bottom: max(5%, env(safe-area-inset-bottom));
+    inset-inline-start: 58%;
+  }
+
+  .overlay h1 {
+    font-size: clamp(1.5rem, 7vh, 2.2rem);
+  }
+
+  .credit {
+    margin-bottom: .35rem;
+  }
+
+  .overlay p {
+    font-size: .875rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .masthead,
+  .overlay {
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .headerInner a:last-child,
+  .primary {
+    border: 1px solid LinkText;
+  }
+}
+.fieldChapters {
+  position: relative;
+  isolation: isolate;
+  background: #122219;
+}
+
+/* Hold the final view of the canal behind the cards as the page scrolls. */
+.landedBackdrop {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  margin-bottom: -100dvh;
+  pointer-events: none;
+}
+
+.landedBackdrop picture, .landedBackdrop img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.journey[data-chapter="landed"] {
+  background: transparent;
+}
+
+/* At the end the backdrop is the same rendered camera frame. Keep it stationary
+   while the caption scrolls away, so the canal does not restart at the seam. */
+.journey[data-enhanced][data-settled] .viewer canvas,
+.journey[data-enhanced][data-settled] .viewer > picture { opacity: 0; }
+.journey[data-chapter="landed"] .viewer::after {
+  mask-image: linear-gradient(to bottom, black 82%, transparent);
+}
+
+/* The archive is optional. The primary scroll path ends at the same field. */
+.archive {
+  position: relative;
+  background: #15291f;
+  color: #f5f4e8;
+  font-family: var(--as-font-ui);
+}
+.archive > summary {
+  min-height: 56px;
+  padding: 1rem clamp(1.2rem, 4vw, 5rem);
+  border-block: 1px solid rgb(234 228 195 / 24%);
+  color: #e2e5d2;
+  cursor: pointer;
+}
+.archive > summary:hover { color: #fff2bf; }
+.results { color: var(--as-ink); }
+
+.ending {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: 100svh;
+  padding: max(3rem, 6vh) clamp(1.25rem, 6vw, 6.5rem) max(1rem, env(safe-area-inset-bottom));
+  background: linear-gradient(90deg, rgb(6 19 13 / 88%), rgb(6 20 14 / 62%) 42%, transparent 77%),
+    linear-gradient(0deg, rgb(5 15 11 / 80%), transparent 40%);
+  color: #f8f7ec;
+  font-family: var(--as-font-ui);
+}
+/* Let the field reappear beneath the closed archive as it scrolls away. */
+.archive:not([open]) + .ending::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(18svh, 9rem);
+  background: linear-gradient(#15291f, transparent);
+  pointer-events: none;
+}
+.endingCopy { position: relative; align-self: center; max-width: 32rem; }
+.endingCopy h2 {
+  margin: 0;
+  width: fit-content;
+  font-size: clamp(3.1rem, 6.2vw, 6.8rem);
+  font-weight: 650;
+  letter-spacing: -.045em;
+  line-height: 1.04;
+}
+.endingCopy .credit { margin-bottom: clamp(.7rem, 1.9vw, 2.25rem); }
+.endingCopy h2:focus-visible { outline-offset: .35rem; }
+.endingCopy p {
+  max-width: 29rem;
+  margin: 1.2rem 0 1.65rem;
+  color: #e3e8da;
+  font-size: clamp(1rem, 1.2vw, 1.2rem);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.accountActions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.accountActions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  min-height: 48px;
+  padding: .55rem 1.45rem;
+  border: 1px solid rgb(241 238 215 / 64%);
+  border-radius: 2rem;
+  background: rgb(9 28 21 / 65%);
+  color: #faf8e9;
+  font-weight: 650;
+}
+.accountActions a:first-child {
+  border-color: transparent;
+  background: var(--as-map-boundary);
+  color: var(--as-primary-strong);
+}
+.accountActions a:first-child:hover { background: #fff2bc; }
+.accountActions a:last-child:hover { background: #344938; }
+.endingFoot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  border-top: 1px solid rgb(242 238 217 / 40%);
+  color: #e2e6d8;
+  font-size: .85rem;
+}
+.endingFoot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: .25em; }
+@media (max-aspect-ratio: 1/1) {
+  .ending {
+    padding-top: 34svh;
+    background: linear-gradient(0deg, rgb(5 18 12 / 95%) 9%, rgb(5 18 12 / 76%) 43%, transparent 77%);
+  }
+  .endingCopy { padding-block: 2rem; }
+}
+@media (forced-colors: active) {
+  .accountActions a { border-color: LinkText; }
+}

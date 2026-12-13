@@ -12,12 +12,15 @@ import { apiFetch } from "../../../../../lib/api";
 import { useOrganizationPermission } from "../../../../../lib/permissions";
 import type { Farm, FieldBoundary, GeoJsonPolygon } from "../../../../../lib/types";
 
+type MapStatus = "loading" | "ready" | "error";
+
 export default function NewFieldPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const [name, setName] = useState("แปลง 1");
   const [geometry, setGeometry] = useState<GeoJsonPolygon | null>(null);
   const [pointCount, setPointCount] = useState(0);
+  const [mapStatus, setMapStatus] = useState<MapStatus>("loading");
 
   const farm = useQuery({
     queryKey: ["farm", params.id],
@@ -36,8 +39,17 @@ export default function NewFieldPage() {
   const saveState = useMemo(() => {
     if (!name.trim()) return "กรุณาตั้งชื่อแปลง";
     if (pointCount < 3) return `เพิ่มอีก ${3 - pointCount} จุดเพื่อสร้างขอบเขต`;
+    if (!geometry) return "แก้ไขเส้นขอบเขตที่ตัดกันก่อนบันทึก";
+    if (mapStatus === "loading") return "กำลังเตรียมแผนที่เพื่อแสดงขอบเขตก่อนบันทึก";
+    if (mapStatus === "error") return "ขอบเขตพร้อมบันทึกจากตัวอย่างพิกัด พื้นที่จะคำนวณโดยเซิร์ฟเวอร์";
     return "ขอบเขตพร้อมบันทึก พื้นที่จะคำนวณโดยเซิร์ฟเวอร์";
-  }, [name, pointCount]);
+  }, [geometry, mapStatus, name, pointCount]);
+
+  const canSave = Boolean(
+    geometry &&
+      name.trim() &&
+      (mapStatus === "ready" || mapStatus === "error")
+  );
 
   return (
     <PageShell>
@@ -120,14 +132,15 @@ export default function NewFieldPage() {
                 editable
                 onGeometryChange={setGeometry}
                 onPointCountChange={setPointCount}
+                onMapStatusChange={setMapStatus}
               />
             </div>
 
-            <div className="sticky bottom-3 z-30">
+            <div className="sticky bottom-3 z-30 [@media(max-height:520px)]:static">
               <div className="mx-auto flex max-w-4xl flex-col gap-3 rounded-[var(--as-radius-lg)] border border-[var(--as-border-strong)] bg-[var(--as-surface)] p-3 shadow-[var(--as-shadow-lg)] backdrop-blur sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-[var(--as-ink)]">
-                    {pointCount >= 3 && name.trim() ? "พร้อมบันทึกแปลง" : "ยังบันทึกไม่ได้"}
+                    {canSave ? "พร้อมบันทึกแปลง" : "ยังบันทึกไม่ได้"}
                   </p>
                   <p className="mt-1 text-xs text-[var(--as-ink-muted)]">{saveState}</p>
                 </div>
@@ -140,8 +153,10 @@ export default function NewFieldPage() {
                     size="lg"
                     isLoading={saveField.isPending}
                     loadingLabel="กำลังบันทึก…"
-                    disabled={!geometry || !name.trim()}
-                    onClick={() => saveField.mutate()}
+                    disabled={!canSave}
+                    onClick={() => {
+                      if (canSave) saveField.mutate();
+                    }}
                   >
                     บันทึกแปลง
                   </Button>

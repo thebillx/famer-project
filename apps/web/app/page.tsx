@@ -1,21 +1,18 @@
 import type { Metadata } from "next";
-import { CinematicJourney } from "../components/cinematic/CinematicJourney";
-import { LandingFooter, LandingSections } from "../components/landing/LandingSections";
+import { HomeFlight } from "../components/cinematic/HomeFlight";
+import { MaeHiaEvidence } from "../components/MaeHiaEvidence";
 import styles from "./landing.module.css";
 
 export const metadata: Metadata = {
-  title: "AgriScope Thailand | จากวงโคจรถึงแปลงจริง",
-  description: "มองเห็นความเปลี่ยนแปลงของแปลงเกษตร ผ่านภาพถ่ายดาวเทียม Sentinel-2 เพื่อช่วยจัดลำดับการลงพื้นที่ตรวจสอบ",
+  title: "AgriScope Thailand | ติดตามแปลงด้วยภาพดาวเทียม",
+  description: "วาดขอบแปลงบนแผนที่ แล้วเทียบภาพดาวเทียมคนละวัน เพื่อดูว่าแปลงของคุณเปลี่ยนไปอย่างไร",
 };
 
 export default function HomePage() {
   return (
     <div className={styles.page}>
-      <main id="main-content">
-        <CinematicJourney />
-        <LandingSections compact />
-      </main>
-      <LandingFooter compact />
+      <a href="#main-content" className={styles.skipLink}>ข้ามไปยังเนื้อหา</a>
+      <HomeFlight evidence={<MaeHiaEvidence readingAnchor="field-reading" />} />
     </div>
   );
 }

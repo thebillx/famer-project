@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 
-const LOGIN_FAILURE = "เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบข้อมูลและลองอีกครั้ง";
+const LOGIN_FAILURE = "เข้าสู่ระบบไม่สำเร็จ ตรวจสอบอีเมลและรหัสผ่านแล้วลองอีกครั้ง";
 const CSRF_UI_FIXTURE = "csrf-ui-fixture";
 const user = {
   id: "00000000-0000-0000-0000-000000000001",
@@ -41,6 +41,11 @@ const field = {
 
 function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+}
+
+function authModeButton(page: Page, name: "สมัครสมาชิก" | "เข้าสู่ระบบ") {
+  return page.getByRole("group", { name: "สมัครสมาชิกหรือเข้าสู่ระบบ", exact: true })
+    .getByRole("button", { name, exact: true });
 }
 
 async function mockWorkspace(page: Page, role = "viewer") {
@@ -107,11 +112,12 @@ test("global app colors are declared in the root token block", async () => {
   expect(rawColors).toEqual([]);
 });
 
-test("public auth frame is Thai-first, sample-safe, and separate from app navigation", async ({ page }) => {
+test("public auth frame is Thai-first, sample-safe, and separate from app navigation", async ({ page, baseURL }) => {
+  const appOrigin = new URL(baseURL!).origin;
   const offOriginRequests: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.origin !== "http://localhost:3000") offOriginRequests.push(request.url());
+    if (url.origin !== appOrigin) offOriginRequests.push(request.url());
   });
 
   await page.goto("/login");
@@ -120,11 +126,16 @@ test("public auth frame is Thai-first, sample-safe, and separate from app naviga
   await expect(page.locator(".as-sidebar")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "ฟาร์ม", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1, name: "สร้างบัญชี AgriScope" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "สร้างบัญชี" }).first()).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "เข้าสู่ระบบ" }).first()).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByText("ข้อมูลตัวอย่าง", { exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: "ภาพประกอบขอบเขตแปลงตัวอย่างบนพื้นผิวแผนที่" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "สมัครสมาชิก", exact: true })).toBeVisible();
+  await expect(authModeButton(page, "สมัครสมาชิก")).toHaveAttribute("aria-pressed", "true");
+  await expect(authModeButton(page, "เข้าสู่ระบบ")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("img", { name: "ภาพประกอบขอบเขตแปลงตัวอย่างบนพื้นผิวแผนที่" })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "รหัสผ่าน", exact: true })).toHaveAccessibleDescription(
+    "ใช้อย่างน้อย 12 ตัว โดยมีตัวพิมพ์ใหญ่ (A-Z) ตัวพิมพ์เล็ก (a-z) และตัวเลข (0-9) อย่างละ 1 ตัวขึ้นไป"
+  );
+  await expect(page.getByRole("textbox", { name: "ชื่อองค์กร", exact: true })).toHaveAccessibleDescription(
+    "ตั้งชื่อเองได้ เช่น นาริมคลอง"
+  );
   await expect(page.locator("main .as-auth-layout > :first-child")).toHaveClass(/as-auth-form-panel/);
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(248, 247, 239)");
   await expect(page.locator(".as-auth-modes")).toHaveCSS("background-color", "rgb(239, 238, 229)");
@@ -142,7 +153,7 @@ test("public auth frame is Thai-first, sample-safe, and separate from app naviga
 
 test("schema errors are inline, associated, and cleared when auth mode changes", async ({ page }) => {
   await page.goto("/login");
-  await page.locator("form").getByRole("button", { name: "สร้างบัญชี" }).click();
+  await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
 
   const email = page.getByRole("textbox", { name: "อีเมล", exact: true });
   const emailError = page.getByText("กรุณากรอกอีเมล", { exact: true });
@@ -152,11 +163,11 @@ test("schema errors are inline, associated, and cleared when auth mode changes",
   expect(describedBy).toBeTruthy();
   await expect(page.locator(`#${describedBy!.split(" ").at(-1)}`)).toHaveText("กรุณากรอกอีเมล");
 
-  await page.getByRole("button", { name: "เข้าสู่ระบบ" }).first().click();
-  await expect(page.getByRole("heading", { level: 1, name: "เข้าสู่ระบบ AgriScope" })).toBeVisible();
+  await authModeButton(page, "เข้าสู่ระบบ").click();
+  await expect(page.getByRole("heading", { level: 1, name: "เข้าสู่ระบบ", exact: true })).toBeVisible();
   await expect(emailError).toHaveCount(0);
-  await expect(page.getByText("อีเมลที่ใช้สมัครบัญชี", { exact: true })).toBeVisible();
-  await expect(page.getByText("กรอกรหัสผ่านของคุณ", { exact: true })).toBeVisible();
+  await expect(email).toHaveAttribute("autocomplete", "email");
+  await expect(page.getByRole("textbox", { name: "รหัสผ่าน", exact: true })).toHaveAttribute("autocomplete", "current-password");
 });
 
 test("login pending state prevents duplicate submit and failure copy stays generic", async ({ page }) => {
@@ -191,7 +202,7 @@ test("login pending state prevents duplicate submit and failure copy stays gener
   });
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "เข้าสู่ระบบ" }).first().click();
+  await authModeButton(page, "เข้าสู่ระบบ").click();
   await page.getByRole("textbox", { name: "อีเมล", exact: true }).fill("viewer@example.com");
   await page.getByRole("textbox", { name: "รหัสผ่าน", exact: true }).fill("StrongPassword123");
   const submit = page.locator("form button[type='submit']");
@@ -214,7 +225,7 @@ test("login pending state prevents duplicate submit and failure copy stays gener
   await expect(page.getByText("viewer@example.com does not exist")).toHaveCount(0);
   expect(requestPaths).toEqual(["/api/v1/auth/csrf", "/api/v1/auth/login"]);
 
-  await page.getByRole("button", { name: "สร้างบัญชี" }).first().click();
+  await authModeButton(page, "สมัครสมาชิก").click();
   await expect(page.getByText(LOGIN_FAILURE)).toHaveCount(0);
 });
 
@@ -223,10 +234,10 @@ test("auth controls meet target sizes and expose two-tone focus contrast", async
 
   const controls = [
     page.getByRole("link", { name: "AgriScope Thailand หน้าหลัก" }),
-    page.getByRole("button", { name: "สร้างบัญชี" }).first(),
-    page.getByRole("button", { name: "เข้าสู่ระบบ" }).first(),
+    authModeButton(page, "สมัครสมาชิก"),
+    authModeButton(page, "เข้าสู่ระบบ"),
     page.getByRole("textbox", { name: "อีเมล", exact: true }),
-    page.locator("form").getByRole("button", { name: "สร้างบัญชี" })
+    page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true })
   ];
   for (const control of controls) {
     const size = await targetSize(control);
@@ -234,7 +245,7 @@ test("auth controls meet target sizes and expose two-tone focus contrast", async
     expect(size.height).toBeGreaterThanOrEqual(44);
   }
 
-  const submit = page.locator("form").getByRole("button", { name: "สร้างบัญชี" });
+  const submit = page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true });
   await submit.focus();
   const primaryFocus = await submit.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -370,7 +381,7 @@ test("authenticated shell is Thai-first with one primary nav and a working skip 
   await expect(page.locator("main#main-content")).toHaveCount(1);
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(1);
   await expect(page.getByRole("link", { name: "ฟาร์ม", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("link", { name: /เข้าสู่ระบบ|สร้างบัญชี/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /เข้าสู่ระบบ|สมัครสมาชิก/ })).toHaveCount(0);
   await expect(page.locator(".as-sidebar")).toHaveCSS("width", "248px");
   await expectNoHorizontalOverflow(page);
 });
@@ -423,7 +434,9 @@ test("farm smoke routes retain active navigation and loading, permission, and er
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/farms/${farm.id}`);
   await expect(page.locator("main#main-content")).toHaveCount(1);
-  await expect(page.getByRole("link", { name: "ฟาร์ม", exact: true })).toHaveAttribute("aria-current", "page");
+  const farmsSection = page.getByRole("link", { name: "ฟาร์ม", exact: true });
+  await expect(farmsSection).toHaveAttribute("href", "/farms");
+  await expect(farmsSection).toHaveAttribute("aria-current", "location");
   await expect(page.getByText("ยังไม่มีขอบเขตแปลงที่บันทึกไว้")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
