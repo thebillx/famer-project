@@ -1,4 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { zonePlacement } from "../../apps/web/lib/fieldAttention";
+import type { GeoJsonMultiPolygon, GeoJsonPolygon } from "../../apps/web/lib/types";
 
 const user = {
   id: "00000000-0000-0000-0000-000000000001",
@@ -272,14 +274,16 @@ test("farm inspection overview prioritizes cached evidence across list map and i
   await page.goto(`/farms/${farm.id}`);
 
   const summary = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await expect(summary).toContainText("1 แปลงควรตรวจ");
+  await expect(summary).toContainText("A02 ควรไปดูก่อน");
   await expect(summary).toContainText("ผลเปรียบเทียบที่บันทึกไว้");
 
   const list = page.getByLabel("แปลงที่บันทึกไว้");
   await expect(list.locator("li").first()).toContainText("A02");
-  await expect(list.locator("li").first()).toContainText("ควรตรวจ · 0.75 ไร่");
+  await expect(list.locator("li").first()).toContainText("ควรไปดู · 0.75 ไร่");
   await expect(page.getByRole("button", { name: /A02/ })).toHaveAttribute("data-inspection-priority", "true");
-  await expect(page.getByRole("button", { name: /A01/ })).toContainText("มีผลเปรียบเทียบ");
+  await expect(page.getByRole("button", { name: /A01/ })).toContainText("ยังไม่ต้องไปดู");
+  await expect(page.getByLabel("ความหมายของสีขอบแปลง")).toContainText(["ควรไปดู"]);
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "1");
 
   await page.getByRole("button", { name: /A02/ }).click();
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-priority", "true");
@@ -299,12 +303,262 @@ test("farm inspection overview prioritizes cached evidence across list map and i
   );
 });
 
+test("insufficient evidence never reads as a field to visit and duplicate names are flagged", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const sameName = fields.map((field) => ({ ...field, name: "แปลงเหนือ" }));
+  await mockWorkspace(page, {
+    fieldsResponse: sameName,
+    inspectionResponse: [
+      {
+        field_id: fields[0].id, status: "NOT_ASSESSABLE", needs_inspection: false,
+        latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.4,
+        previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.6,
+        ndvi_delta: null, direction: null, changed_area_rai: null, common_support_ratio: 0.2
+      },
+      {
+        field_id: fields[1].id, status: "FIRST_OBSERVATION", needs_inspection: false,
+        latest_observation_id: "10000000-0000-0000-0000-000000000003", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.5,
+        previous_observation_id: null, previous_acquired_at: null, previous_ndvi_mean: null,
+        ndvi_delta: null, direction: null, changed_area_rai: null, common_support_ratio: null
+      }
+    ]
+  });
+  await page.goto(`/farms/${farm.id}`);
+
+  const summary = page.getByLabel("สรุปพื้นที่ควรตรวจ");
+  await expect(summary).toContainText("ยังไม่มีแปลงที่ต้องไปดู");
+  await expect(summary).not.toContainText("ควรไปดูก่อน");
+  const list = page.getByLabel("แปลงที่บันทึกไว้");
+  await expect(list.locator('[data-attention="attention"]')).toHaveCount(0);
+  await expect(list.locator('[data-attention="insufficient"]')).toContainText("ข้อมูลยังไม่พอ");
+  await expect(list.locator('[data-attention="awaiting"]')).toContainText("รอข้อมูลเปรียบเทียบ");
+  await expect(list.getByText("ชื่อซ้ำ")).toHaveCount(2);
+  await expect(page.getByText("มีชื่อแปลงซ้ำกัน")).toBeVisible();
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "0");
+});
+
+test("server status alone decides which fields to visit, in list order", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const needs = {
+    latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
+    previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
+    ndvi_delta: -0.15, direction: "decreased", common_support_ratio: 0.82, status: "NEEDS_INSPECTION"
+  };
+  await mockWorkspace(page, {
+    inspectionResponse: [
+      // needs_inspection disagrees with status on purpose; status must win everywhere.
+      { ...needs, field_id: fields[0].id, needs_inspection: false, changed_area_rai: 0.5 },
+      { ...needs, field_id: fields[1].id, needs_inspection: true, changed_area_rai: 0.9 }
+    ]
+  });
+  await page.goto(`/farms/${farm.id}`);
+
+  const summary = page.getByLabel("สรุปพื้นที่ควรตรวจ");
+  await expect(summary).toContainText("A02 ควรไปดูก่อน");
+  await expect(summary).toContainText("และอีก 1 แปลงที่ควรไปดู");
+  const rows = page.getByLabel("แปลงที่บันทึกไว้").locator("li");
+  await expect(rows.first()).toContainText("A02");
+  await expect(rows.nth(1)).toContainText("ควรไปดู · 0.50 ไร่");
+  await expect(page.getByRole("button", { name: /A01/ })).toHaveAttribute("data-inspection-priority", "true");
+  await expect(page.getByRole("button", { name: /A02/ })).toHaveAttribute("data-inspection-priority", "true");
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "2");
+});
+
+test("phone legend stacks under a wrapping farm name and follows the bottom sheet", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockWorkspace(page, {
+    inspectionResponse: fields.map((field, index) => ({
+      field_id: field.id, status: index ? "NEEDS_INSPECTION" : "MEASURED", needs_inspection: Boolean(index),
+      latest_observation_id: null, latest_acquired_at: null, latest_ndvi_mean: null,
+      previous_observation_id: null, previous_acquired_at: null, previous_ndvi_mean: null,
+      ndvi_delta: null, direction: null, changed_area_rai: null, common_support_ratio: null
+    }))
+  });
+  await page.route(`http://localhost:8000/api/v1/farms/${farm.id}`, (route) =>
+    json(route, { ...farm, name: "สวนสาธิตเกษตรผสมผสานริมลำน้ำแม่ข่าตอนบนฝั่งตะวันออกของอำเภอเมืองเชียงใหม่" })
+  );
+  await page.goto(`/farms/${farm.id}`);
+
+  const legend = page.getByLabel("ความหมายของสีขอบแปลง");
+  const context = page.getByLabel("บริบทพื้นที่บนแผนที่");
+  await expect(legend).toBeVisible();
+  const [contextBox, legendBox] = [await context.boundingBox(), await legend.boundingBox()];
+  expect(contextBox!.height).toBeGreaterThan(50);
+  expect(legendBox!.y).toBeGreaterThanOrEqual(contextBox!.y + contextBox!.height);
+
+  await page.getByRole("button", { name: /A02/ }).click();
+  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
+  await expect(legend).toBeHidden();
+
+  await page.getByRole("searchbox").focus();
+  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeHidden();
+  await expect(legend).toBeVisible();
+});
+
+test("farm map draws the measured change zone inside fields to visit, and only there", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const pair = {
+    previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
+    latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
+    ndvi_delta: -0.15, direction: "decreased", common_support_ratio: 0.82
+  };
+  await mockWorkspace(page, {
+    inspectionResponse: [
+      { ...pair, field_id: fields[1].id, status: "NEEDS_INSPECTION", needs_inspection: true, changed_area_rai: 0.75 },
+      { ...pair, field_id: fields[0].id, status: "MEASURED", needs_inspection: false, changed_area_rai: 0 }
+    ]
+  });
+  const changeRequests: string[] = [];
+  await page.route("http://localhost:8000/api/v1/fields/*/change?*", (route) => {
+    const url = new URL(route.request().url());
+    changeRequests.push(url.pathname + url.search);
+    return json(route, {
+      field_id: fields[1].id,
+      before_observation_id: url.searchParams.get("before"),
+      after_observation_id: url.searchParams.get("after"),
+      algorithm_version: "ndvi-change-v1", geometry_hash: "hash",
+      before_observation_ndvi_mean: 0.57, after_observation_ndvi_mean: 0.42,
+      before_ndvi: 0.57, after_ndvi: 0.42, ndvi_delta: -0.15,
+      changed_area_sqm: 1200, changed_area_rai: 0.75, threshold: -0.1,
+      highlight_semantics: "NDVI_DECREASE_AT_OR_BELOW_THRESHOLD", status: "USABLE",
+      support: { common_valid_pixel_count: 40, field_grid_pixel_count: 48, common_support_ratio: 0.83, minimum_required_ratio: 0.5, policy_version: "v1", denominator: "FIELD_GRID_PIXEL_CENTERS" },
+      geometry: { type: "MultiPolygon", coordinates: [[[[98.996, 18.792], [98.998, 18.792], [98.998, 18.794], [98.996, 18.794], [98.996, 18.792]]]] }
+    });
+  });
+  await page.goto(`/farms/${farm.id}`);
+
+  const map = page.getByLabel("Field map");
+  await expect(map).toHaveAttribute("data-change-zone-count", "1");
+  await expect(map).toHaveAttribute("data-change-zone-layer", "true");
+  await expect(page.getByLabel("ความหมายของสีขอบแปลง")).toContainText("จุดที่ความเขียวลดลง");
+  await page.getByRole("button", { name: /A02/ }).click();
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await expect(verdict).toHaveAttribute("data-attention", "attention");
+  await expect(verdict.getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeVisible();
+  await expect(verdict).toContainText("0.75 ไร่ จากทั้งแปลง 3.40 ไร่");
+  await expect(verdict.locator("[data-zone-state]")).toHaveAttribute("data-zone-state", "ready");
+  await expect(verdict.locator("[data-zone-state] strong")).toHaveText("ด้านตะวันออก");
+  await page.getByRole("button", { name: "สลับชื่อแปลงบนแผนที่" }).click();
+  await expect(page.locator('[data-field-names="hidden"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "แสดงชื่อแปลงบนแผนที่" }).click();
+  await expect(page.locator('[data-field-names="shown"]')).toHaveCount(1);
+  await expect(verdict).toContainText("พื้นที่สีส้มบนแผนที่");
+  await expect(verdict).not.toContainText("โรค");
+  await expect(verdict).not.toContainText("สาเหตุ");
+  await page.getByRole("button", { name: "ปิดรายละเอียดแปลง" }).click();
+  await page.getByRole("button", { name: /A01/ }).click();
+  await expect(page.getByLabel("สรุปแปลงนี้").getByRole("heading", { name: "ยังไม่ต้องไปดู" })).toBeVisible();
+  await expect(page.getByLabel("สรุปแปลงนี้")).not.toContainText("ไปดูที่");
+  expect(changeRequests).toEqual([
+    `/api/v1/fields/${fields[1].id}/change?before=10000000-0000-0000-0000-000000000001&after=10000000-0000-0000-0000-000000000002`
+  ]);
+});
+
+test("verdict copy states only what each non-actionable status establishes", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const empty = {
+    previous_observation_id: null, previous_acquired_at: null, previous_ndvi_mean: null,
+    latest_observation_id: null, latest_acquired_at: null, latest_ndvi_mean: null,
+    ndvi_delta: null, direction: null, changed_area_rai: null, common_support_ratio: null
+  };
+  await mockWorkspace(page, {
+    inspectionResponse: [
+      {
+        ...empty, field_id: fields[1].id, status: "NOT_ASSESSABLE", needs_inspection: false,
+        previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z",
+        latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z"
+      },
+      { ...empty, field_id: fields[0].id, status: "NO_ANALYSIS", needs_inspection: false }
+    ]
+  });
+  await page.goto(`/farms/${farm.id}`);
+
+  await page.getByRole("button", { name: /A02/ }).click();
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await expect(verdict).toHaveAttribute("data-attention", "insufficient");
+  await expect(verdict.getByRole("heading", { name: "ยังบอกไม่ได้" })).toBeVisible();
+  for (const unsupported of ["พื้นที่", "ภาพถัดไป", "เมฆ", "ไปดูที่"]) await expect(verdict).not.toContainText(unsupported);
+
+  await page.getByRole("button", { name: /A01/ }).click();
+  await expect(verdict).toHaveAttribute("data-attention", "awaiting");
+  await expect(verdict.getByRole("heading", { name: "ยังไม่มีผลวัด" })).toBeVisible();
+  for (const unsupported of ["ภาพครั้งถัดไป", "สองวัน", "ไปดูที่"]) await expect(verdict).not.toContainText(unsupported);
+});
+
+test("each field keeps its own zone state: one ready, one failed", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const pair = {
+    previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
+    latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
+    ndvi_delta: -0.15, direction: "decreased", common_support_ratio: 0.82
+  };
+  await mockWorkspace(page, {
+    inspectionResponse: [
+      { ...pair, field_id: fields[1].id, status: "NEEDS_INSPECTION", needs_inspection: true, changed_area_rai: 0.75 },
+      { ...pair, field_id: fields[0].id, status: "NEEDS_INSPECTION", needs_inspection: true, changed_area_rai: 0.2 }
+    ]
+  });
+  await page.route("http://localhost:8000/api/v1/fields/*/change?*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.includes(fields[0].id)) {
+      return json(route, { error: { code: "change_unavailable", message: "temporary" } }, 503);
+    }
+    return json(route, {
+      field_id: fields[1].id,
+      before_observation_id: url.searchParams.get("before"),
+      after_observation_id: url.searchParams.get("after"),
+      status: "USABLE", changed_area_rai: 0.75,
+      geometry: { type: "MultiPolygon", coordinates: [[[[98.996, 18.792], [98.998, 18.792], [98.998, 18.794], [98.996, 18.794], [98.996, 18.792]]]] }
+    });
+  });
+  await page.goto(`/farms/${farm.id}`);
+
+  const map = page.getByLabel("Field map");
+  await expect(map).toHaveAttribute("data-change-zone-count", "1");
+  await page.getByRole("button", { name: /A01/ }).click();
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await expect(verdict.locator("[data-zone-state]")).toHaveAttribute("data-zone-state", "error");
+  await expect(verdict).toContainText("ยังโหลดตำแหน่งจุดที่ลดลงไม่ได้");
+  await page.getByRole("button", { name: /A02/ }).click();
+  await expect(verdict.locator("[data-zone-state]")).toHaveAttribute("data-zone-state", "ready");
+  await expect(verdict.locator("[data-zone-state] strong")).toHaveText("ด้านตะวันออก");
+});
+
+test("a change result for another observation pair draws no zone", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page, {
+    inspectionResponse: [{
+      field_id: fields[1].id, status: "NEEDS_INSPECTION", needs_inspection: true, changed_area_rai: 0.75,
+      previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
+      latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
+      ndvi_delta: -0.15, direction: "decreased", common_support_ratio: 0.82
+    }]
+  });
+  await page.route("http://localhost:8000/api/v1/fields/*/change?*", (route) => json(route, {
+    field_id: fields[1].id,
+    before_observation_id: "10000000-0000-0000-0000-000000000009",
+    after_observation_id: "10000000-0000-0000-0000-000000000002",
+    status: "USABLE", changed_area_rai: 0.75,
+    geometry: { type: "MultiPolygon", coordinates: [[[[98.996, 18.792], [98.998, 18.792], [98.998, 18.794], [98.996, 18.792]]]] }
+  }));
+  await page.goto(`/farms/${farm.id}`);
+
+  const map = page.getByLabel("Field map");
+  await expect(map).toHaveAttribute("data-priority-field-count", "1");
+  await expect(map).toHaveAttribute("data-change-zone-count", "0");
+  await expect(page.getByLabel("ความหมายของสีขอบแปลง")).not.toContainText("จุดที่ความเขียวลดลง");
+  await page.getByRole("button", { name: /A02/ }).click();
+  await expect(page.getByLabel("สรุปแปลงนี้").locator("[data-zone-state]")).toHaveAttribute("data-zone-state", "missing");
+  await expect(page.getByLabel("สรุปแปลงนี้")).toContainText("ยังระบุตำแหน่งในแปลงไม่ได้");
+});
+
 test("inspection overview failure keeps farm geometry usable", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page, { inspectionError: true });
   await page.goto(`/farms/${farm.id}`);
   await expect(page.getByLabel("Field map")).toBeVisible();
   await expect(page.getByText("โหลดสถานะพื้นที่ควรตรวจไม่สำเร็จ")).toBeVisible();
+  await expect(page.getByLabel("ความหมายของสีขอบแปลง")).toHaveCount(0);
   await page.getByRole("button", { name: /A02/ }).click();
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
   await expect(page.getByLabel("แนวโน้มล่าสุด")).toContainText("ยังอ่านหลักฐานรวมไม่ได้");
@@ -774,4 +1028,51 @@ test("real cached Sentinel-2 demo is labelled real and hides live-provider actio
   await expect(inspector.getByRole("button", { name: "ดูสรุป NDVI" })).toHaveCount(0);
   await expect(inspector).toContainText("ไม่ใช่ขอบเขตกรรมสิทธิ์หรือข้อมูลเจ้าของที่ดิน");
   expect(providerRequests).toEqual([]);
+});
+
+// zonePlacement: a 10 x 10 unit field; x grows east, y grows north (GeoJSON lon/lat order).
+const placementField: GeoJsonPolygon = { type: "Polygon", coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]] };
+
+/** A closed 1 x 1 square whose vertex mean is (x + 0.5, y + 0.5). */
+const square = (x: number, y: number) => [[[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1], [x, y]]];
+const placementZone = (...parts: number[][][][]): GeoJsonMultiPolygon => ({ type: "MultiPolygon", coordinates: parts });
+
+test("zone placement names the side of the field each part sits in", () => {
+  expect(zonePlacement(placementField, placementZone(square(4.5, 8)))).toEqual(["ด้านเหนือ"]);
+  expect(zonePlacement(placementField, placementZone(square(4.5, 1)))).toEqual(["ด้านใต้"]);
+  expect(zonePlacement(placementField, placementZone(square(8, 4.5)))).toEqual(["ด้านตะวันออก"]);
+  expect(zonePlacement(placementField, placementZone(square(1, 4.5)))).toEqual(["ด้านตะวันตก"]);
+  expect(zonePlacement(placementField, placementZone(square(8, 8)))).toEqual(["มุมตะวันออกเฉียงเหนือ"]);
+  expect(zonePlacement(placementField, placementZone(square(1, 8)))).toEqual(["มุมตะวันตกเฉียงเหนือ"]);
+  expect(zonePlacement(placementField, placementZone(square(8, 1)))).toEqual(["มุมตะวันออกเฉียงใต้"]);
+  expect(zonePlacement(placementField, placementZone(square(1, 1)))).toEqual(["มุมตะวันตกเฉียงใต้"]);
+});
+
+test("zone placement keeps a dead band of 0.17 of the field around the centre", () => {
+  expect(zonePlacement(placementField, placementZone(square(4.5, 4.5)))).toEqual(["กลางแปลง"]);
+  // Centre x = 6.6 -> 0.16 east of the middle: still the centre.
+  expect(zonePlacement(placementField, placementZone(square(6.1, 4.5)))).toEqual(["กลางแปลง"]);
+  // Centre x = 6.8 -> 0.18 east of the middle: east.
+  expect(zonePlacement(placementField, placementZone(square(6.3, 4.5)))).toEqual(["ด้านตะวันออก"]);
+  // Centre y = 3.2 -> 0.18 south of the middle: south.
+  expect(zonePlacement(placementField, placementZone(square(4.5, 2.7)))).toEqual(["ด้านใต้"]);
+});
+
+test("zone placement lists each distinct side once, in polygon order", () => {
+  expect(zonePlacement(placementField, placementZone(square(8, 4.5), square(1, 1), square(8.5, 4)))).toEqual([
+    "ด้านตะวันออก",
+    "มุมตะวันตกเฉียงใต้"
+  ]);
+});
+
+test("zone placement ignores the repeated closing vertex", () => {
+  // Without dropping the closing vertex, the mean of this triangle-ish ring would shift west.
+  const ring = [[[9, 4], [10, 5], [9, 6], [9, 4]]];
+  expect(zonePlacement(placementField, placementZone(ring))).toEqual(["ด้านตะวันออก"]);
+});
+
+test("zone placement returns nothing for a degenerate field", () => {
+  const flat: GeoJsonPolygon = { type: "Polygon", coordinates: [[[0, 0], [10, 0], [0, 0]]] };
+  expect(zonePlacement(flat, placementZone(square(4.5, 4.5)))).toEqual([]);
+  expect(zonePlacement({ type: "Polygon", coordinates: [] }, placementZone(square(4.5, 4.5)))).toEqual([]);
 });

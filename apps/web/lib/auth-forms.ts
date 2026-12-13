@@ -11,7 +11,8 @@ const TENANT_QUERY_ROOTS = new Set([
   "fields",
   "field",
   "satellite-latest",
-  "observations"
+  "observations",
+  "field-change"
 ]);
 
 export const emailSchema = z.string().trim().min(1, "กรุณากรอกอีเมล").email("กรุณากรอกอีเมลให้ถูกต้อง");

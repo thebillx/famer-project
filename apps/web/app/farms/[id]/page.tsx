@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -10,11 +10,15 @@ import { FarmOverviewMap } from "../../../components/FarmOverviewMap";
 import { MapWorkspaceShell, mapWorkspaceStyles as styles } from "../../../components/MapWorkspaceShell";
 import { SatelliteStatusCard } from "../../../components/SatelliteStatusCard";
 import { ApiError, apiFetch } from "../../../lib/api";
+import { duplicateNameFieldIds, fieldAttention, fieldAttentionLabel, zonePlacement, type FieldAttention } from "../../../lib/fieldAttention";
 import { useOrganizationPermission } from "../../../lib/permissions";
-import type { Farm, FarmInspectionOverviewItem, FieldBoundary, SatelliteLatest, User } from "../../../lib/types";
+import type { ChangeZone } from "../../../components/FarmOverviewMap";
+import type { Farm, FarmInspectionOverviewItem, FieldBoundary, FieldChange, SatelliteLatest, User } from "../../../lib/types";
 
 const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
 const DEFAULT_SELECTION_KEY = ["farm-default-selection-used"] as const;
+/** Upper bound on per-field change requests one farm map makes; the rest keep their outline only. */
+const MAX_ZONE_FIELDS = 12;
 const TENANT_QUERY_ROOTS = new Set([
   "current-user",
   "farms",
@@ -25,7 +29,8 @@ const TENANT_QUERY_ROOTS = new Set([
   "organization-members",
   "satellite-latest",
   "observations",
-  "farm-inspection-overview"
+  "farm-inspection-overview",
+  "field-change"
 ]);
 
 function isTerminalAuthError(error: unknown): error is ApiError {
@@ -42,17 +47,6 @@ const INSPECTION_RANK: Record<FarmInspectionOverviewItem["status"], number> = {
 
 const thaiDate = (value: string) =>
   new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
-
-function inspectionListLabel(item: FarmInspectionOverviewItem | undefined) {
-  if (!item) return "กำลังอ่านหลักฐาน…";
-  if (item.status === "NEEDS_INSPECTION") {
-    return item.changed_area_rai === null ? "ควรตรวจ" : "ควรตรวจ · " + item.changed_area_rai.toFixed(2) + " ไร่";
-  }
-  if (item.status === "MEASURED") return "มีผลเปรียบเทียบ";
-  if (item.status === "NOT_ASSESSABLE") return "ข้อมูลยังไม่พอ";
-  if (item.status === "FIRST_OBSERVATION") return "รอข้อมูลเปรียบเทียบ";
-  return "รอข้อมูล";
-}
 
 function inspectionTitle(item: FarmInspectionOverviewItem | undefined) {
   if (!item) return "กำลังอ่านหลักฐานล่าสุด…";
@@ -98,6 +92,71 @@ function inspectionDetail(item: FarmInspectionOverviewItem | undefined) {
     : "";
   return dates + " · เทียบเฉพาะพื้นที่ที่วัดได้ทั้งสองวัน" + area;
 }
+type ZoneState = "loading" | "ready" | "missing" | "error";
+
+/** The plain-language answer at the top of the field panel: go or not, where, and what to look at. */
+function FieldVerdict({
+  attention,
+  item,
+  field,
+  zone,
+  zoneState
+}: {
+  attention: FieldAttention;
+  item: FarmInspectionOverviewItem | undefined;
+  field: FieldBoundary;
+  zone: ChangeZone | undefined;
+  zoneState: ZoneState;
+}) {
+  if (attention === "pending") return null;
+  const places = zone ? zonePlacement(field.geometry, zone.geometry) : [];
+  const areaRai = zone?.areaRai ?? item?.changed_area_rai ?? null;
+  const copy = {
+    attention: {
+      title: "ควรไปดูแปลงนี้",
+      body: areaRai === null
+        ? "ความเขียวของพืชลดลงถึงเกณฑ์ระหว่างภาพสองวันล่าสุด"
+        : `ความเขียวของพืชลดลงถึงเกณฑ์ ${areaRai.toFixed(2)} ไร่ จากทั้งแปลง ${field.area_rai} ไร่`
+    },
+    clear: { title: "ยังไม่ต้องไปดู", body: "ความเขียวของพืชไม่ได้ลดลงถึงเกณฑ์ระหว่างภาพสองวันล่าสุด" },
+    insufficient: { title: "ยังบอกไม่ได้", body: "ผลเปรียบเทียบล่าสุดยังใช้ตัดสินไม่ได้ จึงยังบอกไม่ได้ว่าควรไปดูไหม" },
+    // FIRST_OBSERVATION and NO_ANALYSIS share an attention value but not a meaning.
+    awaiting: item?.status === "FIRST_OBSERVATION"
+      ? { title: "ยังไม่มีคู่เปรียบเทียบ", body: "มีผลวัดที่บันทึกไว้หนึ่งครั้ง ต้องมีผลวัดสองครั้งจึงจะบอกได้ว่าควรไปดูไหม" }
+      : { title: "ยังไม่มีผลวัด", body: "ยังไม่มีผลวัดความเขียวที่บันทึกไว้สำหรับขอบเขตแปลงนี้" }
+  }[attention];
+  return (
+    <section className={styles.verdict} data-attention={attention} aria-label="สรุปแปลงนี้">
+      <h3>{copy.title}</h3>
+      <p>{copy.body}</p>
+      {attention === "attention" ? (
+        <>
+          <p className={styles.verdictWhere} data-zone-state={places.length ? "ready" : zoneState === "ready" ? "missing" : zoneState}>
+            <span>ไปดูที่</span>
+            <strong>
+              {places.length
+                ? places.join(" และ ")
+                : zoneState === "loading"
+                  ? "กำลังหาจุดที่ลดลง…"
+                  : zoneState === "error"
+                    ? "ยังโหลดตำแหน่งจุดที่ลดลงไม่ได้"
+                    : "ยังระบุตำแหน่งในแปลงไม่ได้"}
+            </strong>
+            {places.length ? <small>พื้นที่สีส้มบนแผนที่</small> : null}
+          </p>
+          <div className={styles.verdictSteps}>
+            <span>เมื่อไปถึง</span>
+            <ol>
+              <li>ดูว่าต้นตรงจุดนั้นต่างจากส่วนอื่นของแปลงอย่างไร</li>
+              <li>ถ่ายรูปไว้ เพื่อเทียบกับภาพรอบหน้า</li>
+            </ol>
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 export default function FarmDetailPage() {
   const params = useParams<{ id: string }>();
   const queryClient = useQueryClient();
@@ -150,10 +209,67 @@ export default function FarmDetailPage() {
       return left.name.localeCompare(right.name, "th-TH");
     });
   }, [fields.data, fields.isSuccess, inspectionByField, inspectionOverview.isSuccess]);
+  // One source of truth for "visit this field": the server status, mapped once.
+  const attentionByFieldId = useMemo(() => {
+    const entries: Record<string, FieldAttention> = {};
+    for (const field of fields.data ?? []) entries[field.id] = fieldAttention(inspectionByField.get(field.id));
+    return entries;
+  }, [fields.data, inspectionByField]);
   const priorityFieldIds = useMemo(
-    () => (inspectionOverview.data ?? []).filter((item) => item.needs_inspection).map((item) => item.field_id),
-    [inspectionOverview.data]
+    () => orderedFields.filter((field) => attentionByFieldId[field.id] === "attention").map((field) => field.id),
+    [attentionByFieldId, orderedFields]
   );
+  const duplicateNameIds = useMemo(() => duplicateNameFieldIds(fields.data ?? []), [fields.data]);
+  const firstPriorityName = fields.data?.find((field) => field.id === priorityFieldIds[0])?.name;
+  // Where inside each field to look: the server's cached changed-area polygons for the latest pair.
+  const zoneTargets = useMemo(() => priorityFieldIds
+    .map((fieldId) => inspectionByField.get(fieldId))
+    .filter((item): item is FarmInspectionOverviewItem & { previous_observation_id: string; latest_observation_id: string } =>
+      Boolean(item?.previous_observation_id && item.latest_observation_id))
+    .slice(0, MAX_ZONE_FIELDS), [inspectionByField, priorityFieldIds]);
+  const combineZones = useCallback((results: UseQueryResult<FieldChange>[]) => {
+    const zones: ChangeZone[] = [];
+    // One state per requested field, so a slow or failed field never speaks for another.
+    const states: Record<string, ZoneState> = {};
+    results.forEach((result, index) => {
+      const target = zoneTargets[index];
+      if (!target) return;
+      const change = result.data;
+      if (result.isError) {
+        states[target.field_id] = "error";
+      } else if (!change) {
+        states[target.field_id] = "loading";
+      } else if (
+        change.field_id === target.field_id
+        && change.before_observation_id === target.previous_observation_id
+        && change.after_observation_id === target.latest_observation_id
+        && change.status === "USABLE"
+        && change.geometry
+      ) {
+        zones.push({ fieldId: change.field_id, geometry: change.geometry, areaRai: change.changed_area_rai });
+        states[target.field_id] = "ready";
+      } else {
+        states[target.field_id] = "missing";
+      }
+    });
+    return { zones, states, errors: results.map((result) => result.error).filter(Boolean) };
+  }, [zoneTargets]);
+  const changeZones = useQueries({
+    queries: zoneTargets.map((target) => ({
+      queryKey: ["field-change", identity.data?.id, target.field_id, target.previous_observation_id, target.latest_observation_id],
+      queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch<FieldChange>(
+        `/api/v1/fields/${target.field_id}/change?${new URLSearchParams({
+          before: target.previous_observation_id,
+          after: target.latest_observation_id
+        })}`,
+        { signal }
+      ),
+      enabled: identitySettled,
+      retry: false,
+      staleTime: 5 * 60_000
+    })),
+    combine: combineZones
+  });
   const evidenceFieldCount = useMemo(
     () => (inspectionOverview.data ?? []).filter((item) => item.status !== "NO_ANALYSIS").length,
     [inspectionOverview.data]
@@ -162,6 +278,9 @@ export default function FarmDetailPage() {
     ? fields.data.find((field) => field.id === selectedFieldId) ?? null
     : null;
   const selectedInspection = selectedField ? inspectionByField.get(selectedField.id) : undefined;
+  const selectedZone = selectedField ? changeZones.zones.find((zone) => zone.fieldId === selectedField.id) : undefined;
+  // Fields never requested (no observation pair, or past the request cap) have no zone to wait for.
+  const selectedZoneState: ZoneState = selectedField ? changeZones.states[selectedField.id] ?? "missing" : "missing";
   const selectedComparisonHref = selectedInspection?.latest_observation_id && selectedInspection.previous_observation_id
     && (selectedInspection.status === "MEASURED" || selectedInspection.status === "NEEDS_INSPECTION")
     ? `/fields/${selectedField?.id}/compare?before=${selectedInspection.previous_observation_id}&after=${selectedInspection.latest_observation_id}`
@@ -183,7 +302,7 @@ export default function FarmDetailPage() {
     && satelliteLatest.data.acquisition.provider === "agriscope-demo"
     && selectedInspection?.latest_acquired_at
     && Date.parse(satelliteLatest.data.acquisition.acquired_at) === Date.parse(selectedInspection.latest_acquired_at);
-  const terminalAuth = satelliteTerminalAuth || [identity.error, farm.error, fields.error, permission.error, satelliteLatest.error, inspectionOverview.error].some(isTerminalAuthError);
+  const terminalAuth = satelliteTerminalAuth || [identity.error, farm.error, fields.error, permission.error, satelliteLatest.error, inspectionOverview.error, ...changeZones.errors].some(isTerminalAuthError);
   const accountLabel = identitySettled && !terminalAuth
     ? identity.data.display_name
     : "บัญชีของฉัน";
@@ -335,15 +454,17 @@ export default function FarmDetailPage() {
                 <span className={styles.eyebrow}>ภาพรวมล่าสุด</span>
                 <strong>
                   {priorityFieldIds.length
-                    ? `${priorityFieldIds.length} แปลงควรตรวจ`
+                    ? `${firstPriorityName} ควรไปดูก่อน`
                     : evidenceFieldCount
-                      ? "ยังไม่มีแปลงที่เข้าเกณฑ์ควรตรวจ"
+                      ? "ยังไม่มีแปลงที่ต้องไปดู"
                       : "ยังไม่มีผลวัดสำหรับจัดลำดับ"}
                 </strong>
                 <p>
-                  {priorityFieldIds.length
-                    ? "ระบบจัดลำดับจากผลเปรียบเทียบที่บันทึกไว้ แตะรายการด้านล่างเพื่อดูรายละเอียด"
-                    : "สถานะนี้อ้างอิงเฉพาะข้อมูลภาพและผลวัดที่บันทึกไว้ในระบบ"}
+                  {priorityFieldIds.length > 1
+                    ? `และอีก ${priorityFieldIds.length - 1} แปลงที่ควรไปดู · จัดลำดับจากผลเปรียบเทียบที่บันทึกไว้`
+                    : priorityFieldIds.length
+                      ? "จัดลำดับจากผลเปรียบเทียบที่บันทึกไว้ แตะแปลงเพื่อดูรายละเอียด"
+                      : "สถานะนี้อ้างอิงเฉพาะข้อมูลภาพและผลวัดที่บันทึกไว้ในระบบ"}
                 </p>
               </section>
             ) : null}
@@ -394,16 +515,20 @@ export default function FarmDetailPage() {
                         type="button"
                         className={styles.fieldButton}
                         aria-pressed={active}
-                        data-inspection-priority={evidence?.needs_inspection ? "true" : "false"}
+                        data-inspection-priority={attentionByFieldId[field.id] === "attention" ? "true" : "false"}
                         onClick={() => selectField(field.id)}
                       >
-                        <span className={styles.fieldName}>{field.name}</span>
+                        <span className={styles.fieldName}>
+                          {field.name}
+                          {duplicateNameIds.has(field.id) ? <span className={styles.duplicateName}>ชื่อซ้ำ</span> : null}
+                        </span>
                         <span className={styles.fieldState}>{field.area_rai} ไร่</span>
                         <span
                           className={styles.fieldEvidence}
                           data-inspection-status={evidence?.status ?? "LOADING"}
+                          data-attention={attentionByFieldId[field.id] ?? "pending"}
                         >
-                          {inspectionListLabel(evidence)}
+                          {fieldAttentionLabel(evidence)}
                         </span>
                       </button>
                       <Link
@@ -417,6 +542,9 @@ export default function FarmDetailPage() {
                   );
                 })}
               </ul>
+            ) : null}
+            {duplicateNameIds.size ? (
+              <p className={styles.duplicateNote}>มีชื่อแปลงซ้ำกัน ตั้งชื่อให้ต่างกันจะช่วยไม่ให้ไปผิดแปลง</p>
             ) : null}
             {!fields.isPending && !fields.isError && fields.data?.length && !visibleFields.length ? (
               <p className={styles.meta}>ไม่พบแปลงที่ตรงกับคำค้น</p>
@@ -454,7 +582,8 @@ export default function FarmDetailPage() {
                 onSelect={selectField}
                 ariaLabel="Field map"
                 visibleFieldIds={filteredFieldIds}
-                priorityFieldIds={priorityFieldIds}
+                fieldAttention={inspectionOverview.isSuccess ? attentionByFieldId : undefined}
+                changeZones={changeZones.zones}
                 contextLabel={selectedField ? undefined : farm.data.name}
                 contextDetail={
                   selectedField
@@ -493,6 +622,15 @@ export default function FarmDetailPage() {
               <p className={styles.eyebrow}>แปลงที่เลือก</p>
               <h2 className={styles.title}>{selectedField.name}</h2>
               <p className={styles.meta}>{farm.data.name} · {selectedField.area_rai} ไร่</p>
+              {inspectionOverview.isSuccess ? (
+                <FieldVerdict
+                  attention={attentionByFieldId[selectedField.id] ?? "pending"}
+                  item={selectedInspection}
+                  field={selectedField}
+                  zone={selectedZone}
+                  zoneState={selectedZoneState}
+                />
+              ) : null}
               <div className={styles.rule} />
               {matchesMaeHiaWindow(selectedField.geometry) && (
                 <details className={styles.archivedEvidence} key={selectedField.id}>
@@ -505,7 +643,7 @@ export default function FarmDetailPage() {
                 data-inspection-status={selectedInspection?.status ?? (inspectionOverview.isError ? "ERROR" : "LOADING")}
                 aria-label="แนวโน้มล่าสุด"
               >
-                <p className={styles.eyebrow}>{latestIsDemo ? "แนวโน้มล่าสุด · ผลวัดล่าสุดเป็นข้อมูลสาธิต" : "แนวโน้มล่าสุด"}</p>
+                <p className={styles.eyebrow}>{latestIsDemo ? "แนวโน้มล่าสุด · ผลวัดล่าสุดเป็นข้อมูลสาธิต" : "แนวโน้มล่าสุด · ตัวเลขที่ใช้ตัดสิน"}</p>
                 <strong>
                   {inspectionOverview.isError && !isTerminalAuthError(inspectionOverview.error)
                     ? "ยังอ่านหลักฐานรวมไม่ได้"

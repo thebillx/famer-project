@@ -8,12 +8,23 @@ import maplibregl, {
   type StyleSpecification
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import type { FieldBoundary } from "../lib/types";
+import type { FieldAttention } from "../lib/fieldAttention";
+import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
+
+/** Server-measured area inside a field where NDVI fell by at least the change threshold. */
+export type ChangeZone = { fieldId: string; geometry: GeoJsonMultiPolygon; areaRai: number | null };
 import styles from "./map-workspace.module.css";
 
 const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
-const EMPTY_PRIORITY_FIELD_IDS: string[] = [];
+const ATTENTION_COLORS: Record<FieldAttention, string> = {
+  attention: "#c0612b",
+  clear: "#3f7d4e",
+  insufficient: "#8a978c",
+  awaiting: "#8a978c",
+  pending: "#8a978c"
+};
 const FALLBACK_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [] };
+const EMPTY_CHANGE_ZONES: ChangeZone[] = [];
 
 export function FarmOverviewMap({
   fields,
@@ -21,7 +32,8 @@ export function FarmOverviewMap({
   onSelect,
   ariaLabel = "Field map",
   visibleFieldIds = null,
-  priorityFieldIds = EMPTY_PRIORITY_FIELD_IDS,
+  fieldAttention,
+  changeZones = EMPTY_CHANGE_ZONES,
   contextLabel,
   contextDetail,
   emptyMessage,
@@ -32,7 +44,8 @@ export function FarmOverviewMap({
   onSelect?: (fieldId: string) => void;
   ariaLabel?: string;
   visibleFieldIds?: string[] | null;
-  priorityFieldIds?: string[];
+  fieldAttention?: Record<string, FieldAttention>;
+  changeZones?: ChangeZone[];
   contextLabel?: string;
   contextDetail?: string;
   emptyMessage?: string;
@@ -44,7 +57,8 @@ export function FarmOverviewMap({
   const fieldsRef = useRef(fields);
   const selectedFieldIdRef = useRef(selectedFieldId);
   const visibleFieldIdsRef = useRef(visibleFieldIds);
-  const priorityFieldIdsRef = useRef(priorityFieldIds);
+  const fieldAttentionRef = useRef(fieldAttention);
+  const changeZonesRef = useRef(changeZones);
   const fallbackStyleUsedRef = useRef(false);
   const cameraFitKeyRef = useRef<string | null>(null);
   const cameraTargetRef = useRef(selectedFieldId);
@@ -54,7 +68,10 @@ export function FarmOverviewMap({
   const [fallbackStyleUsed, setFallbackStyleUsed] = useState(false);
   const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? DEFAULT_STYLE_URL;
   const selected = fields.find((field) => field.id === selectedFieldId) ?? null;
-  const selectedIsPriority = selected ? priorityFieldIds.includes(selected.id) : false;
+  const priorityFieldCount = fields.filter((field) => fieldAttention?.[field.id] === "attention").length;
+  const selectedIsPriority = selected ? fieldAttention?.[selected.id] === "attention" : false;
+  const legendShown = Boolean(fieldAttention && fields.length);
+  const contextShown = Boolean(contextLabel);
   const selectedVertexCount = selected
     ? Math.max(0, (selected.geometry.coordinates[0]?.length ?? 1) - 1)
     : 0;
@@ -66,7 +83,8 @@ export function FarmOverviewMap({
   fieldsRef.current = fields;
   selectedFieldIdRef.current = selectedFieldId;
   visibleFieldIdsRef.current = visibleFieldIds;
-  priorityFieldIdsRef.current = priorityFieldIds;
+  fieldAttentionRef.current = fieldAttention;
+  changeZonesRef.current = changeZones;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -89,13 +107,15 @@ export function FarmOverviewMap({
     }), "top-right");
     map.on("load", () => {
       map.resize();
+      quietBasemap(map);
       if (!map.getSource("farm-fields") || !map.getLayer("farm-fields-fill")) {
         installFieldLayers(
           map,
           fieldsRef.current,
           selectedFieldIdRef.current,
           visibleFieldIdsRef.current,
-          priorityFieldIdsRef.current
+          fieldAttentionRef.current,
+          changeZonesRef.current
         );
       }
       setError(fallbackStyleUsedRef.current);
@@ -150,11 +170,11 @@ export function FarmOverviewMap({
       !map.getLayer("farm-fields-fill") ||
       !map.getLayer("farm-fields-line")
     ) return;
-    updateFieldSource(map, fields, visibleFieldIds, priorityFieldIds);
+    updateFieldSource(map, fields, visibleFieldIds, fieldAttention, changeZones);
     setSelectedPaint(map, selectedFieldId);
     map.resize();
     markMapSynchronized(containerRef.current, map, selectedFieldId);
-  }, [fields, priorityFieldIds, selectedFieldId, visibleFieldIds]);
+  }, [changeZones, fields, fieldAttention, selectedFieldId, visibleFieldIds]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -192,13 +212,15 @@ export function FarmOverviewMap({
     observer.observe(map.getContainer());
     observer.observe(viewport);
     if (inspector) observer.observe(inspector);
+    // Overlays change the clear area for the camera when they appear, wrap, or hide.
+    viewport.querySelectorAll(`.${styles.mapContext}, .${styles.mapLegend}`).forEach((overlay) => observer.observe(overlay));
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       observer.disconnect();
       window.removeEventListener("scroll", onScroll);
       window.cancelAnimationFrame(frame);
     };
-  }, [selectedFieldId, styleUrl]);
+  }, [contextShown, legendShown, selectedFieldId, styleUrl]);
 
   return (
     <>
@@ -212,16 +234,27 @@ export function FarmOverviewMap({
         data-style-fallback={fallbackStyleUsed ? "true" : undefined}
         data-vertex-count={selectedVertexCount}
         data-visible-field-count={visibleFieldIds?.length ?? fields.length}
-        data-priority-field-count={priorityFieldIds.length}
+        data-priority-field-count={priorityFieldCount}
+        data-change-zone-count={changeZones.length}
         data-selected-field-priority={selected ? String(selectedIsPriority) : undefined}
       />
       <div ref={viewportRef} className={styles.mapViewport}>
-        {contextLabel ? (
-          <div className={styles.mapContext} aria-label="บริบทพื้นที่บนแผนที่">
-            <strong>{contextLabel}</strong>
-            {contextDetail ? <span>{contextDetail}</span> : null}
-          </div>
-        ) : null}
+        <div className={styles.mapOverlayStack}>
+          {contextLabel ? (
+            <div className={styles.mapContext} aria-label="บริบทพื้นที่บนแผนที่">
+              <strong>{contextLabel}</strong>
+              {contextDetail ? <span>{contextDetail}</span> : null}
+            </div>
+          ) : null}
+          {legendShown ? (
+            <ul className={styles.mapLegend} aria-label="ความหมายของสีขอบแปลง">
+              {changeZones.length ? <li data-attention="zone">จุดที่ความเขียวลดลง</li> : null}
+              <li data-attention="attention">ควรไปดู</li>
+              <li data-attention="clear">ยังไม่ต้องไปดู</li>
+              <li data-attention="insufficient">ข้อมูลยังไม่พอ / รอข้อมูล</li>
+            </ul>
+          ) : null}
+        </div>
         {loaded && !error && fields.length === 0 && emptyMessage ? (
           <div className={styles.mapEmpty} role="status">
             <strong>{emptyMessage}</strong>
@@ -247,6 +280,7 @@ function markMapSynchronized(
 ) {
   if (!container) return;
   container.dataset.mapLayersReady = map.getLayer("farm-fields-fill") ? "true" : "false";
+  container.dataset.changeZoneLayer = map.getLayer("farm-change-zones-fill") ? "true" : "false";
   container.dataset.mapSyncedFieldId = selectedFieldId ?? "";
 }
 
@@ -289,19 +323,62 @@ class FieldWorkspaceControl implements IControl {
     if (map.getLayer("farm-fields-labels")) {
       map.setLayoutProperty("farm-fields-labels", "visibility", this.labelsVisible ? "visible" : "none");
     }
+    // Zone labels keep their "go here" note but drop the field name with the other names.
+    map.getContainer().dataset.fieldNames = this.labelsVisible ? "shown" : "hidden";
+    if (map.getLayer("farm-change-zones-labels")) {
+      map.setLayoutProperty("farm-change-zones-labels", "text-field", zoneLabelField(map));
+    }
     const button = this.container?.querySelector<HTMLButtonElement>("button");
     button?.setAttribute("aria-pressed", String(this.labelsVisible));
     button?.setAttribute("aria-label", this.labelsVisible ? "ซ่อนชื่อแปลงบนแผนที่" : "แสดงชื่อแปลงบนแผนที่");
   }
 }
 
+/** Hide shop, hotel and other point-of-interest labels so field outlines carry the map. */
+function quietBasemap(map: Map) {
+  for (const layer of map.getStyle()?.layers ?? []) {
+    if (layer.type === "symbol" && "source-layer" in layer && layer["source-layer"] === "poi") {
+      map.setLayoutProperty(layer.id, "visibility", "none");
+    }
+  }
+}
+
+function zoneAnnotation(zone: ChangeZone) {
+  return zone.areaRai === null ? "ไปดูตรงนี้" : `ไปดูตรงนี้ · ${zone.areaRai.toFixed(2)} ไร่`;
+}
+
+/** Zone label text that follows the map's show/hide field-names control. */
+function zoneLabelField(map: Map): ExpressionSpecification {
+  return ["get", map.getContainer().dataset.fieldNames === "hidden" ? "annotation" : "label"];
+}
+
+function zoneCollection(zones: ChangeZone[], fields: FieldBoundary[], visibleFieldIds: string[] | null) {
+  const visible = visibleFieldIds ? new Set(visibleFieldIds) : null;
+  const names = new globalThis.Map(fields.map((field) => [field.id, field.name]));
+  return {
+    type: "FeatureCollection" as const,
+    features: zones.map((zone) => ({
+      type: "Feature" as const,
+      properties: {
+        fieldId: zone.fieldId,
+        // Carries the field name too: the plain name label is hidden for zoned fields so the two never collide.
+        annotation: zoneAnnotation(zone),
+        label: [names.get(zone.fieldId), zoneAnnotation(zone)].filter(Boolean).join("\n"),
+        dimmed: visible ? !visible.has(zone.fieldId) : false
+      },
+      geometry: zone.geometry
+    }))
+  };
+}
+
 function fieldCollection(
   fields: FieldBoundary[],
   visibleFieldIds: string[] | null,
-  priorityFieldIds: string[]
+  fieldAttention: Record<string, FieldAttention> | undefined,
+  changeZones: ChangeZone[]
 ) {
   const visible = visibleFieldIds ? new Set(visibleFieldIds) : null;
-  const priority = new Set(priorityFieldIds);
+  const zoned = new Set(changeZones.map((zone) => zone.fieldId));
   return {
     type: "FeatureCollection" as const,
     features: fields.map((field) => ({
@@ -309,7 +386,9 @@ function fieldCollection(
       properties: {
         id: field.id,
         name: field.name,
-        priority: priority.has(field.id),
+        priority: fieldAttention?.[field.id] === "attention",
+        attention: fieldAttention?.[field.id] ?? "pending",
+        hasZone: zoned.has(field.id),
         dimmed: visible ? !visible.has(field.id) : false
       },
       geometry: field.geometry
@@ -322,11 +401,16 @@ function installFieldLayers(
   fields: FieldBoundary[],
   selectedFieldId: string | null,
   visibleFieldIds: string[] | null,
-  priorityFieldIds: string[]
+  fieldAttention: Record<string, FieldAttention> | undefined,
+  changeZones: ChangeZone[]
 ) {
   map.addSource("farm-fields", {
     type: "geojson",
-    data: fieldCollection(fields, visibleFieldIds, priorityFieldIds)
+    data: fieldCollection(fields, visibleFieldIds, fieldAttention, changeZones)
+  });
+  map.addSource("farm-change-zones", {
+    type: "geojson",
+    data: zoneCollection(changeZones, fields, visibleFieldIds)
   });
   map.addLayer({
     id: "farm-fields-fill",
@@ -335,6 +419,37 @@ function installFieldLayers(
     paint: {
       "fill-color": fieldColorExpression(selectedFieldId),
       "fill-opacity": fieldFillOpacityExpression(selectedFieldId)
+    }
+  });
+  map.addLayer({
+    id: "farm-change-zones-fill",
+    type: "fill",
+    source: "farm-change-zones",
+    paint: {
+      "fill-color": ATTENTION_COLORS.attention,
+      "fill-opacity": ["case", ["get", "dimmed"], 0.08, 0.5]
+    }
+  });
+  map.addLayer({
+    id: "farm-change-zones-line",
+    type: "line",
+    source: "farm-change-zones",
+    paint: {
+      "line-color": "#8f3d12",
+      "line-width": 1.6,
+      "line-opacity": ["case", ["get", "dimmed"], 0.2, 0.95]
+    }
+  });
+  map.addLayer({
+    id: "farm-fields-attention-halo",
+    type: "line",
+    source: "farm-fields",
+    filter: priorityExpression(),
+    paint: {
+      "line-color": ATTENTION_COLORS.attention,
+      "line-width": 7,
+      "line-opacity": ["case", ["get", "dimmed"], 0.08, 0.32],
+      "line-blur": 1.5
     }
   });
   map.addLayer({
@@ -378,6 +493,24 @@ function installFieldLayers(
           "text-opacity": fieldLabelOpacityExpression(selectedFieldId)
         }
       });
+      map.addLayer({
+        id: "farm-change-zones-labels",
+        type: "symbol",
+        source: "farm-change-zones",
+        layout: {
+          "text-field": zoneLabelField(map),
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 13,
+          "text-line-height": 1.25,
+          "text-allow-overlap": false
+        },
+        paint: {
+          "text-color": "#6e2e0d",
+          "text-halo-color": "#fff7ef",
+          "text-halo-width": 2,
+          "text-opacity": ["case", ["get", "dimmed"], 0.2, 1]
+        }
+      });
     } catch {
       // Field labels are optional; geometry and spatial fit must still load.
     }
@@ -388,10 +521,13 @@ function updateFieldSource(
   map: Map,
   fields: FieldBoundary[],
   visibleFieldIds: string[] | null,
-  priorityFieldIds: string[]
+  fieldAttention: Record<string, FieldAttention> | undefined,
+  changeZones: ChangeZone[]
 ) {
   const source = map.getSource("farm-fields") as maplibregl.GeoJSONSource | undefined;
-  source?.setData(fieldCollection(fields, visibleFieldIds, priorityFieldIds));
+  source?.setData(fieldCollection(fields, visibleFieldIds, fieldAttention, changeZones));
+  const zones = map.getSource("farm-change-zones") as maplibregl.GeoJSONSource | undefined;
+  zones?.setData(zoneCollection(changeZones, fields, visibleFieldIds));
 }
 
 function setSelectedPaint(map: Map, selectedFieldId: string | null) {
@@ -429,8 +565,17 @@ function priorityExpression(): ExpressionSpecification {
   return ["==", ["get", "priority"], true];
 }
 
+function attentionColorExpression(): ExpressionSpecification {
+  return [
+    "match", ["get", "attention"],
+    "attention", ATTENTION_COLORS.attention,
+    "clear", ATTENTION_COLORS.clear,
+    ATTENTION_COLORS.pending
+  ];
+}
+
 function fieldColorExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), "#d0a143", priorityExpression(), "#ab7d4a", "#8a978c"];
+  return ["case", selectedExpression(selectedFieldId), "#d0a143", attentionColorExpression()];
 }
 
 function fieldFillOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
@@ -439,25 +584,27 @@ function fieldFillOpacityExpression(selectedFieldId: string | null): ExpressionS
     ["get", "dimmed"], 0.012,
     ["all", selectedExpression(selectedFieldId), priorityExpression()], 0.24,
     selectedExpression(selectedFieldId), 0.24,
-    priorityExpression(), 0.08,
-    0.025
+    ["all", priorityExpression(), ["get", "hasZone"]], 0.04,
+    priorityExpression(), 0.14,
+    ["==", ["get", "attention"], "clear"], 0.08,
+    0.04
   ];
 }
 
 function fieldLineColorExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), "#f3d16f", priorityExpression(), "#ab7d4a", "#8a978c"];
+  return ["case", selectedExpression(selectedFieldId), "#f3d16f", attentionColorExpression()];
 }
 
 function fieldLineWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), 2.2, priorityExpression(), 1.4, 1.1];
+  return ["case", selectedExpression(selectedFieldId), 2.2, priorityExpression(), 2.4, 1.8];
 }
 
 function fieldLineOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", ["get", "dimmed"], 0.22, selectedExpression(selectedFieldId), 1, priorityExpression(), 0.86, 0.78];
+  return ["case", ["get", "dimmed"], 0.22, selectedExpression(selectedFieldId), 1, 0.92];
 }
 
 function fieldLabelOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", ["get", "dimmed"], 0.24, selectedExpression(selectedFieldId), 1, 0.78];
+  return ["case", ["get", "hasZone"], 0, ["get", "dimmed"], 0.24, selectedExpression(selectedFieldId), 1, 0.78];
 }
 
 function selectedOutlineWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
@@ -495,10 +642,17 @@ function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | 
   if (frame.width < 2 || visibleHeight < 2) return;
 
   const controls = container.querySelector(".agri-map-controls")?.getBoundingClientRect();
-  const context = viewport.querySelector(`.${styles.mapContext}`)?.getBoundingClientRect();
   const marginX = Math.min(76, frame.width * .1);
   const marginY = Math.min(84, visibleHeight * .12);
-  const topSpace = context ? context.bottom - top + 8 : 0;
+  // Keep fields clear of the context card and legend, whichever edge each one occupies.
+  let topSpace = 0;
+  let bottomSpace = 0;
+  viewport.querySelectorAll(`.${styles.mapContext}, .${styles.mapLegend}`).forEach((overlay) => {
+    const box = overlay.getBoundingClientRect();
+    if (!box.height || box.bottom <= top || box.top >= bottom) return;
+    if (box.top + box.height / 2 < top + visibleHeight / 2) topSpace = Math.max(topSpace, box.bottom - top + 8);
+    else bottomSpace = Math.max(bottomSpace, bottom - box.top + 8);
+  });
   // The selected mobile sheet moves attribution to the top left.
   const credits = sheet?.height
     ? container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect()
@@ -508,7 +662,7 @@ function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | 
   // Persistent padding makes zoom buttons and keyboard zoom use the same visible center.
   map.setPadding({
     top: Math.round(top - rect.top + Math.min(visibleHeight * .45, Math.max(marginY, topSpace, creditSpace))),
-    bottom: Math.round(rect.bottom - bottom + marginY),
+    bottom: Math.round(rect.bottom - bottom + Math.min(visibleHeight * .45, Math.max(marginY, bottomSpace))),
     left: Math.round(frame.left - rect.left + marginX),
     right: Math.round(rect.right - frame.right + Math.min(frame.width * .45, Math.max(marginX, rightSpace)))
   });

@@ -9,6 +9,9 @@
   --agri-brand-olive: #204a37;
   --agri-semantic-clay: #a7653e;
   --agri-neutral-field: #7f9184;
+  --agri-attention: #c0612b;
+  --agri-attention-ink: #9a4518;
+  --agri-clear: #3f7d4e;
   --agri-glass-panel-fallback: #f6f6ef;
   --as-primary: var(--agri-brand-olive);
   --as-primary-strong: #2f4430;
@@ -98,6 +101,7 @@
 .rail,
 .inspector,
 .mapContext,
+.mapLegend,
 .mapPane :global(.agri-map-controls) {
   border: 1px solid var(--farm-glass-edge, #c8d3ce);
   background: var(--farm-glass, #eef3f0);
@@ -233,7 +237,92 @@
 .fieldName { font-size: 15px; font-weight: 650; line-height: 1.36; overflow-wrap: anywhere; }
 .fieldState, .fieldEvidence { color: var(--agri-ink-muted); font-size: 12px; line-height: 1.45; }
 .fieldState { font-variant-numeric: tabular-nums; }
-.fieldEvidence[data-inspection-status="NEEDS_INSPECTION"] { color: var(--agri-semantic-clay); font-weight: 650; }
+.fieldEvidence[data-inspection-status="NEEDS_INSPECTION"] { color: var(--agri-attention-ink); font-weight: 650; }
+.fieldEvidence[data-attention] { display: inline-flex; align-items: center; gap: 6px; }
+.fieldEvidence[data-attention]::before,
+.mapLegend li::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--agri-neutral-field);
+}
+.fieldEvidence[data-attention="attention"]::before,
+.mapLegend li[data-attention="attention"]::before { background: var(--agri-attention); }
+.fieldEvidence[data-attention="clear"]::before,
+.mapLegend li[data-attention="clear"]::before { background: var(--agri-clear); }
+.fieldEvidence[data-attention="clear"] { color: var(--agri-clear); }
+.duplicateName {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 99px;
+  color: var(--agri-attention-ink);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 18px;
+  vertical-align: 1px;
+}
+.duplicateNote {
+  margin: 12px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--agri-attention);
+  color: var(--agri-ink-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.verdict {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / .58);
+  border: 1px solid rgb(63 125 78 / .22);
+}
+.verdict[data-attention="attention"] {
+  background: rgb(255 244 234 / .82);
+  border-color: rgb(192 97 43 / .38);
+}
+.verdict h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 21px;
+  font-weight: 680;
+  line-height: 1.3;
+  color: var(--agri-ink-strong);
+}
+.verdict h3::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--agri-ink-muted);
+}
+.verdict[data-attention="attention"] h3 { color: var(--agri-attention-ink); }
+.verdict[data-attention="attention"] h3::before { background: var(--agri-attention); }
+.verdict[data-attention="clear"] h3::before { background: var(--agri-clear); }
+.verdict > p { margin: 0; color: var(--agri-ink-strong); font-size: 15px; line-height: 1.55; }
+.verdictWhere {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / .72);
+}
+.verdictWhere span,
+.verdictSteps > span { color: var(--agri-ink-muted); font-size: 13px; font-weight: 600; }
+.verdictWhere strong { font-size: 17px; font-weight: 680; line-height: 1.4; color: var(--agri-ink-strong); }
+.verdictWhere small { color: var(--agri-attention-ink); font-size: 13px; }
+.verdictSteps { display: grid; gap: 4px; }
+.verdictSteps ol { display: grid; gap: 4px; margin: 0; padding-left: 22px; list-style: decimal; font-size: 14px; line-height: 1.5; color: var(--agri-ink-strong); }
 
 .inspectionSummary {
   display: grid;
@@ -492,6 +581,35 @@
   line-height: 16px;
 }
 
+.mapOverlayStack { display: contents; }
+
+.mapLegend {
+  position: absolute;
+  bottom: var(--farm-gap);
+  left: var(--farm-gap);
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  /* Wraps before it reaches the map credits in the bottom-right corner. */
+  max-width: min(330px, calc(100% - 2 * var(--farm-gap) - 120px));
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  color: var(--agri-ink-strong);
+  font-size: 12px;
+  line-height: 16px;
+  list-style: none;
+}
+.mapLegend li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mapLegend li[data-attention="zone"]::before {
+  width: 12px;
+  height: 9px;
+  border: 1.5px solid #8f3d12;
+  border-radius: 3px;
+  background: rgb(192 97 43 / .5);
+}
+
 .mapEmpty {
   position: absolute;
   top: 50%;
@@ -740,6 +858,24 @@
   }
   .workspace[data-has-inspector="true"]:not([data-browsing-field-list="true"]) .mapPane { min-height: 100svh; }
 
+  /* Context card and legend stack at the top; map credits own the bottom edge on phones. */
+  .mapOverlayStack {
+    position: absolute;
+    top: 14px;
+    right: 68px;
+    left: 10px;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .mapOverlayStack > * { position: static; max-width: 100%; pointer-events: auto; }
+  .mapOverlayStack > .mapContext { align-self: stretch; }
+  .mapLegend { padding: 6px 10px; gap: 4px 10px; }
+  .workspace[data-has-inspector="true"]:not([data-browsing-field-list="true"]) .mapLegend { display: none; }
+
   .mapContext {
     top: 14px;
     right: 68px;
@@ -857,6 +993,8 @@
   .emptySurface,
   .emptyCard,
   .notice,
+  .verdict,
+  .verdictWhere,
   .loading {
     background: Canvas;
     border-color: ButtonText;
@@ -882,6 +1020,7 @@
   }
 
   .mapContext,
+  .mapLegend,
   .mapPane :global(.maplibregl-ctrl-group),
   .mapPane :global(.agri-map-controls),
   .inspectorAction {
@@ -899,6 +1038,7 @@
 
   .mapContext strong,
   .mapContext span,
+  .mapLegend,
   .mapPane :global(.agri-map-controls button) {
     color: CanvasText;
   }
