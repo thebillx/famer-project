@@ -365,7 +365,10 @@ test("desktop wheel paints intermediate flight frames, reverses in flight, and s
     const canvas = await live(page);
     await page.keyboard.press("PageDown");
     await at(page, .2);
-    const original = await canvas.screenshot();
+    // Compare the rendered camera only. The caption's progress track is a DOM
+    // overlay whose scaled edge pixel can rasterize differently after a reversal.
+    const cameraFrame = () => canvas.screenshot({ style: "#viewer figcaption { visibility: hidden !important; }" });
+    const original = await cameraFrame();
     await page.clock.pauseAt(Date.now() + 1_000);
 
     // The scene publishes draw counts after each render, even at an identical pose.
@@ -398,7 +401,7 @@ test("desktop wheel paints intermediate flight frames, reverses in flight, and s
     await page.clock.runFor(500);
     expect(await paints.jsonValue()).toEqual(settled);
     await page.clock.resume();
-    expect((await canvas.screenshot()).equals(original)).toBe(true);
+    expect((await cameraFrame()).equals(original)).toBe(true);
   } finally { releaseGround(); }
 });
 
