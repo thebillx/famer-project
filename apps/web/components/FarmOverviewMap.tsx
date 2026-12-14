@@ -8,7 +8,7 @@ import maplibregl, {
   type StyleSpecification
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import type { FieldAttention } from "../lib/fieldAttention";
+import { friendlyRai, interiorPoint, type FieldAttention } from "../lib/fieldAttention";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 
 /** Server-measured area inside a field where NDVI fell by at least the change threshold. */
@@ -162,6 +162,24 @@ export function FarmOverviewMap({
     };
   }, [styleUrl]);
 
+  // Zone pins are DOM markers: rounded, readable on any basemap, and independent of map glyphs.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const names = new globalThis.Map(fields.map((field) => [field.id, field.name]));
+    const visible = visibleFieldIds ? new Set(visibleFieldIds) : null;
+    const markers = changeZones.flatMap((zone) => zonePartCentres(zone).map((centre, part) =>
+      new maplibregl.Marker({
+        element: zonePinElement(
+          part === 0 ? names.get(zone.fieldId) : undefined,
+          part === 0 ? zone.areaRai : null,
+          visible ? !visible.has(zone.fieldId) : false
+        ),
+        anchor: "bottom"
+      }).setLngLat(centre).addTo(map)));
+    return () => markers.forEach((marker) => marker.remove());
+  }, [changeZones, fields, loaded, visibleFieldIds]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (
@@ -248,10 +266,10 @@ export function FarmOverviewMap({
           ) : null}
           {legendShown ? (
             <ul className={styles.mapLegend} aria-label="ความหมายของสีขอบแปลง">
-              {changeZones.length ? <li data-attention="zone">จุดที่ความเขียวลดลง</li> : null}
+              {changeZones.length ? <li data-attention="zone">ตรงที่พืชเขียวน้อยลง</li> : null}
               <li data-attention="attention">ควรไปดู</li>
               <li data-attention="clear">ยังไม่ต้องไปดู</li>
-              <li data-attention="insufficient">ข้อมูลยังไม่พอ / รอข้อมูล</li>
+              <li data-attention="insufficient">ยังบอกไม่ได้</li>
             </ul>
           ) : null}
         </div>
@@ -323,11 +341,8 @@ class FieldWorkspaceControl implements IControl {
     if (map.getLayer("farm-fields-labels")) {
       map.setLayoutProperty("farm-fields-labels", "visibility", this.labelsVisible ? "visible" : "none");
     }
-    // Zone labels keep their "go here" note but drop the field name with the other names.
+    // Zone pins keep their "go here" note but drop the field name with the other names (CSS).
     map.getContainer().dataset.fieldNames = this.labelsVisible ? "shown" : "hidden";
-    if (map.getLayer("farm-change-zones-labels")) {
-      map.setLayoutProperty("farm-change-zones-labels", "text-field", zoneLabelField(map));
-    }
     const button = this.container?.querySelector<HTMLButtonElement>("button");
     button?.setAttribute("aria-pressed", String(this.labelsVisible));
     button?.setAttribute("aria-label", this.labelsVisible ? "ซ่อนชื่อแปลงบนแผนที่" : "แสดงชื่อแปลงบนแผนที่");
@@ -343,27 +358,53 @@ function quietBasemap(map: Map) {
   }
 }
 
-function zoneAnnotation(zone: ChangeZone) {
-  return zone.areaRai === null ? "ไปดูตรงนี้" : `ไปดูตรงนี้ · ${zone.areaRai.toFixed(2)} ไร่`;
+/** One point inside each zone part (never outside a concave part or inside a hole): where a pin stands. */
+function zonePartCentres(zone: ChangeZone): [number, number][] {
+  return zone.geometry.coordinates.flatMap((polygon) => {
+    const point = interiorPoint(polygon);
+    return point ? [point] : [];
+  });
 }
 
-/** Zone label text that follows the map's show/hide field-names control. */
-function zoneLabelField(map: Map): ExpressionSpecification {
-  return ["get", map.getContainer().dataset.fieldNames === "hidden" ? "annotation" : "label"];
+/**
+ * A rounded "go here" bubble for one zone part. Decorative for assistive tech (the list and the
+ * field panel carry the same facts) and click-through, so tapping it still selects the field.
+ */
+function zonePinElement(name: string | undefined, areaRai: number | null, dimmed: boolean) {
+  const pin = document.createElement("div");
+  pin.className = styles.zonePin;
+  pin.setAttribute("aria-hidden", "true");
+  pin.dataset.zonePin = "true";
+  if (dimmed) pin.dataset.dimmed = "true";
+  const bubble = document.createElement("div");
+  bubble.className = styles.zonePinBubble;
+  if (name) {
+    const title = document.createElement("span");
+    title.className = styles.zonePinName;
+    title.textContent = name;
+    bubble.append(title);
+  }
+  const note = document.createElement("strong");
+  note.textContent = "ไปดูตรงนี้";
+  bubble.append(note);
+  if (areaRai !== null) {
+    const size = document.createElement("span");
+    size.className = styles.zonePinSize;
+    size.textContent = friendlyRai(areaRai);
+    bubble.append(size);
+  }
+  pin.append(bubble);
+  return pin;
 }
 
 function zoneCollection(zones: ChangeZone[], fields: FieldBoundary[], visibleFieldIds: string[] | null) {
   const visible = visibleFieldIds ? new Set(visibleFieldIds) : null;
-  const names = new globalThis.Map(fields.map((field) => [field.id, field.name]));
   return {
     type: "FeatureCollection" as const,
     features: zones.map((zone) => ({
       type: "Feature" as const,
       properties: {
         fieldId: zone.fieldId,
-        // Carries the field name too: the plain name label is hidden for zoned fields so the two never collide.
-        annotation: zoneAnnotation(zone),
-        label: [names.get(zone.fieldId), zoneAnnotation(zone)].filter(Boolean).join("\n"),
         dimmed: visible ? !visible.has(zone.fieldId) : false
       },
       geometry: zone.geometry
@@ -427,17 +468,20 @@ function installFieldLayers(
     source: "farm-change-zones",
     paint: {
       "fill-color": ATTENTION_COLORS.attention,
-      "fill-opacity": ["case", ["get", "dimmed"], 0.08, 0.5]
+      "fill-opacity": ["case", ["get", "dimmed"], 0.06, 0.38]
     }
   });
+  // A blurred edge instead of a hard border: the zone reads as a soft patch, not another box.
   map.addLayer({
     id: "farm-change-zones-line",
     type: "line",
     source: "farm-change-zones",
+    layout: { "line-join": "round", "line-cap": "round" },
     paint: {
-      "line-color": "#8f3d12",
-      "line-width": 1.6,
-      "line-opacity": ["case", ["get", "dimmed"], 0.2, 0.95]
+      "line-color": ATTENTION_COLORS.attention,
+      "line-width": 6,
+      "line-blur": 5,
+      "line-opacity": ["case", ["get", "dimmed"], 0.1, 0.6]
     }
   });
   map.addLayer({
@@ -445,6 +489,7 @@ function installFieldLayers(
     type: "line",
     source: "farm-fields",
     filter: priorityExpression(),
+    layout: { "line-join": "round" },
     paint: {
       "line-color": ATTENTION_COLORS.attention,
       "line-width": 7,
@@ -456,17 +501,20 @@ function installFieldLayers(
     id: "farm-fields-selected-outline",
     type: "line",
     source: "farm-fields",
+    layout: { "line-join": "round", "line-cap": "round" },
     paint: {
-      "line-color": "#202a24",
+      // A soft white glow marks the selected field instead of a dark double frame.
+      "line-color": "#ffffff",
       "line-width": selectedOutlineWidthExpression(selectedFieldId),
       "line-opacity": selectedOutlineOpacityExpression(selectedFieldId),
-      "line-blur": 0.35
+      "line-blur": 3
     }
   });
   map.addLayer({
     id: "farm-fields-line",
     type: "line",
     source: "farm-fields",
+    layout: { "line-join": "round", "line-cap": "round" },
     paint: {
       "line-color": fieldLineColorExpression(selectedFieldId),
       "line-width": fieldLineWidthExpression(selectedFieldId),
@@ -491,24 +539,6 @@ function installFieldLayers(
           "text-halo-color": "#dde3d5",
           "text-halo-width": 1,
           "text-opacity": fieldLabelOpacityExpression(selectedFieldId)
-        }
-      });
-      map.addLayer({
-        id: "farm-change-zones-labels",
-        type: "symbol",
-        source: "farm-change-zones",
-        layout: {
-          "text-field": zoneLabelField(map),
-          "text-font": ["Noto Sans Regular"],
-          "text-size": 13,
-          "text-line-height": 1.25,
-          "text-allow-overlap": false
-        },
-        paint: {
-          "text-color": "#6e2e0d",
-          "text-halo-color": "#fff7ef",
-          "text-halo-width": 2,
-          "text-opacity": ["case", ["get", "dimmed"], 0.2, 1]
         }
       });
     } catch {
@@ -574,16 +604,19 @@ function attentionColorExpression(): ExpressionSpecification {
   ];
 }
 
+// The selected field keeps a warm gold highlight (with a soft white glow) so it stands out from status colours.
+const SELECTED_FILL = "#d9a441";
+const SELECTED_LINE = "#e3b04b";
+
 function fieldColorExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), "#d0a143", attentionColorExpression()];
+  return ["case", selectedExpression(selectedFieldId), SELECTED_FILL, attentionColorExpression()];
 }
 
 function fieldFillOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
   return [
     "case",
     ["get", "dimmed"], 0.012,
-    ["all", selectedExpression(selectedFieldId), priorityExpression()], 0.24,
-    selectedExpression(selectedFieldId), 0.24,
+    selectedExpression(selectedFieldId), 0.2,
     ["all", priorityExpression(), ["get", "hasZone"]], 0.04,
     priorityExpression(), 0.14,
     ["==", ["get", "attention"], "clear"], 0.08,
@@ -592,15 +625,15 @@ function fieldFillOpacityExpression(selectedFieldId: string | null): ExpressionS
 }
 
 function fieldLineColorExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), "#f3d16f", attentionColorExpression()];
+  return ["case", selectedExpression(selectedFieldId), SELECTED_LINE, attentionColorExpression()];
 }
 
 function fieldLineWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), 2.2, priorityExpression(), 2.4, 1.8];
+  return ["case", selectedExpression(selectedFieldId), 3, priorityExpression(), 2.4, 1.8];
 }
 
 function fieldLineOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", ["get", "dimmed"], 0.22, selectedExpression(selectedFieldId), 1, 0.92];
+  return ["case", ["get", "dimmed"], 0.2, selectedExpression(selectedFieldId), 0.95, 0.78];
 }
 
 function fieldLabelOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
@@ -608,11 +641,11 @@ function fieldLabelOpacityExpression(selectedFieldId: string | null): Expression
 }
 
 function selectedOutlineWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), 6, 0];
+  return ["case", selectedExpression(selectedFieldId), 10, 0];
 }
 
 function selectedOutlineOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", selectedExpression(selectedFieldId), 0.92, 0];
+  return ["case", selectedExpression(selectedFieldId), 0.9, 0];
 }
 
 function fieldCameraKey(fields: FieldBoundary[], selectedFieldId: string | null): string {

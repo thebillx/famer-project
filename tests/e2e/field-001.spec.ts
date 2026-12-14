@@ -210,6 +210,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
   const area = inspector.locator("dl > div").filter({ has: page.getByText("พื้นที่คำนวณโดยเซิร์ฟเวอร์", { exact: true }) }).locator("dd");
   await fieldRow.click();
+  await inspector.getByText("ดูตัวเลขและภาพดาวเทียม").click();
   await expect(area).toHaveText(`${area_rai} ไร่ ${area_sqm} ตร.ม.`);
   await page.getByRole("button", { name: "ตรวจสอบภาพดาวเทียมล่าสุด" }).click();
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
@@ -232,6 +233,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await expect(page.getByText("S2A_MSIL2A_20260730T034541_E2E")).toBeVisible();
   await page.reload();
   await fieldRow.click();
+  await inspector.getByText("ดูตัวเลขและภาพดาวเทียม").click();
   await expect(area).toHaveText(`${area_rai} ไร่ ${area_sqm} ตร.ม.`);
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
   await expect(page.getByText("Sentinel-2 Level-2A", { exact: true })).toBeVisible();
