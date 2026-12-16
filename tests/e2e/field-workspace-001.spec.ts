@@ -769,6 +769,9 @@ test("[mocked-api] uniform demo rasters stay honest instead of implying spatial 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/fields/${field.id}/compare?before=${demoBefore.observation_id}&after=${demoAfter.observation_id}`);
   await expect(map(page)).toHaveAttribute("data-map-ready", "true");
+  // Without photos of both days the page opens on the measured result, not on a bare basemap.
+  await expect(page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "ภาพดาวเทียม" }).click();
   await expect(page.getByText("แสดงแผนที่ฐาน · ยังไม่มีภาพถ่ายดาวเทียมครบทั้งสองวันให้เลื่อนเปรียบเทียบ")).toBeVisible();
   await expect(page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" })).toHaveCount(0);
   expect(calls.preview[demoBefore.observation_id] ?? 0).toBe(0);

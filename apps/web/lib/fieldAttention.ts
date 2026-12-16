@@ -91,6 +91,24 @@ export function friendlyRai(rai: number): string {
   return rai < 0.05 ? "ไม่ถึง 0.1 ไร่" : `ประมาณ ${rai.toFixed(1)} ไร่`;
 }
 
+/** A field's own size for reading at a glance; the exact server figure stays in the details. */
+export function fieldRai(areaRai: string): string {
+  const rai = Number(areaRai);
+  if (!Number.isFinite(rai)) return `${areaRai} ไร่`;
+  return rai < 0.05 ? "ไม่ถึง 0.1 ไร่" : `${rai.toFixed(1)} ไร่`;
+}
+
+/**
+ * Whether the changed area is so much of the field that naming one spot would mislead.
+ * Null means it is only a part, or that the sizes are not known.
+ */
+export function wholeFieldExtent(changedRai: number | null, areaRai: string): "ทั้งแปลง" | "เกือบทั้งแปลง" | null {
+  const total = Number(areaRai);
+  if (changedRai === null || !(total > 0)) return null;
+  const share = changedRai / total;
+  return share >= 0.99 ? "ทั้งแปลง" : share >= 0.9 ? "เกือบทั้งแปลง" : null;
+}
+
 /** Even-odd test against every ring of one polygon, so a point in a hole is outside. */
 export function insidePolygon(point: readonly number[], polygon: readonly (readonly (readonly number[])[])[]): boolean {
   const [x, y] = point;

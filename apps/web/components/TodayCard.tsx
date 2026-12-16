@@ -20,15 +20,21 @@ const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token
 const shortDate = (value: string) =>
   new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short" }).format(new Date(value));
 
+/** Demo observations never have a true-colour image, so asking again cannot help. */
+function hasNoImagery(error: unknown): boolean {
+  return error instanceof ApiError
+    && (error.code === "demo_preview_unavailable" || error.code === "demo_cached_preview_unavailable");
+}
+
 function imageryProblem(error: unknown): string {
   const code = error instanceof ApiError ? error.code : "";
-  if (code === "demo_preview_unavailable" || code === "demo_cached_preview_unavailable") return "ข้อมูลตัวอย่างนี้ไม่มีภาพสีจริง";
+  if (hasNoImagery(error)) return "ข้อมูลตัวอย่างนี้ไม่มีภาพสีจริง";
   if (code === "satellite_no_data" || code === "satellite_insufficient_quality") return "วันนั้นภาพไม่ชัดพอ เช่น มีเมฆบัง";
   if (code === "rate_limited") return "ขอภาพบ่อยเกินไป ลองใหม่อีกสักครู่";
   return "โหลดภาพไม่สำเร็จ";
 }
 
-type Shot = { state: "loading" } | { state: "ready"; url: string; bounds: PreviewBounds } | { state: "error"; message: string };
+type Shot = { state: "loading" } | { state: "ready"; url: string; bounds: PreviewBounds } | { state: "error"; message: string; final: boolean };
 
 /**
  * The field outline as an SVG path in a 0-100 box over the image. The provider renders the
@@ -70,7 +76,7 @@ function TwoDayImages({ imagery, onTerminalAuth }: { imagery: TodayImagery; onTe
         })
         .catch((error: unknown) => {
           if (error instanceof ApiError && AUTH_FAILURES.has(error.code)) onTerminalAuth();
-          if (live) setShots((old) => ({ ...old, [key]: { state: "error", message: imageryProblem(error) } }));
+          if (live) setShots((old) => ({ ...old, [key]: { state: "error", message: imageryProblem(error), final: hasNoImagery(error) } }));
         });
     }
     return () => {
@@ -79,7 +85,11 @@ function TwoDayImages({ imagery, onTerminalAuth }: { imagery: TodayImagery; onTe
     };
   }, [afterId, attempt, beforeId, fieldId, onTerminalAuth]);
 
-  const failed = shots.before.state === "error" || shots.after.state === "error";
+  const pair = [shots.before, shots.after];
+  const canRetry = pair.some((shot) => shot.state === "error" && !shot.final);
+  if (pair.every((shot) => shot.state === "error" && shot.final)) {
+    return <p className={styles.todayNoImages} role="status">ข้อมูลตัวอย่างนี้ไม่มีภาพสีจริง</p>;
+  }
   return (
     <div className={styles.todayImagery}>
       <div className={styles.todayPair}>
@@ -106,10 +116,12 @@ function TwoDayImages({ imagery, onTerminalAuth }: { imagery: TodayImagery; onTe
           );
         })}
       </div>
-      {failed ? (
+      {canRetry ? (
         <button type="button" className={styles.todayGhost} onClick={() => setAttempt((value) => value + 1)}>ลองโหลดภาพอีกครั้ง</button>
       ) : null}
-      <small className={styles.todayAttribution}>Contains modified Copernicus Sentinel data</small>
+      {pair.some((shot) => shot.state === "ready") ? (
+        <small className={styles.todayAttribution}>Contains modified Copernicus Sentinel data</small>
+      ) : null}
     </div>
   );
 }

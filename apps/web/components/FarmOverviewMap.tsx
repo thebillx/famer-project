@@ -8,7 +8,7 @@ import maplibregl, {
   type StyleSpecification
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import { friendlyRai, interiorPoint, type FieldAttention } from "../lib/fieldAttention";
+import { friendlyRai, interiorPoint, wholeFieldExtent, type FieldAttention } from "../lib/fieldAttention";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 
 /** Server-measured area inside a field where NDVI fell by at least the change threshold. */
@@ -19,9 +19,9 @@ const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const ATTENTION_COLORS: Record<FieldAttention, string> = {
   attention: "#c0612b",
   clear: "#3f7d4e",
-  insufficient: "#8a978c",
-  awaiting: "#8a978c",
-  pending: "#8a978c"
+  insufficient: "#5a6a60",
+  awaiting: "#5a6a60",
+  pending: "#5a6a60"
 };
 const FALLBACK_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [] };
 const EMPTY_CHANGE_ZONES: ChangeZone[] = [];
@@ -166,13 +166,14 @@ export function FarmOverviewMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded) return;
-    const names = new globalThis.Map(fields.map((field) => [field.id, field.name]));
+    const byId = new globalThis.Map(fields.map((field) => [field.id, field]));
     const visible = visibleFieldIds ? new Set(visibleFieldIds) : null;
     const markers = changeZones.flatMap((zone) => zonePartCentres(zone).map((centre, part) =>
       new maplibregl.Marker({
         element: zonePinElement(
-          part === 0 ? names.get(zone.fieldId) : undefined,
+          part === 0 ? byId.get(zone.fieldId)?.name : undefined,
           part === 0 ? zone.areaRai : null,
+          wholeFieldExtent(zone.areaRai, byId.get(zone.fieldId)?.area_rai ?? ""),
           visible ? !visible.has(zone.fieldId) : false
         ),
         anchor: "bottom"
@@ -370,7 +371,7 @@ function zonePartCentres(zone: ChangeZone): [number, number][] {
  * A rounded "go here" bubble for one zone part. Decorative for assistive tech (the list and the
  * field panel carry the same facts) and click-through, so tapping it still selects the field.
  */
-function zonePinElement(name: string | undefined, areaRai: number | null, dimmed: boolean) {
+function zonePinElement(name: string | undefined, areaRai: number | null, extent: ReturnType<typeof wholeFieldExtent>, dimmed: boolean) {
   const pin = document.createElement("div");
   pin.className = styles.zonePin;
   pin.setAttribute("aria-hidden", "true");
@@ -385,7 +386,7 @@ function zonePinElement(name: string | undefined, areaRai: number | null, dimmed
     bubble.append(title);
   }
   const note = document.createElement("strong");
-  note.textContent = "ไปดูตรงนี้";
+  note.textContent = extent ? `ไปดู${extent}` : "ไปดูตรงนี้";
   bubble.append(note);
   if (areaRai !== null) {
     const size = document.createElement("span");
@@ -547,9 +548,9 @@ function installFieldLayers(
           "text-ignore-placement": true
         },
         paint: {
-          "text-color": ["case", ["==", ["get", "id"], selectedFieldId ?? ""], "#202a24", "#5f6b63"],
-          "text-halo-color": "#dde3d5",
-          "text-halo-width": 1,
+          "text-color": ["case", ["==", ["get", "id"], selectedFieldId ?? ""], "#202a24", "#36423b"],
+          "text-halo-color": "#ffffff",
+          "text-halo-width": 2,
           "text-opacity": fieldLabelOpacityExpression(selectedFieldId)
         }
       });
@@ -597,7 +598,7 @@ function setSelectedPaint(map: Map, selectedFieldId: string | null) {
   map.setPaintProperty("farm-fields-line", "line-opacity", fieldLineOpacityExpression(selectedFieldId));
   if (map.getLayer("farm-fields-labels")) {
     map.setPaintProperty("farm-fields-labels", "text-color", [
-      "case", ["==", ["get", "id"], selectedFieldId ?? ""], "#202a24", "#5f6b63"
+      "case", ["==", ["get", "id"], selectedFieldId ?? ""], "#202a24", "#36423b"
     ]);
     map.setPaintProperty("farm-fields-labels", "text-opacity", fieldLabelOpacityExpression(selectedFieldId));
   }
@@ -650,11 +651,11 @@ function fieldLineWidthExpression(selectedFieldId: string | null): ExpressionSpe
 }
 
 function fieldLineOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", ["get", "dimmed"], 0.2, selectedExpression(selectedFieldId), 0.95, 0.78];
+  return ["case", ["get", "dimmed"], 0.2, selectedExpression(selectedFieldId), 0.95, 0.9];
 }
 
 function fieldLabelOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", ["get", "hasZone"], 0, ["get", "dimmed"], 0.24, selectedExpression(selectedFieldId), 1, 0.78];
+  return ["case", ["get", "hasZone"], 0, ["get", "dimmed"], 0.24, selectedExpression(selectedFieldId), 1, 0.95];
 }
 
 function selectedOutlineWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
