@@ -522,6 +522,8 @@ test("satellite card visibly renders the neutral not_searched state atomically",
   });
 
   await page.goto(`/farms/${farmId}`);
+  // Imagery status sits in the field panel's folded details; open it so its words are checked too.
+  await page.getByLabel("รายละเอียดแปลงที่เลือก").getByText("ดูตัวเลขและภาพดาวเทียม").click();
   await expect(page.getByText("ยังไม่มีผลการค้นหาดาวเทียมที่บันทึกไว้", { exact: true })).toBeVisible();
   await expect(page.getByText("เริ่มตรวจสอบเมื่อพร้อม ระบบจะแสดงเฉพาะข้อมูลประกอบภาพที่ค้นพบ", { exact: true })).toBeVisible();
   const visibleText = await page.locator("body").innerText();
