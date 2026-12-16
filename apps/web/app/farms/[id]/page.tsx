@@ -11,7 +11,7 @@ import { MapWorkspaceShell, mapWorkspaceStyles as styles } from "../../../compon
 import { SatelliteStatusCard } from "../../../components/SatelliteStatusCard";
 import { TodayCard, type TodayImagery, type TodayTone } from "../../../components/TodayCard";
 import { ApiError, apiFetch } from "../../../lib/api";
-import { duplicateNameFieldIds, fieldAttention, fieldAttentionLabel, friendlyRai, zonePlacement, type FieldAttention } from "../../../lib/fieldAttention";
+import { duplicateNameFieldIds, fieldAttention, fieldAttentionLabel, fieldRai, friendlyRai, wholeFieldExtent, zonePlacement, type FieldAttention } from "../../../lib/fieldAttention";
 import { useOrganizationPermission } from "../../../lib/permissions";
 import type { ChangeZone } from "../../../components/FarmOverviewMap";
 import type { Farm, FarmInspectionOverviewItem, FieldBoundary, FieldChange, SatelliteLatest, User } from "../../../lib/types";
@@ -109,8 +109,9 @@ function FieldVerdict({
   zone: ChangeZone | undefined;
   zoneState: ZoneState;
 }) {
-  const places = zone ? zonePlacement(field.geometry, zone.geometry) : [];
   const areaRai = zone?.areaRai ?? item?.changed_area_rai ?? null;
+  const extent = wholeFieldExtent(areaRai, field.area_rai);
+  const places = zone && !extent ? zonePlacement(field.geometry, zone.geometry) : [];
   // FIRST_OBSERVATION and NO_ANALYSIS share an attention value but not a meaning.
   const notMeasured = item?.status === "FIRST_OBSERVATION"
     ? { title: "เพิ่งวัดได้ครั้งแรก", body: "ต้องวัดได้อีกครั้งจึงจะเทียบได้ว่าควรไปดูไหม" }
@@ -120,7 +121,9 @@ function FieldVerdict({
       title: "ควรไปดูแปลงนี้",
       body: areaRai === null
         ? "พืชบางส่วนเขียวน้อยลงกว่าครั้งก่อน"
-        : `พืชบางส่วนเขียวน้อยลงกว่าครั้งก่อน ${friendlyRai(areaRai)} (ทั้งแปลง ${field.area_rai} ไร่)`
+        : extent
+          ? `พืชเขียวน้อยลงกว่าครั้งก่อน${extent} ${friendlyRai(areaRai)}`
+          : `พืชบางส่วนเขียวน้อยลงกว่าครั้งก่อน ${friendlyRai(areaRai)} (ทั้งแปลง ${fieldRai(field.area_rai)})`
     },
     clear: { title: "ยังไม่ต้องไปดู", body: "ไม่พบส่วนที่เขียวน้อยลงจนต้องไปดู เมื่อเทียบกับครั้งก่อน" },
     insufficient: { title: "ยังบอกไม่ได้", body: "ผลเทียบล่าสุดยังใช้ตัดสินไม่ได้ จึงยังบอกไม่ได้ว่าควรไปดูไหม" },
@@ -133,10 +136,12 @@ function FieldVerdict({
       <p>{copy.body}</p>
       {attention === "attention" ? (
         <>
-          <p className={styles.verdictWhere} data-zone-state={places.length ? "ready" : zoneState === "ready" ? "missing" : zoneState}>
+          <p className={styles.verdictWhere} data-zone-state={extent ? "ready" : places.length ? "ready" : zoneState === "ready" ? "missing" : zoneState}>
             <span>ไปดูที่</span>
             <strong>
-              {places.length
+              {extent
+                ? extent
+                : places.length
                 ? places.map((place) => place === "กลางแปลง" ? place : `${place}ของแปลง`).join(" และ ")
                 : zoneState === "loading"
                   ? "กำลังหาจุดที่ลดลง…"
@@ -144,12 +149,12 @@ function FieldVerdict({
                     ? "ยังโหลดตำแหน่งจุดที่ลดลงไม่ได้"
                     : "ยังระบุตำแหน่งในแปลงไม่ได้"}
             </strong>
-            {places.length ? <small>พื้นที่สีส้มบนแผนที่</small> : null}
+            {zone && (extent || places.length) ? <small>พื้นที่สีส้มบนแผนที่</small> : null}
           </p>
           <div className={styles.verdictSteps}>
             <span>เมื่อไปถึง</span>
             <ol>
-              <li>ดูว่าต้นตรงจุดนั้นต่างจากส่วนอื่นของแปลงอย่างไร</li>
+              <li>{extent ? "เดินดูหลายจุดทั่วแปลง ว่าต้นเปลี่ยนไปอย่างไร" : "ดูว่าต้นตรงจุดนั้นต่างจากส่วนอื่นของแปลงอย่างไร"}</li>
               <li>ถ่ายรูปไว้ เพื่อเทียบกับภาพรอบหน้า</li>
             </ol>
           </div>
@@ -329,8 +334,9 @@ export default function FarmDetailPage() {
   const today = useMemo((): { tone: TodayTone; headline: string; body: string; focusFieldId: string | null } => {
     if (priorityFieldIds.length && todayField) {
       const zone = changeZones.zones.find((item) => item.fieldId === todayField.id);
-      const places = zone ? zonePlacement(todayField.geometry, zone.geometry) : [];
       const areaRai = zone?.areaRai ?? todayItem?.changed_area_rai ?? null;
+      const extent = wholeFieldExtent(areaRai, todayField.area_rai);
+      const places = zone && !extent ? zonePlacement(todayField.geometry, zone.geometry) : [];
       const where = places.length
         ? ` ตรง${places.map((place) => place === "กลางแปลง" ? place : `${place}ของแปลง`).join(" และ ")}`
         : "";
@@ -338,7 +344,7 @@ export default function FarmDetailPage() {
       return {
         tone: "attention",
         headline: `${todayField.name} ควรไปดูก่อน`,
-        body: `พืชบางส่วนเขียวน้อยลงกว่าครั้งก่อน${areaRai === null ? "" : ` ${friendlyRai(areaRai)}`}${where}${more}`,
+        body: `${extent ? `พืชเขียวน้อยลงกว่าครั้งก่อน${extent}` : "พืชบางส่วนเขียวน้อยลงกว่าครั้งก่อน"}${areaRai === null ? "" : ` ${friendlyRai(areaRai)}`}${where}${more}`,
         focusFieldId: todayField.id
       };
     }
@@ -577,7 +583,7 @@ export default function FarmDetailPage() {
                           {field.name}
                           {duplicateNameIds.has(field.id) ? <span className={styles.duplicateName}>ชื่อซ้ำ</span> : null}
                         </span>
-                        <span className={styles.fieldState}>{field.area_rai} ไร่</span>
+                        <span className={styles.fieldState}>{fieldRai(field.area_rai)}</span>
                         <span
                           className={styles.fieldEvidence}
                           data-inspection-status={evidence?.status ?? "LOADING"}
@@ -676,7 +682,7 @@ export default function FarmDetailPage() {
               </button>
               <p className={styles.eyebrow}>แปลงที่เลือก</p>
               <h2 className={styles.title}>{selectedField.name}</h2>
-              <p className={styles.meta}>{farm.data.name} · {selectedField.area_rai} ไร่</p>
+              <p className={styles.meta}>{farm.data.name} · {fieldRai(selectedField.area_rai)}</p>
               {inspectionOverview.isError ? (
                 <section className={styles.verdict} data-attention="error" aria-label="สรุปแปลงนี้">
                   <h3>ยังโหลดผลไม่ได้</h3>
@@ -699,7 +705,7 @@ export default function FarmDetailPage() {
                 href={selectedComparisonHref ?? `/fields/${selectedField.id}`}
                 className={styles.inspectorAction}
               >
-                {selectedComparisonHref ? "ดูภาพเทียบสองวัน" : "ดูรายละเอียดแปลง"} <span aria-hidden="true">→</span>
+                {selectedComparisonHref ? "ดูผลเทียบสองวัน" : "ดูรายละเอียดแปลง"} <span aria-hidden="true">→</span>
               </Link>
               <p className={styles.plainNote}>
                 ดาวเทียมบอกได้ว่าพืชเขียวมากหรือน้อย แต่บอกสาเหตุไม่ได้ ต้องไปดูที่แปลงเอง
