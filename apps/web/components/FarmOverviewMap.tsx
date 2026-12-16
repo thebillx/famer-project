@@ -511,6 +511,18 @@ function installFieldLayers(
     }
   });
   map.addLayer({
+    id: "farm-fields-selected-casing",
+    type: "line",
+    source: "farm-fields",
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint: {
+      // Gold alone fades into the pale basemap; a thin warm-dark edge keeps the selection findable.
+      "line-color": SELECTED_CASING,
+      "line-width": selectedCasingWidthExpression(selectedFieldId),
+      "line-opacity": selectedCasingOpacityExpression(selectedFieldId)
+    }
+  });
+  map.addLayer({
     id: "farm-fields-line",
     type: "line",
     source: "farm-fields",
@@ -576,6 +588,10 @@ function setSelectedPaint(map: Map, selectedFieldId: string | null) {
       selectedOutlineOpacityExpression(selectedFieldId)
     );
   }
+  if (map.getLayer("farm-fields-selected-casing")) {
+    map.setPaintProperty("farm-fields-selected-casing", "line-width", selectedCasingWidthExpression(selectedFieldId));
+    map.setPaintProperty("farm-fields-selected-casing", "line-opacity", selectedCasingOpacityExpression(selectedFieldId));
+  }
   map.setPaintProperty("farm-fields-line", "line-color", fieldLineColorExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-line", "line-width", fieldLineWidthExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-line", "line-opacity", fieldLineOpacityExpression(selectedFieldId));
@@ -607,6 +623,7 @@ function attentionColorExpression(): ExpressionSpecification {
 // The selected field keeps a warm gold highlight (with a soft white glow) so it stands out from status colours.
 const SELECTED_FILL = "#d9a441";
 const SELECTED_LINE = "#e3b04b";
+const SELECTED_CASING = "#5c3d06";
 
 function fieldColorExpression(selectedFieldId: string | null): ExpressionSpecification {
   return ["case", selectedExpression(selectedFieldId), SELECTED_FILL, attentionColorExpression()];
@@ -646,6 +663,15 @@ function selectedOutlineWidthExpression(selectedFieldId: string | null): Express
 
 function selectedOutlineOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
   return ["case", selectedExpression(selectedFieldId), 0.9, 0];
+}
+
+// 3 px gold over 6 px casing leaves a 1.5 px dark edge on each side.
+function selectedCasingWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
+  return ["case", selectedExpression(selectedFieldId), 6, 0];
+}
+
+function selectedCasingOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
+  return ["case", ["get", "dimmed"], 0, selectedExpression(selectedFieldId), 0.9, 0];
 }
 
 function fieldCameraKey(fields: FieldBoundary[], selectedFieldId: string | null): string {
