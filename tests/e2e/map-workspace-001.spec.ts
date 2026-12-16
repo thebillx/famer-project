@@ -403,6 +403,112 @@ test("today imagery without a valid frame fails closed instead of showing an unp
   await expect(card.locator("[data-field-outline]")).toHaveCount(0);
 });
 
+const attentionOverview = [{
+  field_id: fields[1].id, status: "NEEDS_INSPECTION", needs_inspection: true,
+  latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
+  previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
+  ndvi_delta: -0.15, direction: "decreased", changed_area_rai: 0.75, common_support_ratio: 0.82
+}];
+
+/** Replaces the browser voice with a recorder so the test hears exactly what would be spoken. */
+async function fakeSpeech(page: Page) {
+  await page.addInitScript(() => {
+    type Spoken = { text: string; lang: string; onend: (() => void) | null };
+    const log = { spoken: [] as Spoken[], cancels: 0 };
+    class FakeUtterance {
+      text: string; lang = ""; onend: (() => void) | null = null; onerror: (() => void) | null = null;
+      constructor(text: string) { this.text = text; }
+    }
+    Object.defineProperty(window, "SpeechSynthesisUtterance", { value: FakeUtterance, configurable: true });
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      value: { speak: (utterance: Spoken) => { log.spoken.push(utterance); }, cancel: () => { log.cancels += 1; } }
+    });
+    (window as unknown as { __speech: typeof log }).__speech = log;
+  });
+}
+
+const spoken = (page: Page) => page.evaluate(() => {
+  const log = (window as unknown as { __speech: { spoken: { text: string; lang: string }[]; cancels: number } }).__speech;
+  return { spoken: log.spoken.map(({ text, lang }) => ({ text, lang })), cancels: log.cancels };
+});
+
+test("today voice reads the current answer in Thai and stops on request", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fakeSpeech(page);
+  await mockWorkspace(page, { inspectionResponse: attentionOverview });
+  // The zone answer is held back so the card's words change later, while the same card stays mounted.
+  let releaseZone: () => void = () => undefined;
+  const zoneReady = new Promise<void>((resolve) => { releaseZone = resolve; });
+  await page.route("http://localhost:8000/api/v1/fields/*/change?*", async (route) => {
+    await zoneReady;
+    return json(route, {
+      field_id: fields[1].id,
+      before_observation_id: "10000000-0000-0000-0000-000000000001",
+      after_observation_id: "10000000-0000-0000-0000-000000000002",
+      status: "USABLE", changed_area_rai: 0.75,
+      geometry: { type: "MultiPolygon", coordinates: [[[[98.997, 18.792], [98.9995, 18.792], [98.9995, 18.796], [98.997, 18.792]]]] }
+    });
+  });
+  await page.goto(`/farms/${farm.id}`);
+
+  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
+  await expect(card).toHaveAttribute("data-tone", "attention");
+  const voice = card.getByRole("button", { name: "ฟัง" });
+  await expect(voice).toHaveAttribute("aria-pressed", "false");
+  const body = (await card.locator("p").first().textContent())?.trim() ?? "";
+  expect(body).toContain("เขียวน้อยลง");
+
+  await voice.click();
+  const stop = card.getByRole("button", { name: "หยุด" });
+  await expect(stop).toHaveAttribute("aria-pressed", "true");
+  const first = await spoken(page);
+  expect(first.spoken).toEqual([{ text: `A02 ควรไปดูก่อน ${body}`, lang: "th-TH" }]);
+
+  const cancelsBeforeStop = first.cancels;
+  await stop.click();
+  await expect(card.getByRole("button", { name: "ฟัง" })).toHaveAttribute("aria-pressed", "false");
+  expect((await spoken(page)).cancels).toBe(cancelsBeforeStop + 1);
+  expect((await spoken(page)).spoken).toHaveLength(1);
+
+  // Finishing on its own returns the button to "ฟัง".
+  await card.getByRole("button", { name: "ฟัง" }).click();
+  await page.evaluate(() => {
+    const log = (window as unknown as { __speech: { spoken: { onend: (() => void) | null }[] } }).__speech;
+    log.spoken.at(-1)?.onend?.();
+  });
+  await expect(card.getByRole("button", { name: "ฟัง" })).toHaveAttribute("aria-pressed", "false");
+
+  // A changed answer silences the old one; it is never read on.
+  await card.getByRole("button", { name: "ฟัง" }).click();
+  await expect(card.getByRole("button", { name: "หยุด" })).toBeVisible();
+  await card.evaluate((element) => { element.setAttribute("data-test-instance", "same"); });
+  const cancelsBeforeChange = (await spoken(page)).cancels;
+  releaseZone();
+  await expect(card.locator("p").first()).not.toHaveText(body);
+  await expect(card.locator("p").first()).toContainText("ตรง");
+  await expect(card).toHaveAttribute("data-test-instance", "same");
+  await expect(card.getByRole("button", { name: "ฟัง" })).toHaveAttribute("aria-pressed", "false");
+  expect((await spoken(page)).cancels).toBe(cancelsBeforeChange + 1);
+  expect((await spoken(page)).spoken).toHaveLength(3);
+});
+
+test("today voice button is absent where the browser cannot speak", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    delete (window as unknown as Record<string, unknown>).speechSynthesis;
+    delete (window as unknown as Record<string, unknown>).SpeechSynthesisUtterance;
+  });
+  await mockWorkspace(page, { inspectionResponse: attentionOverview });
+  await page.goto(`/farms/${farm.id}`);
+
+  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
+  await expect(card).toHaveAttribute("data-tone", "attention");
+  expect(await page.evaluate(() => "speechSynthesis" in window)).toBe(false);
+  await expect(card.getByRole("button", { name: /ฟัง|หยุด/ })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "ดูแปลงนี้บนแผนที่" })).toBeVisible();
+});
+
 test("today card says nothing to visit only when every field has a usable comparison", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const pair = {
