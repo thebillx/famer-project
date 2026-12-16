@@ -13,6 +13,7 @@ from apps.api.agriscope_api.core.errors import ApiException
 from apps.api.agriscope_api.providers.cdse_process import (
     NDVI_SUMMARY_EVALSCRIPT_VERSION,
     NDVI_RASTER_EVALSCRIPT_VERSION,
+    CdseContextPreview,
     CdseProcessClient,
     CdseProcessNoData,
     CdseProcessRateLimited,
@@ -51,6 +52,8 @@ class SatellitePreviewResponse:
     image_png: bytes
     valid_pixel_ratio: float
     acquired_at: datetime
+    # CRS84 west, south, east, north of a context preview; None for the field-clipped view.
+    bounds: tuple[float, float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -412,7 +415,8 @@ class SatelliteService:
         )
 
     async def get_observation_preview(self, *, user_id: UUID, field_id: UUID,
-        observation_id: UUID, authorized_field: FieldRecord | None = None) -> SatellitePreviewResponse:
+        observation_id: UUID, authorized_field: FieldRecord | None = None,
+        view: Literal["field", "context"] = "field") -> SatellitePreviewResponse:
         field, observation, _ = await self._observation_context(user_id, field_id, observation_id, authorized_field)
         if _is_synthetic_demo(observation):
             raise ApiException(
@@ -428,7 +432,10 @@ class SatelliteService:
             )
         provider = self._process_provider()
         try:
-            preview = await provider.render_true_color(field.geometry, acquired_at=observation.acquired_at, exact_observation=True)
+            if view == "context":
+                preview = await provider.render_true_color_context(field.geometry, acquired_at=observation.acquired_at)
+            else:
+                preview = await provider.render_true_color(field.geometry, acquired_at=observation.acquired_at, exact_observation=True)
         except CdseProcessNoData as exc:
             raise ApiException("satellite_no_data", "No preview pixels are available for this observation", 422) from exc
         except CdseProcessRateLimited as exc:
@@ -437,7 +444,8 @@ class SatelliteService:
             raise ApiException("satellite_temporarily_unavailable", "Satellite preview is temporarily unavailable", 503) from exc
         if preview.valid_pixel_ratio < self.settings.satellite_preview_min_valid_ratio:
             raise ApiException("satellite_insufficient_quality", "Satellite preview coverage is insufficient", 422)
-        return SatellitePreviewResponse(field.id, preview.image_png, preview.valid_pixel_ratio, observation.acquired_at)
+        bounds = preview.frame.bounds if isinstance(preview, CdseContextPreview) else None
+        return SatellitePreviewResponse(field.id, preview.image_png, preview.valid_pixel_ratio, observation.acquired_at, bounds)
 
     async def get_observation_analysis(self, *, user_id: UUID, field_id: UUID,
         observation_id: UUID, authorized_field: FieldRecord | None = None) -> ObservationAnalysisRecord:

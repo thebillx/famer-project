@@ -37,9 +37,11 @@ from apps.api.agriscope_api.providers.cdse_stac import (
     CdseStacUnavailable,
 )
 from apps.api.agriscope_api.providers.cdse_process import (
+    CdseContextPreview,
     CdseNdviSummary,
     CdseNdviRaster,
     CdseTrueColorPreview,
+    context_frame,
 )
 from apps.api.agriscope_api.services.satellite import OBSERVATION_ANALYSIS_VERSION, SatelliteResponse
 from packages.geospatial.agriscope_geospatial.field_geometry import geometry_fingerprint
@@ -863,10 +865,17 @@ class FakeProcessProvider:
         self.render_calls: list[tuple[dict, datetime]] = []
         self.summary_calls: list[tuple[dict, datetime]] = []
         self.raster_calls: list[tuple[dict, datetime]] = []
+        self.context_calls: list[tuple[dict, datetime]] = []
+        self.context_valid_pixel_ratio = 0.8
 
     async def render_true_color(self, geometry, *, acquired_at, exact_observation=False):
         self.render_calls.append((geometry, acquired_at))
         return CdseTrueColorPreview(image_png=b"\x89PNG\x0d\x0a\x1a\x0a", valid_pixel_ratio=0.8)
+
+    async def render_true_color_context(self, geometry, *, acquired_at):
+        self.context_calls.append((geometry, acquired_at))
+        return CdseContextPreview(image_png=b"\x89PNG\x0d\x0a\x1a\x0a",
+            valid_pixel_ratio=self.context_valid_pixel_ratio, frame=context_frame(geometry))
 
     async def summarize_ndvi(self, geometry, *, acquired_at, exact_observation=False):
         self.summary_calls.append((geometry, acquired_at))
@@ -1684,15 +1693,41 @@ def test_observation_history_raster_and_change_end_to_end(client: TestClient):
     assert unavailable.json()["error"]["code"] == "observation_unavailable"
     assert (len(provider.render_calls), len(provider.summary_calls), len(provider.raster_calls)) == calls_before_cloud
 
+    preview_path = f"/api/v1/fields/{field['id']}/observations/{observation_ids[0]}/preview"
+    clipped = client.get(preview_path)
+    assert clipped.status_code == 200
+    assert "x-preview-bounds" not in clipped.headers
+    assert provider.context_calls == []
+    context = client.get(preview_path, params={"view": "context"})
+    assert context.status_code == 200, context.text
+    assert context.headers["content-type"] == "image/png"
+    assert context.headers["cache-control"] == "private, no-store"
+    expected_bounds = context_frame(provider.context_calls[0][0]).bounds
+    assert context.headers["x-preview-bounds"] == ",".join(f"{value:.6f}" for value in expected_bounds)
+    assert provider.context_calls == [(provider.context_calls[0][0], before_at)]
+    cors = client.get(preview_path, params={"view": "context"}, headers={"Origin": APP_ORIGIN})
+    assert "x-preview-bounds" in cors.headers["access-control-expose-headers"].lower()
+    provider.context_valid_pixel_ratio = 0.2
+    poor = client.get(preview_path, params={"view": "context"})
+    assert poor.status_code == 422
+    assert poor.json()["error"]["code"] == "satellite_insufficient_quality"
+    provider.context_valid_pixel_ratio = 0.8
+    assert client.get(preview_path, params={"view": "wide"}).status_code == 422
+    calls_before_cloud = (len(provider.render_calls), len(provider.summary_calls), len(provider.raster_calls))
+    context_calls = len(provider.context_calls)
+
     anonymous = TestClient(client.app)
     assert anonymous.get(f"/api/v1/fields/{field['id']}/observations").status_code == 401
     assert anonymous.get(f"/api/v1/fields/{field['id']}/observations/{observation_ids[0]}/preview").status_code == 401
+    assert anonymous.get(preview_path, params={"view": "context"}).status_code == 401
     assert (len(provider.render_calls), len(provider.summary_calls), len(provider.raster_calls)) == calls_before_cloud
 
     foreign = TestClient(client.app)
     _register(foreign, "wave2a-foreign@example.com")
     assert foreign.get(f"/api/v1/fields/{field['id']}/observations").status_code == 404
     assert foreign.get(f"/api/v1/fields/{field['id']}/observations/{observation_ids[0]}/ndvi-raster").status_code == 404
+    assert foreign.get(preview_path, params={"view": "context"}).status_code == 404
+    assert len(provider.context_calls) == context_calls
 
 
 def test_concurrent_cold_cache_analysis_computes_provider_products_once(client: TestClient):

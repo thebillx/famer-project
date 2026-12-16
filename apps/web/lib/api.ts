@@ -257,6 +257,35 @@ export async function apiFetchBlob(path: string, init: RequestInit = {}): Promis
   return blob;
 }
 
+export type PreviewBounds = [west: number, south: number, east: number, north: number];
+
+const BOUNDS_PATTERN = /^-?\d{1,3}\.\d{6}(,-?\d{1,3}\.\d{6}){3}$/;
+
+/** Reads X-Preview-Bounds; anything malformed is null so the caller can fail closed. */
+export function parsePreviewBounds(value: string | null): PreviewBounds | null {
+  if (!value || !BOUNDS_PATTERN.test(value)) return null;
+  const [west, south, east, north] = value.split(",").map(Number);
+  if (!(west < east && south < north)) return null;
+  if (west < -180 || east > 180 || south < -90 || north > 90) return null;
+  return [west, south, east, north];
+}
+
+/** A context preview: the PNG plus the CRS84 frame it covers, both required. */
+export async function apiFetchContextPreview(path: string, init: RequestInit = {}): Promise<{ blob: Blob; bounds: PreviewBounds }> {
+  const { blob, bounds } = await apiFetchWithParser(path, init, async (response) => ({
+    blob: await response.blob(),
+    bounds: parsePreviewBounds(response.headers.get("X-Preview-Bounds"))
+  }));
+  if (blob.type !== "image/png" || bounds === null) {
+    throw new ApiError(REQUEST_MESSAGE, {
+      status: 200,
+      code: "invalid_response",
+      requestId: null
+    });
+  }
+  return { blob, bounds };
+}
+
 export function resetApiClientStateForTests(): void {
   csrfToken = null;
   csrfEpoch += 1;

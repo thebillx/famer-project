@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Literal, TypeAlias
 
+PREVIEW_BOUNDS_HEADER = "X-Preview-Bounds"
+
 try:
     from fastapi import APIRouter, Depends, Request, Response
     from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -327,13 +329,18 @@ if router:
     @router.get("/{field_id}/observations/{observation_id}/preview", response_class=Response,
         responses={200: {"content": {"image/png": {}}}})
     async def get_observation_preview(field_id: UUID, observation_id: UUID, request: Request,
+        view: Literal["field", "context"] = "field",
         session=Depends(get_db_session), settings=Depends(get_settings)) -> Response:
         user = await get_current_user(request, session)
         service = SatelliteService(session, settings, process_provider=getattr(request.app.state, "cdse_process_provider", None))
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
         _satellite_limits(request, user.id, field.id, settings)
-        value = await service.get_observation_preview(user_id=user.id, field_id=field_id, observation_id=observation_id, authorized_field=field)
-        return Response(content=value.image_png, media_type="image/png", headers={"Cache-Control": "private, no-store", "Content-Disposition": 'inline; filename="observation-preview.png"', "X-Content-Type-Options": "nosniff"})
+        value = await service.get_observation_preview(user_id=user.id, field_id=field_id, observation_id=observation_id,
+            authorized_field=field, view=view)
+        headers = {"Cache-Control": "private, no-store", "Content-Disposition": 'inline; filename="observation-preview.png"', "X-Content-Type-Options": "nosniff"}
+        if value.bounds is not None:
+            headers[PREVIEW_BOUNDS_HEADER] = ",".join(f"{coordinate:.6f}" for coordinate in value.bounds)
+        return Response(content=value.image_png, media_type="image/png", headers=headers)
 
     @router.get("/{field_id}/observations/{observation_id}/ndvi-summary", response_model=ObservationNdviSummaryResponse)
     async def get_observation_ndvi(field_id: UUID, observation_id: UUID, request: Request,
