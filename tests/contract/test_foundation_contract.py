@@ -433,6 +433,21 @@ class FoundationContractTests(unittest.TestCase):
         self.assertIn("persisted field geometry", preview["x-validation"])
         self.assertIn("no automatic preview request", preview["x-idempotency"])
 
+    def test_observation_preview_context_view_is_explicit_and_backward_compatible(self):
+        preview = self.document["paths"]["/api/v1/fields/{field_id}/observations/{observation_id}/preview"]["get"]
+        view = [parameter for parameter in preview["parameters"] if parameter["name"] == "view"]
+        self.assertEqual(len(view), 1)
+        self.assertEqual(view[0]["in"], "query")
+        self.assertFalse(view[0]["required"])
+        self.assertEqual(view[0]["schema"], {"type": "string", "enum": ["field", "context"], "default": "field"})
+        headers = preview["responses"]["200"]["headers"]
+        self.assertEqual(headers["Cache-Control"]["schema"], {"const": "private, no-store"})
+        self.assertIn("view=context", headers["X-Preview-Bounds"]["description"])
+        self.assertIn("CORS", headers["X-Preview-Bounds"]["description"])
+        for phrase in ("600-2000 m", "only inside the field polygon", "X-Preview-Bounds"):
+            self.assertIn(phrase, preview["x-validation"])
+        self.assertIn("no other field geometry", preview["x-privacy"])
+
     def test_satellite_ndvi_summary_is_explicit_bounded_and_suppresses_unproven_comparison(self):
         summary_path = self.document["paths"]["/api/v1/fields/{field_id}/satellite/ndvi-summary"]["get"]
         self.assertEqual(

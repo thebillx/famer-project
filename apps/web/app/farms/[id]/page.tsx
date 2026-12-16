@@ -380,6 +380,7 @@ export default function FarmDetailPage() {
     return {
       fieldId: todayField.id,
       fieldName: todayField.name,
+      geometry: todayField.geometry,
       before: { observationId: before, acquiredAt: beforeAt },
       after: { observationId: after, acquiredAt: afterAt }
     };

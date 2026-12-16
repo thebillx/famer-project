@@ -75,6 +75,15 @@ _MAX_STATISTICS_GRID_CELLS = 512 * 512
 _MAX_PREVIEW_BYTES = 5 * 1024 * 1024
 _MAX_RASTER_BYTES = 8 * 1024 * 1024
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_METRES_PER_DEGREE_LONGITUDE_AT_EQUATOR = 111_320
+_METRES_PER_DEGREE_LATITUDE = 110_540
+# Context previews show the field inside a square of its surroundings.
+CONTEXT_SIDE_FACTOR = 3
+CONTEXT_MIN_SIDE_METRES = 600.0
+CONTEXT_MAX_SIDE_METRES = 2_000.0
+CONTEXT_FIT_MARGIN = 1.1
+CONTEXT_PIXEL_METRES = 10.0
+CONTEXT_MAX_PIXELS = 512
 
 TokenSender = Callable[
     [str, dict[str, str], int],
@@ -118,6 +127,23 @@ class CdseProcessMalformedResponse(CdseProcessUnavailable):
 class CdseTrueColorPreview:
     image_png: bytes
     valid_pixel_ratio: float
+    evalscript_version: str = TRUE_COLOR_EVALSCRIPT_VERSION
+
+
+@dataclass(frozen=True)
+class CdseContextFrame:
+    """A square CRS84 frame centred on a field, sized in metres."""
+
+    bounds: tuple[float, float, float, float]
+    side_metres: float
+    pixels: int
+
+
+@dataclass(frozen=True)
+class CdseContextPreview:
+    image_png: bytes
+    valid_pixel_ratio: float
+    frame: CdseContextFrame
     evalscript_version: str = TRUE_COLOR_EVALSCRIPT_VERSION
 
 
@@ -210,6 +236,74 @@ class CdseProcessClient:
         if valid_pixel_ratio == 0:
             raise CdseProcessNoData("cdse process returned no valid pixels")
         return CdseTrueColorPreview(image_png=body, valid_pixel_ratio=valid_pixel_ratio)
+
+    async def render_true_color_context(
+        self,
+        geometry: dict[str, Any],
+        *,
+        acquired_at: datetime,
+    ) -> CdseContextPreview:
+        """Render the field's surroundings; quality is judged only inside the field."""
+        frame = context_frame(geometry)
+        payload = self.build_context_payload(geometry, acquired_at=acquired_at, frame=frame)
+        token = await self._access_token()
+        status_code, content_type, body = await self._process(payload, token)
+        if status_code == 401:
+            token = await self._access_token(rejected_token=token)
+            status_code, content_type, body = await self._process(payload, token)
+        if status_code == 429:
+            raise CdseProcessRateLimited("cdse process rate limited")
+        if status_code == 204 or (status_code < 400 and not body):
+            raise CdseProcessNoData("cdse process returned no data")
+        if status_code >= 500:
+            raise CdseProcessUnavailable("cdse process unavailable")
+        if status_code >= 400:
+            raise CdseProcessUnavailable("cdse process rejected request")
+
+        normalized_content_type = content_type.partition(";")[0].strip().lower()
+        if normalized_content_type != "image/png":
+            raise CdseProcessMalformedResponse("cdse process returned unsupported content type")
+        if len(body) > _MAX_PREVIEW_BYTES or not body.startswith(_PNG_SIGNATURE):
+            raise CdseProcessMalformedResponse("cdse process returned invalid png")
+        valid_pixel_ratio = _field_valid_pixel_ratio(body, geometry, frame)
+        if valid_pixel_ratio == 0:
+            raise CdseProcessNoData("cdse process returned no valid field pixels")
+        return CdseContextPreview(image_png=body, valid_pixel_ratio=valid_pixel_ratio, frame=frame)
+
+    def build_context_payload(
+        self,
+        geometry: dict[str, Any],
+        *,
+        acquired_at: datetime,
+        frame: CdseContextFrame | None = None,
+    ) -> dict[str, Any]:
+        frame = frame or context_frame(geometry)
+        acquired_utc = acquired_at.astimezone(UTC)
+        start, end = acquired_utc - timedelta(seconds=1), acquired_utc + timedelta(seconds=1)
+        return {
+            "input": {
+                "bounds": {
+                    "bbox": list(frame.bounds),
+                    "properties": {"crs": _CRS84},
+                },
+                "data": [
+                    {
+                        "type": "sentinel-2-l2a",
+                        "dataFilter": {
+                            "timeRange": {"from": _iso_z(start), "to": _iso_z(end)},
+                            "maxCloudCoverage": self.max_cloud_cover_percent,
+                            "mosaickingOrder": "mostRecent",
+                        },
+                    }
+                ],
+            },
+            "output": {
+                "width": frame.pixels,
+                "height": frame.pixels,
+                "responses": [{"identifier": "default", "format": {"type": "image/png"}}],
+            },
+            "evalscript": TRUE_COLOR_EVALSCRIPT,
+        }
 
     async def render_ndvi_raster(
         self,
@@ -692,6 +786,68 @@ def _raster_dimensions(geometry: dict[str, Any]) -> tuple[int, int]:
         return max(1, round(raw_width * scale)), max(1, round(raw_height * scale))
     except (KeyError, TypeError, ValueError, IndexError) as exc:
         raise CdseProcessMalformedResponse("cdse raster geometry is invalid") from exc
+
+
+def context_frame(geometry: dict[str, Any]) -> CdseContextFrame:
+    """Square frame centred on the field: 3x its longest side, 600-2,000 m.
+
+    A field longer than the 2,000 m cap still fits whole with a 10% margin.
+    Output stays at Sentinel-2's 10 m pixels until 512 px, then coarsens.
+    """
+    west, south, east, north = _geometry_bounds(geometry)
+    latitude = (south + north) / 2
+    cos_latitude = math.cos(math.radians(latitude))
+    if cos_latitude <= 0:
+        raise CdseProcessMalformedResponse("cdse raster geometry is invalid")
+    metres_per_degree_lon = _METRES_PER_DEGREE_LONGITUDE_AT_EQUATOR * cos_latitude
+    extent = max((east - west) * metres_per_degree_lon, (north - south) * _METRES_PER_DEGREE_LATITUDE)
+    side = min(max(extent * CONTEXT_SIDE_FACTOR, CONTEXT_MIN_SIDE_METRES), CONTEXT_MAX_SIDE_METRES)
+    side = max(side, extent * CONTEXT_FIT_MARGIN)
+    # Never coarser than 10 m below the cap; the tolerance absorbs float noise such as 600.0000001 m.
+    pixels = max(1, min(CONTEXT_MAX_PIXELS, math.ceil(side / CONTEXT_PIXEL_METRES - 1e-6)))
+    half_lon = side / 2 / metres_per_degree_lon
+    half_lat = side / 2 / _METRES_PER_DEGREE_LATITUDE
+    centre_lon, centre_lat = (west + east) / 2, latitude
+    return CdseContextFrame(
+        bounds=(centre_lon - half_lon, centre_lat - half_lat, centre_lon + half_lon, centre_lat + half_lat),
+        side_metres=side,
+        pixels=pixels,
+    )
+
+
+def _field_valid_pixel_ratio(image_png: bytes, geometry: dict[str, Any], frame: CdseContextFrame) -> float:
+    """Share of the field's own pixels that carry data; clouds outside never count."""
+    try:
+        import numpy as np
+        from rasterio.errors import NotGeoreferencedWarning
+        from rasterio.features import rasterize
+        from rasterio.io import MemoryFile
+        from rasterio.transform import from_bounds
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", NotGeoreferencedWarning)
+            with MemoryFile(image_png) as memory_file:
+                with memory_file.open() as dataset:
+                    if dataset.driver != "PNG" or dataset.width <= 0 or dataset.height <= 0:
+                        raise CdseProcessMalformedResponse("cdse process returned invalid raster")
+                    if dataset.width != frame.pixels or dataset.height != frame.pixels:
+                        raise CdseProcessMalformedResponse("cdse process returned unexpected raster size")
+                    mask = dataset.dataset_mask()
+        transform = from_bounds(*frame.bounds, frame.pixels, frame.pixels)
+        shape = (frame.pixels, frame.pixels)
+        inside = rasterize([(geometry, 1)], out_shape=shape, transform=transform, fill=0, dtype="uint8")
+        if not inside.any():
+            # A field smaller than one pixel still owns the pixels it touches.
+            inside = rasterize([(geometry, 1)], out_shape=shape, transform=transform, fill=0,
+                dtype="uint8", all_touched=True)
+        field_pixels = int(inside.sum())
+        if field_pixels == 0:
+            raise CdseProcessMalformedResponse("cdse raster geometry is outside the frame")
+        return float(np.logical_and(mask > 0, inside > 0).sum() / field_pixels)
+    except CdseProcessMalformedResponse:
+        raise
+    except Exception as exc:
+        raise CdseProcessMalformedResponse("cdse process returned unreadable png") from exc
 
 
 def _geometry_bounds(geometry: dict[str, Any]) -> tuple[float, float, float, float]:

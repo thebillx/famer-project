@@ -3286,7 +3286,7 @@
         ],
         "x-required-role": "Authenticated active farm owner or organization owner.",
         "x-organization-scope": "Observation must belong to the authorized field.",
-        "x-validation": "Field and observation UUIDs, ownership, availability, and valid pixel coverage are validated.",
+        "x-validation": "Field and observation UUIDs, ownership, availability, and valid pixel coverage are validated. view=field (default) returns the field-clipped image. view=context returns a server-computed square frame centred on the field (3x the field's longest side, 600-2000 m, never smaller than the field plus a 10% margin; 10 m pixels up to 512 px); valid pixel coverage is measured only inside the field polygon, and the frame is returned in X-Preview-Bounds.",
         "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window.",
         "x-idempotency": "Provider-backed safe read with subject and field rate limits.",
         "parameters": [
@@ -3307,11 +3307,25 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "field: clipped to the field polygon. context: the field's surroundings; the client draws the field outline from X-Preview-Bounds.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "field",
+                "context"
+              ],
+              "default": "field"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Observation-scoped PNG.",
+            "description": "Observation-scoped PNG; with view=context, a square frame of the field's surroundings.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -3321,6 +3335,13 @@
               "X-Content-Type-Options": {
                 "schema": {
                   "const": "nosniff"
+                }
+              },
+              "X-Preview-Bounds": {
+                "description": "Present only for view=context: CRS84 west,south,east,north of the image frame with 6 decimals. Exposed to the browser through CORS.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^-?\\d{1,3}\\.\\d{6}(,-?\\d{1,3}\\.\\d{6}){3}$"
                 }
               }
             },
@@ -3376,7 +3397,8 @@
               }
             }
           }
-        }
+        },
+        "x-privacy": "view=context shows public Sentinel-2 pixels around the field; no other field geometry, name, or owner is returned."
       }
     },
     "/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-summary": {

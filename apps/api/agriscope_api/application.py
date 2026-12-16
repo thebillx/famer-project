@@ -87,6 +87,7 @@ def create_app():
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["authorization", "content-type", "x-csrf-token", "x-request-id"],
+        expose_headers=["x-preview-bounds"],
     )
 
     from apps.api.agriscope_api.db.session import create_engine, create_session_factory

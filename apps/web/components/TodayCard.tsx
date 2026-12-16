@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ApiError, apiFetchBlob } from "../lib/api";
+import { ApiError, apiFetchContextPreview, type PreviewBounds } from "../lib/api";
+import type { GeoJsonPolygon } from "../lib/types";
 import { mapWorkspaceStyles as styles } from "./MapWorkspaceShell";
 
 export type TodayTone = "attention" | "clear" | "unsure" | "none";
@@ -9,6 +10,7 @@ export type TodayTone = "attention" | "clear" | "unsure" | "none";
 export type TodayImagery = {
   fieldId: string;
   fieldName: string;
+  geometry: GeoJsonPolygon;
   before: { observationId: string; acquiredAt: string };
   after: { observationId: string; acquiredAt: string };
 };
@@ -26,7 +28,20 @@ function imageryProblem(error: unknown): string {
   return "โหลดภาพไม่สำเร็จ";
 }
 
-type Shot = { state: "loading" } | { state: "ready"; url: string } | { state: "error"; message: string };
+type Shot = { state: "loading" } | { state: "ready"; url: string; bounds: PreviewBounds } | { state: "error"; message: string };
+
+/**
+ * The field outline as an SVG path in a 0-100 box over the image. The provider renders the
+ * CRS84 frame on a regular longitude/latitude grid, so the mapping is linear.
+ */
+export function outlinePath(geometry: GeoJsonPolygon, [west, south, east, north]: PreviewBounds): string {
+  const x = (lon: number) => ((lon - west) / (east - west)) * 100;
+  const y = (lat: number) => ((north - lat) / (north - south)) * 100;
+  return geometry.coordinates
+    .filter((ring) => ring.length >= 3)
+    .map((ring) => `M${ring.map(([lon, lat]) => `${x(lon).toFixed(3)} ${y(lat).toFixed(3)}`).join("L")}Z`)
+    .join("");
+}
 
 /**
  * Two true-colour images of one field, fetched only after the person asks for them:
@@ -46,12 +61,12 @@ function TwoDayImages({ imagery, onTerminalAuth }: { imagery: TodayImagery; onTe
     const urls: string[] = [];
     setShots({ before: { state: "loading" }, after: { state: "loading" } });
     for (const [key, observationId] of [["before", beforeId], ["after", afterId]] as const) {
-      apiFetchBlob(`/api/v1/fields/${fieldId}/observations/${observationId}/preview`)
-        .then((blob) => {
+      apiFetchContextPreview(`/api/v1/fields/${fieldId}/observations/${observationId}/preview?view=context`)
+        .then(({ blob, bounds }) => {
           if (!live) return;
           const url = URL.createObjectURL(blob);
           urls.push(url);
-          setShots((old) => ({ ...old, [key]: { state: "ready", url } }));
+          setShots((old) => ({ ...old, [key]: { state: "ready", url, bounds } }));
         })
         .catch((error: unknown) => {
           if (error instanceof ApiError && AUTH_FAILURES.has(error.code)) onTerminalAuth();
@@ -75,8 +90,13 @@ function TwoDayImages({ imagery, onTerminalAuth }: { imagery: TodayImagery; onTe
             <figure key={key} data-shot-state={shot.state}>
               <figcaption>{label}</figcaption>
               {shot.state === "ready" ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={shot.url} alt={`ภาพดาวเทียมสีจริงของ ${imagery.fieldName} ${label}`} />
+                <div className={styles.todayFrame}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={shot.url} alt={`ภาพดาวเทียมสีจริงรอบ ${imagery.fieldName} ${label} เส้นขาวคือขอบแปลง`} />
+                  <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" data-field-outline="">
+                    <path d={outlinePath(imagery.geometry, shot.bounds)} />
+                  </svg>
+                </div>
               ) : (
                 <div className={styles.todayShotState} role={shot.state === "error" ? "alert" : "status"}>
                   {shot.state === "loading" ? "กำลังโหลดภาพ…" : shot.message}

@@ -76,6 +76,20 @@ const latest = {
 /** A 4 x 4 PNG standing in for a provider preview. */
 const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGNwaHCAIwbiOACgQxABlhLaEgAAAABJRU5ErkJggg==";
 
+/** The context frame the API would return around A02, as CRS84 west,south,east,north. */
+const CONTEXT_BOUNDS = "98.980000,18.780000,99.010000,18.809000";
+const isObservationPreview = (url: URL) =>
+  url.origin === "http://localhost:8000" && /^\/api\/v1\/fields\/[^/]+\/observations\/[^/]+\/preview$/.test(url.pathname);
+
+function contextPreview(route: Route, bounds: string | null = CONTEXT_BOUNDS) {
+  return route.fulfill({
+    status: 200,
+    contentType: "image/png",
+    body: Buffer.from(TINY_PNG, "base64"),
+    headers: bounds ? { "X-Preview-Bounds": bounds, "Access-Control-Expose-Headers": "X-Preview-Bounds" } : {}
+  });
+}
+
 function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -328,16 +342,15 @@ test("today card fetches two-day imagery only when asked and recovers from failu
       ndvi_delta: -0.15, direction: "decreased", changed_area_rai: 0.75, common_support_ratio: 0.82
     }]
   });
-  const png = Buffer.from(TINY_PNG, "base64");
   const previewCalls: string[] = [];
   let failLatest = true;
-  await page.route("http://localhost:8000/api/v1/fields/*/observations/*/preview", async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    previewCalls.push(path);
-    if (path.includes("000000000002") && failLatest) {
+  await page.route(isObservationPreview, async (route) => {
+    const url = new URL(route.request().url());
+    previewCalls.push(url.pathname + url.search);
+    if (url.pathname.includes("000000000002") && failLatest) {
       return json(route, { error: { code: "rate_limited", message: "slow down" } }, 429);
     }
-    return route.fulfill({ status: 200, contentType: "image/png", body: png });
+    return contextPreview(route);
   });
   await page.goto(`/farms/${farm.id}`);
 
@@ -352,9 +365,12 @@ test("today card fetches two-day imagery only when asked and recovers from failu
   await expect(card.getByRole("img", { name: /A02 ครั้งก่อน/ })).toBeVisible();
   await expect(card.getByRole("alert")).toContainText("ขอภาพบ่อยเกินไป");
   expect(previewCalls.sort()).toEqual([
-    `/api/v1/fields/${fields[1].id}/observations/10000000-0000-0000-0000-000000000001/preview`,
-    `/api/v1/fields/${fields[1].id}/observations/10000000-0000-0000-0000-000000000002/preview`
+    `/api/v1/fields/${fields[1].id}/observations/10000000-0000-0000-0000-000000000001/preview?view=context`,
+    `/api/v1/fields/${fields[1].id}/observations/10000000-0000-0000-0000-000000000002/preview?view=context`
   ]);
+  // The white outline is A02's own polygon placed by the returned frame: (98.99, 18.79) -> (33.333, 65.517).
+  const outline = card.locator("[data-field-outline] path").first();
+  await expect(outline).toHaveAttribute("d", /^M33\.333 65\.517L60\.000 65\.517L66\.667 41\.379L40\.000 34\.483L33\.333 65\.517Z$/);
 
   failLatest = false;
   await card.getByRole("button", { name: "ลองโหลดภาพอีกครั้ง" }).click();
@@ -363,6 +379,28 @@ test("today card fetches two-day imagery only when asked and recovers from failu
 
   await card.getByRole("button", { name: "ดูแปลงนี้บนแผนที่" }).click();
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-id", fields[1].id);
+});
+
+test("today imagery without a valid frame fails closed instead of showing an unplaced image", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page, {
+    inspectionResponse: [{
+      field_id: fields[1].id, status: "NEEDS_INSPECTION", needs_inspection: true,
+      latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
+      previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
+      ndvi_delta: -0.15, direction: "decreased", changed_area_rai: 0.75, common_support_ratio: 0.82
+    }]
+  });
+  await page.route(isObservationPreview, (route) =>
+    contextPreview(route, route.request().url().includes("000000000001/") ? null : "99.010000,18.780000,98.980000,18.809000"));
+  await page.goto(`/farms/${farm.id}`);
+
+  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
+  await card.getByRole("button", { name: "ดูภาพดาวเทียมสองวัน" }).click();
+  await expect(card.getByRole("alert")).toHaveCount(2);
+  await expect(card.getByRole("alert").first()).toContainText("โหลดภาพไม่สำเร็จ");
+  await expect(card.locator("img")).toHaveCount(0);
+  await expect(card.locator("[data-field-outline]")).toHaveCount(0);
 });
 
 test("today card says nothing to visit only when every field has a usable comparison", async ({ page }) => {
@@ -404,9 +442,9 @@ test("today imagery is never re-requested by a refetch or a new pair without a n
   await mockWorkspace(page);
   await page.route(`http://localhost:8000/api/v1/farms/${farm.id}/inspection-overview`, (route) => json(route, overview));
   const previewCalls: string[] = [];
-  await page.route("http://localhost:8000/api/v1/fields/*/observations/*/preview", (route) => {
+  await page.route(isObservationPreview, (route) => {
     previewCalls.push(new URL(route.request().url()).pathname);
-    return route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from(TINY_PNG, "base64") });
+    return contextPreview(route);
   });
   await page.goto(`/farms/${farm.id}`);
 
