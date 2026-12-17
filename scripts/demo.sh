@@ -50,7 +50,7 @@ done
 printf 'Applying migrations...\n'
 "$PYTHON_BIN" -m alembic -c apps/api/alembic.ini upgrade head
 
-printf 'Seeding deterministic demo data...\n'
+printf 'Seeding demo data...\n'
 "$PYTHON_BIN" scripts/demo_seed.py --quiet
 
 api_pid=""
@@ -80,8 +80,7 @@ AgriScope demo is starting:
   Email:    demo@agriscope.local
   Password: DemoPass12345
 
-Recommended demo: open "พื้นที่สาธิตแม่เหียะ · Sentinel-2 จริง" if real data was prefetched.
-Fallback demo: "สวนสาธิตเชียงใหม่ · ข้อมูลจำลอง" remains labelled "ข้อมูลสาธิต".
+Open "พื้นที่สาธิตแม่เหียะ · Sentinel-2 จริง": two real Sentinel-2 dates, 2 and 12 February 2025.
 Press Ctrl-C to stop API and web processes.
 EOF
 

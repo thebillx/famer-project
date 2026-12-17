@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { fieldRai, insidePolygon, interiorPoint, wholeFieldExtent, zonePlacement } from "../../apps/web/lib/fieldAttention";
+import archive from "../../apps/web/public/product/mae-hia/manifest.json";
 import type { GeoJsonMultiPolygon, GeoJsonPolygon } from "../../apps/web/lib/types";
 
 const user = {
@@ -248,10 +249,9 @@ test("field selection synchronizes hierarchy, map, inspector, search, and keyboa
 });
 
 test("the Mae Hia archive follows the selected geometry and closes when the selection changes", async ({ page }) => {
-  const a = [98.927, 18.765], b = [98.9286, 18.765];
-  const c = [98.9286, 18.7664], d = [98.927, 18.7664];
-  const outline = [a, b, c, d, a];
-  const hole = [[98.9274, 18.7654], [98.9274, 18.7655], [98.9275, 18.7654], [98.9274, 18.7654]];
+  const outline = archive.geometry.coordinates[0];
+  const [a, b, c, d] = outline;
+  const hole = [[98.9266, 18.7653], [98.9266, 18.7654], [98.9267, 18.7653], [98.9266, 18.7653]];
   const cases = [
     { name: "แปลงหมุนจุดเริ่มต้น", rings: [[c, d, a, b, c]], matches: true },
     { name: "พื้นที่แม่เหียะที่เลื่อนขอบ", rings: [outline.map(([x, y]) => [x + 0.001, y])], matches: false },
@@ -271,15 +271,58 @@ test("the Mae Hia archive follows the selected geometry and closes when the sele
     if (matches) {
       await openFieldDetails(page);
       await disclosure.click();
-      const archive = inspector.getByRole("article", { name: "ภาพ Sentinel-2 สองวันที่แม่เหียะ" });
-      await expect(archive).toBeVisible();
-      await expect(archive.locator("time")).toHaveText(["2 ก.พ. 2568", "12 ก.พ. 2568"]);
-      await expect(archive).toContainText("ต่างกันน้อยกว่า 0.001");
+      const article = inspector.getByRole("article", { name: "ภาพ Sentinel-2 สองวันที่แม่เหียะ" });
+      await expect(article).toBeVisible();
+      await expect(article.locator("time")).toHaveText(["2 ก.พ. 2568", "12 ก.พ. 2568"]);
+      await expect(article).toContainText(`ต่างกัน ${archive.comparison.deltaNdvi.toFixed(3)}`);
     } else {
       await expect(disclosure).toHaveCount(0);
     }
   }
 });
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+test(`the Mae Hia sample shows its real photos without asking the API at ${viewport.width}px`, async ({ page }) => {
+  await page.setViewportSize(viewport);
+  const sample = { ...fields[0], name: "แม่เหียะ A", geometry: archive.geometry };
+  let latest = "2025-02-12T03:47:59.024Z";
+  await mockWorkspace(page, { fieldsResponse: [sample] });
+  await page.route(`http://localhost:8000/api/v1/farms/${farm.id}/inspection-overview`, (route) => json(route, [{
+    field_id: sample.id, status: "MEASURED", needs_inspection: false,
+    previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2025-02-02T03:48:59.024Z", previous_ndvi_mean: 0.476,
+    latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: latest, latest_ndvi_mean: 0.474,
+    ndvi_delta: -0.002, direction: "decreased", changed_area_rai: 0, common_support_ratio: 1
+  }]));
+  const previews: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/preview")) previews.push(request.url()); });
+  await page.goto(`/farms/${farm.id}`);
+
+  const map = page.getByLabel("Field map");
+  await expect(map).toHaveAttribute("data-photo-date", "2025-02-12");
+  await expect(page.locator("[data-photo-note]")).toContainText("12 ก.พ. 2568");
+  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
+  await expect(card.locator("figcaption")).toHaveText(["ครั้งก่อน · 2 ก.พ. 2568", "ล่าสุด · 12 ก.พ. 2568"]);
+  await expect(card).toContainText("1 จุด = 10 ม. · Contains modified Copernicus Sentinel data (2025)");
+  for (const image of await card.locator("img").all()) {
+    await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(112);
+  }
+  // The credit stays readable: the legend never covers it.
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("Copernicus");
+  const legend = await page.locator("[data-photo-note]").locator("xpath=..").boundingBox();
+  const credit = await page.locator(".maplibregl-ctrl-attrib").boundingBox();
+  expect(legend && credit && (
+    credit.x >= legend.x + legend.width || credit.y >= legend.y + legend.height || legend.y >= credit.y + credit.height
+  )).toBe(true);
+  expect(previews).toEqual([]);
+
+  // A newer result is not what the archived photo shows, so the photo must go.
+  latest = "2026-08-22T03:00:00Z";
+  await page.reload();
+  await expect(card.getByRole("button", { name: "ดูภาพดาวเทียมสองวัน" })).toBeVisible();
+  await expect(map).not.toHaveAttribute("data-photo-date");
+  await expect(card.locator("img")).toHaveCount(0);
+});
+}
 
 test("farm inspection overview prioritizes cached evidence across list map and inspector", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

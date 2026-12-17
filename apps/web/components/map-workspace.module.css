@@ -135,6 +135,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-color: rgb(20 46 42 / .35) transparent;
 }
 
 .mapPane {
@@ -601,7 +602,13 @@
   line-height: 16px;
   list-style: none;
 }
+@media (min-width: 721px) {
+  /* The photo adds its own credit, so the credits wrap instead of running under the legend. */
+  .mapPane:has([data-photo-date]) :global(.maplibregl-ctrl-attrib) { max-width: 300px; box-sizing: border-box; }
+}
 .mapLegend li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mapLegend li[data-photo-note] { flex-basis: 100%; font-weight: 700; }
+.mapLegend li[data-photo-note]::before { display: none; }
 .mapLegend li[data-attention="zone"]::before {
   width: 12px;
   height: 9px;
@@ -992,6 +999,8 @@
 }
 /* The frame is square in metres and the image is square in pixels, so fill exactly; smooth upscale. */
 .todayFrame img { object-fit: fill; image-rendering: auto; }
+.todayPair .todayArchiveFrame { aspect-ratio: 1; }
+.todayPair .todayArchiveFrame img { position: absolute; max-width: none; aspect-ratio: auto; border-radius: 0; }
 .todayFrame svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .todayFrame path { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 1.5px rgb(16 35 29 / .85)); }
 .todayShotState { display: grid; place-items: center; padding: 8px; text-align: center; font-size: 12px; line-height: 1.4; color: var(--agri-ink-muted); }

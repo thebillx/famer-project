@@ -1,11 +1,7 @@
 # AgriScope Local Demo
 
-AgriScope has two local demo paths:
-
-1. **Real cached Sentinel-2 (recommended)** — real CDSE observations and real NDVI are prefetched once and stored before the presentation.
-2. **Synthetic fallback** — deterministic data labelled **ข้อมูลสาธิต** for offline/failure fallback and edge-case demonstrations.
-
-The core presentation should use the real cached path when it has been prefetched successfully.
+The local demo has one farm with one field, the **real Mae Hia sample**: two archived real Sentinel-2 dates (2 and 12 February 2025) with their real photos and NDVI. They ship with the repository, so no credentials or network access to CDSE are needed.
+Newer real dates can still be added with the one-time prefetch below.
 
 ## Demo identity
 
@@ -21,7 +17,7 @@ Demo seed and prefetch commands refuse `APP_ENV=production`.
 
 The real demo does not use a named private farmer, customer record, title deed, or cadastral parcel.
 
-The target is a small rectangular **analysis window** around a publicly documented agricultural research location in the Mae Hia agricultural research/demonstration area in Chiang Mai.
+The target is one visible field, traced on the 10 m Sentinel-2 photo along the inner edge of the track around it, beside a publicly documented agricultural research location in the Mae Hia agricultural research/demonstration area in Chiang Mai.
 
 User-facing names:
 
@@ -34,7 +30,7 @@ Public context used to choose the area:
 
 - Chiang Mai University describes the Mae Hia agricultural research/demonstration centre as a research, teaching, training, and agricultural technology-transfer facility:
   https://www.cmu.ac.th/th/faculty/agriculture/service
-- Published research has documented agricultural study locations inside the Mae Hia research centre. The built-in AOI is a bounded analysis window around a published research-site coordinate, not a copied parcel boundary.
+- Published research has documented agricultural study locations inside the Mae Hia research centre. The built-in AOI is a visible field beside a published research-site coordinate, not a copied parcel boundary.
 
 This convention reduces privacy risk for the demo; it is not a legal determination about a specific dataset.
 
@@ -69,14 +65,17 @@ The command:
 3. attempts real NDVI analysis for usable distinct observations;
 4. caches up to the requested count of successful real analyses;
 5. marks only successfully cached observations as demo-cached real evidence;
-6. verifies at least two cached acquisition times and computes a comparison;
+6. verifies at least two cached acquisition times inside the searched period and computes a comparison;
 7. prints dates/status but never prints CDSE credentials.
 
 The provider remains `cdse_stac`. Cached observations are shown as **Sentinel-2 · เก็บไว้ล่วงหน้า**.
 
-True-colour imagery is not cached in this slice, so the core real-cached demo does not request it. The reliable demo path is:
+The search period is the only one that counts: if it holds fewer than two usable dates, the command fails and says so, even though the two bundled 2025 dates are already there.
 
-**real Sentinel-2 history → cached real NDVI → cached raster → change comparison → farm prioritization**
+What has a photo and what does not:
+
+- **The two bundled dates** (2 and 12 February 2025) have both NDVI and a true-colour photo. The photos ship in `apps/web/public/product/mae-hia/` and the app shows them without asking any provider.
+- **Dates added by the prefetch** have NDVI only. Their true-colour image is not stored, and the app does not request it.
 
 ## Start the demo
 
@@ -90,8 +89,8 @@ The launcher:
 
 - starts local PostGIS;
 - applies migrations;
-- refreshes the synthetic fallback dataset;
-- preserves real data already prefetched in the database;
+- seeds the real Mae Hia sample and takes the synthetic farm of earlier versions off the farm list (its rows stay in the database);
+- keeps dates already prefetched for the same field outline. If the stored demo field has an older outline, it is taken off the list with its rows kept, and a new field is created; run the prefetch again to add newer dates to it;
 - starts FastAPI on port 8000;
 - starts Next.js on port 3000.
 
@@ -105,8 +104,6 @@ Press Ctrl-C in the launcher terminal to stop API and web processes.
 
 ## Recommended walkthrough
 
-When real cached data has been prefetched:
-
 1. Sign in with the local demo account.
 2. Open **พื้นที่สาธิตแม่เหียะ · Sentinel-2 จริง**.
 3. Point out that the polygon is an analysis window and not an ownership boundary.
@@ -118,23 +115,6 @@ When real cached data has been prefetched:
 9. Optionally create a new field using map drawing or WGS84 coordinates.
 
 Do not promise that the real data will always produce a “ควรตรวจ” result. The correct real outcome may instead be “มีผลเปรียบเทียบ” or “ข้อมูลยังไม่พอ”.
-
-## Synthetic fallback
-
-The deterministic fallback farm remains:
-
-**สวนสาธิตเชียงใหม่ · ข้อมูลจำลอง**
-
-It demonstrates:
-
-- **ควรตรวจ**
-- **มีผลเปรียบเทียบ**
-- **ข้อมูลยังไม่พอ**
-- **รอข้อมูล**
-
-Synthetic acquisitions use provider `agriscope-demo`, are labelled **ข้อมูลสาธิต**, and never present a fake true-colour image as real Sentinel-2.
-
-Use this fallback if CDSE prefetch has not been completed or when you need a guaranteed edge-case state.
 
 ## Live provider use
 

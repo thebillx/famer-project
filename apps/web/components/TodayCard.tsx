@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ApiError, apiFetchContextPreview, type PreviewBounds } from "../lib/api";
+import { ARCHIVE_NOTE, contextFrame, type ArchivedPhoto } from "../lib/archivedPhoto";
 import type { GeoJsonPolygon } from "../lib/types";
 import { mapWorkspaceStyles as styles } from "./MapWorkspaceShell";
 
@@ -13,12 +14,14 @@ export type TodayImagery = {
   geometry: GeoJsonPolygon;
   before: { observationId: string; acquiredAt: string };
   after: { observationId: string; acquiredAt: string };
+  /** Photos shipped with the app: shown at once, because no provider request is made. */
+  archive?: { before: ArchivedPhoto; after: ArchivedPhoto };
 };
 
 const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
 
 const shortDate = (value: string) =>
-  new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short" }).format(new Date(value));
+  new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(value));
 
 /** Demo observations never have a true-colour image, so asking again cannot help. */
 function hasNoImagery(error: unknown): boolean {
@@ -47,6 +50,46 @@ export function outlinePath(geometry: GeoJsonPolygon, [west, south, east, north]
     .filter((ring) => ring.length >= 3)
     .map((ring) => `M${ring.map(([lon, lat]) => `${x(lon).toFixed(3)} ${y(lat).toFixed(3)}`).join("L")}Z`)
     .join("");
+}
+
+/** The archived pair, cropped to the field's surroundings. Dates carry the year: they are not recent. */
+function ArchivedImages({ imagery, archive }: { imagery: TodayImagery; archive: NonNullable<TodayImagery["archive"]> }) {
+  const frame = contextFrame(imagery.geometry);
+  const [west, south, east, north] = frame;
+  const percent = (value: number) => `${(value * 100).toFixed(3)}%`;
+  return (
+    <div className={styles.todayImagery}>
+      <div className={styles.todayPair}>
+        {(["before", "after"] as const).map((key) => {
+          const photo = archive[key];
+          const date = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(photo.date));
+          const label = `${key === "before" ? "ครั้งก่อน" : "ล่าสุด"} · ${date}`;
+          return (
+            <figure key={key} data-shot-state="ready">
+              <figcaption>{label}</figcaption>
+              <div className={`${styles.todayFrame} ${styles.todayArchiveFrame}`}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={photo.url}
+                  alt={`ภาพดาวเทียมสีจริงรอบ ${imagery.fieldName} ${label} เส้นขาวคือขอบแปลง`}
+                  style={{
+                    left: percent((photo.bounds[0] - west) / (east - west)),
+                    top: percent((north - photo.bounds[3]) / (north - south)),
+                    width: percent((photo.bounds[2] - photo.bounds[0]) / (east - west)),
+                    height: percent((photo.bounds[3] - photo.bounds[1]) / (north - south))
+                  }}
+                />
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" data-field-outline="">
+                  <path d={outlinePath(imagery.geometry, frame)} />
+                </svg>
+              </div>
+            </figure>
+          );
+        })}
+      </div>
+      <small className={styles.todayAttribution}>{ARCHIVE_NOTE}</small>
+    </div>
+  );
 }
 
 /**
@@ -201,7 +244,9 @@ export function TodayCard({
       <strong className={styles.todayHeadline}>{headline}</strong>
       <p>{body}</p>
       {imagery ? (
-        showImages ? (
+        imagery.archive ? (
+          <ArchivedImages imagery={imagery} archive={imagery.archive} />
+        ) : showImages ? (
           <TwoDayImages imagery={imagery} onTerminalAuth={onTerminalAuth} />
         ) : (
           <button type="button" className={styles.todayGhost} onClick={() => setRequestedKey(imageryKey)}>

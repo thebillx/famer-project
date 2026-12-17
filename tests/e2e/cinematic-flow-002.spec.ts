@@ -139,8 +139,7 @@ async function expectArchive(page: Page) {
     await expect(image).toHaveAttribute("src", observation.image);
     await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(archive.context.width);
   }
-  expect(Math.abs(archive.comparison.deltaNdvi)).toBeLessThan(0.001);
-  await expect(evidence.getByText("ต่างกันน้อยกว่า 0.001", { exact: true })).toBeVisible();
+  await expect(evidence.getByText(`ต่างกัน ${archive.comparison.deltaNdvi.toFixed(3)}`, { exact: true })).toBeVisible();
   const license = evidence.getByRole("link", { name: "เงื่อนไขการใช้ภาพดาวเทียม" });
   await expect(license).toHaveAttribute("href", archive.licenseUrl);
   await expect(evidence.locator("p").filter({ hasText: archive.attribution })).toBeVisible();
