@@ -8,7 +8,7 @@
   --agri-ink-muted: #5c6b62;
   --agri-brand-olive: #204a37;
   --agri-semantic-clay: #a7653e;
-  --agri-neutral-field: #7f9184;
+  --agri-neutral-field: #5a6a60;
   --agri-attention: #c0612b;
   --agri-attention-ink: #9a4518;
   --agri-clear: #3f7d4e;
@@ -135,6 +135,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-color: rgb(20 46 42 / .35) transparent;
 }
 
 .mapPane {
@@ -601,7 +602,13 @@
   line-height: 16px;
   list-style: none;
 }
+@media (min-width: 721px) {
+  /* The photo adds its own credit, so the credits wrap instead of running under the legend. */
+  .mapPane:has([data-photo-date]) :global(.maplibregl-ctrl-attrib) { max-width: 300px; box-sizing: border-box; }
+}
 .mapLegend li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mapLegend li[data-photo-note] { flex-basis: 100%; font-weight: 700; }
+.mapLegend li[data-photo-note]::before { display: none; }
 .mapLegend li[data-attention="zone"]::before {
   width: 12px;
   height: 9px;
@@ -981,8 +988,9 @@
 .todayMain { border: 0; background: #123f35; color: #fff; }
 .todayVoice:focus-visible, .todayGhost:focus-visible, .todayMain:focus-visible { outline: 3px solid #256f8f; outline-offset: 2px; }
 .todayImagery { display: grid; gap: 8px; }
-.todayPair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.todayPair figure { margin: 0; padding: 7px; border-radius: 14px; background: rgb(241 243 236 / .9); }
+.todayPair { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto; gap: 8px; }
+/* Both captions share one row, so a wrapped date never pushes one image below the other. */
+.todayPair figure { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0; margin: 0; padding: 7px; border-radius: 14px; background: rgb(241 243 236 / .9); }
 .todayPair figcaption { margin-bottom: 5px; font-size: 12px; font-weight: 700; color: var(--agri-ink-muted); }
 .todayFrame { position: relative; overflow: hidden; border-radius: 10px; }
 .todayPair img, .todayShotState {
@@ -991,9 +999,12 @@
 }
 /* The frame is square in metres and the image is square in pixels, so fill exactly; smooth upscale. */
 .todayFrame img { object-fit: fill; image-rendering: auto; }
+.todayPair .todayArchiveFrame { aspect-ratio: 1; }
+.todayPair .todayArchiveFrame img { position: absolute; max-width: none; aspect-ratio: auto; border-radius: 0; }
 .todayFrame svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .todayFrame path { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 1.5px rgb(16 35 29 / .85)); }
 .todayShotState { display: grid; place-items: center; padding: 8px; text-align: center; font-size: 12px; line-height: 1.4; color: var(--agri-ink-muted); }
+.todayNoImages { padding: 12px 14px; border-radius: 14px; background: rgb(241 243 236 / .9); }
 .todayAttribution { font-size: 11px; color: var(--agri-ink-muted); }
 .searchLabel + .rule { margin: 16px 0 0; }
 .inspector > .meta + .rule { height: 0; margin: 14px 0 0; }

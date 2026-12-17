@@ -939,6 +939,11 @@
 
 }
 
+/* No slider below it in this state, so it can leave the field uncovered. */
+.uncertainty[data-credit-only="true"] {
+  bottom: 48px;
+}
+
 /* A uniform demo has no spatial contrast. Keep its controls and evidence in reading order. */
 .compareCanvas[data-uniform-demo="true"] {
   --report-width: 880px;

@@ -14,21 +14,17 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from sqlalchemy import select
-
 from apps.api.agriscope_api.core.config import AppEnvironment, load_settings
 from apps.api.agriscope_api.core.errors import ApiException
-from apps.api.agriscope_api.db.models import FieldAcquisition
 from apps.api.agriscope_api.db.session import create_engine, create_session_factory
 from apps.api.agriscope_api.demo import (
     DEMO_EMAIL,
     REAL_DEMO_COORDINATE_REFERENCE,
     REAL_DEMO_FARM_NAME,
     REAL_DEMO_FIELD_NAME,
-    REAL_DEMO_PRIVACY_NOTE,
     REAL_DEMO_REFERENCE_LABEL,
-    REAL_DEMO_REFERENCE_URL,
     ensure_real_demo_target,
+    mark_cached_real,
 )
 from apps.api.agriscope_api.services.observation_history import ObservationHistoryService
 from apps.api.agriscope_api.services.satellite import SatelliteService
@@ -41,23 +37,9 @@ SKIPPABLE_ANALYSIS_ERRORS = {
 }
 
 
-async def _mark_cached_real(session, observation_id) -> None:
-    acquisition = (
-        await session.execute(
-            select(FieldAcquisition).where(FieldAcquisition.id == observation_id)
-        )
-    ).scalar_one()
-    metadata = dict(acquisition.provider_metadata or {})
-    metadata.update(
-        {
-            "demo_cached_real": True,
-            "demo_privacy_note": REAL_DEMO_PRIVACY_NOTE,
-            "demo_reference_label": REAL_DEMO_REFERENCE_LABEL,
-            "demo_reference_url": REAL_DEMO_REFERENCE_URL,
-        }
-    )
-    acquisition.provider_metadata = metadata
-    await session.flush()
+def observations_in_window(observations, start_at: datetime, end_at: datetime) -> list:
+    """Only the searched period counts: the seeded 2025 dates must not pass for a new result."""
+    return [value for value in observations if start_at <= value.acquired_at <= end_at]
 
 
 async def _run(days: int, target_count: int) -> None:
@@ -93,9 +75,13 @@ async def _run(days: int, target_count: int) -> None:
                 end_at=end_at,
             )
 
-            observations = await service.list_observations(
-                user_id=target.user_id,
-                field_id=field.id,
+            observations = observations_in_window(
+                await service.list_observations(
+                    user_id=target.user_id,
+                    field_id=field.id,
+                ),
+                start_at,
+                end_at,
             )
             successful = []
             seen_times = set()
@@ -118,7 +104,7 @@ async def _run(days: int, target_count: int) -> None:
                         skipped.append((str(observation.observation_id), exc.code))
                         continue
                     raise
-                await _mark_cached_real(session, analysis.observation_id)
+                await mark_cached_real(session, analysis.observation_id)
                 successful.append(analysis)
                 if len(successful) >= target_count:
                     break

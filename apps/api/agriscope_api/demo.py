@@ -1,22 +1,21 @@
 """Idempotent local demo data seeding.
 
-This module is deliberately unavailable in production. Seeded satellite evidence is
-synthetic, tagged with provider agriscope-demo, and never exposes a true-colour
-preview as though it came from a real provider.
+This module is deliberately unavailable in production. The default sample is two archived
+real Sentinel-2 dates of one field at Mae Hia.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from apps.api.agriscope_api.core.config import AppEnvironment, SettingsSnapshot
 from apps.api.agriscope_api.core.security import PasswordHasher, Role
-from apps.api.agriscope_api.db.models import Farm, Field, Membership, Organization, User
+from apps.api.agriscope_api.db.models import Farm, Field, FieldAcquisition, Membership, Organization, User
 from apps.api.agriscope_api.repositories.base import TenantScope
 from apps.api.agriscope_api.repositories.satellite import SatelliteRepository
 from apps.api.agriscope_api.services.farms import FarmService
@@ -29,28 +28,37 @@ DEMO_PASSWORD = "DemoPass12345"
 DEMO_DISPLAY_NAME = "ผู้ใช้สาธิต"
 DEMO_ORGANIZATION_NAME = "AgriScope Demo"
 DEMO_ORGANIZATION_SLUG = "agriscope-demo"
-DEMO_FARM_NAME = "สวนสาธิตเชียงใหม่ · ข้อมูลจำลอง"
+LEGACY_SYNTHETIC_FARM_NAME = "สวนสาธิตเชียงใหม่ · ข้อมูลจำลอง"
 DEMO_PROVINCE = "เชียงใหม่"
-DEMO_PROVIDER = "agriscope-demo"
-DEMO_COLLECTION = "synthetic-demo-v1"
-DEMO_SOURCE_LABEL = "ข้อมูลสาธิต"
 
 REAL_DEMO_FARM_NAME = "พื้นที่สาธิตแม่เหียะ · Sentinel-2 จริง"
 REAL_DEMO_FIELD_NAME = "หน้าต่างวิเคราะห์แม่เหียะ A · ไม่ใช่ขอบเขตกรรมสิทธิ์"
 REAL_DEMO_REFERENCE_LABEL = "พื้นที่วิจัย/สาธิตการเกษตรแม่เหียะ มหาวิทยาลัยเชียงใหม่"
 REAL_DEMO_REFERENCE_URL = "https://www.cmu.ac.th/th/faculty/agriculture/service"
 REAL_DEMO_COORDINATE_REFERENCE = "18°45′56.66″N 98°55′40.13″E (published research-site coordinate)"
+REAL_DEMO_SAMPLE_DIR = Path(__file__).resolve().parent / "demo_data" / "mae-hia"
+# The two archived Sentinel-2B scenes also shown on Home: date, acquisition start, cloud %, item id.
+REAL_DEMO_SAMPLES = (
+    (
+        "2025-02-02",
+        datetime(2025, 2, 2, 3, 48, 59, 24000, tzinfo=UTC),
+        0.0,
+        "S2B_MSIL2A_20250202T034859_N0511_R104_T47QMA_20250202T060858",
+    ),
+    (
+        "2025-02-12",
+        datetime(2025, 2, 12, 3, 47, 59, 24000, tzinfo=UTC),
+        0.00106,
+        "S2B_MSIL2A_20250212T034759_N0511_R104_T47QMA_20250212T061706",
+    ),
+)
 REAL_DEMO_PRIVACY_NOTE = "analysis window only; not a cadastral boundary or ownership claim"
-
-
-MaskKind = Literal["all", "left", "right"]
-
-
-@dataclass(frozen=True)
-class DemoObservationSpec:
-    acquired_at: datetime
-    value: float
-    mask: MaskKind = "all"
+REAL_DEMO_CACHE_METADATA = {
+    "demo_cached_real": True,
+    "demo_privacy_note": REAL_DEMO_PRIVACY_NOTE,
+    "demo_reference_label": REAL_DEMO_REFERENCE_LABEL,
+    "demo_reference_url": REAL_DEMO_REFERENCE_URL,
+}
 
 
 @dataclass(frozen=True)
@@ -58,7 +66,6 @@ class DemoFieldSpec:
     key: str
     name: str
     geometry: dict
-    observations: tuple[DemoObservationSpec, ...]
 
 
 @dataclass(frozen=True)
@@ -77,124 +84,28 @@ class RealDemoTarget:
     field_id: UUID
 
 
-def _rectangle(west: float, south: float, east: float, north: float) -> dict:
-    return {
-        "type": "Polygon",
-        "coordinates": [
-            [
-                [west, south],
-                [east, south],
-                [east, north],
-                [west, north],
-                [west, south],
-            ]
-        ],
-    }
-
-
-# Approx. 170 x 155 m analysis window around a published research-site coordinate.
+# One visible field beside the published research-site coordinate, traced on the 10 m Sentinel-2
+# photo along the inner edge of the track around it. About 24 rai, good to roughly one pixel.
 # This is deliberately not copied from a title deed, parcel map, or ownership dataset.
-REAL_DEMO_GEOMETRY = _rectangle(98.9270, 18.7650, 98.9286, 18.7664)
+REAL_DEMO_GEOMETRY = {
+    "type": "Polygon",
+    "coordinates": [
+        [
+            [98.926337, 18.764157],
+            [98.928035, 18.765513],
+            [98.927163, 18.766642],
+            [98.925343, 18.765351],
+            [98.926337, 18.764157],
+        ]
+    ],
+}
 
-
-DEMO_FIELDS = (
-    DemoFieldSpec(
-        key="inspect",
-        name="แปลงเหนือ · ควรตรวจ (สาธิต)",
-        geometry=_rectangle(98.9801, 18.7901, 98.9811, 18.7911),
-        observations=(
-            DemoObservationSpec(datetime(2026, 9, 10, 3, tzinfo=UTC), 0.68),
-            DemoObservationSpec(datetime(2026, 9, 20, 3, tzinfo=UTC), 0.42),
-        ),
-    ),
-    DemoFieldSpec(
-        key="measured",
-        name="แปลงกลาง · มีผลเปรียบเทียบ (สาธิต)",
-        geometry=_rectangle(98.9812, 18.7887, 98.9822, 18.7897),
-        observations=(
-            DemoObservationSpec(datetime(2026, 9, 10, 3, tzinfo=UTC), 0.47),
-            DemoObservationSpec(datetime(2026, 9, 20, 3, tzinfo=UTC), 0.56),
-        ),
-    ),
-    DemoFieldSpec(
-        key="insufficient",
-        name="แปลงใต้ · ข้อมูลยังไม่พอ (สาธิต)",
-        geometry=_rectangle(98.9796, 18.7873, 98.9806, 18.7883),
-        observations=(
-            DemoObservationSpec(datetime(2026, 9, 10, 3, tzinfo=UTC), 0.52, "left"),
-            DemoObservationSpec(datetime(2026, 9, 20, 3, tzinfo=UTC), 0.48, "right"),
-        ),
-    ),
-    DemoFieldSpec(
-        key="first",
-        name="แปลงใหม่ · รอข้อมูล (สาธิต)",
-        geometry=_rectangle(98.9820, 18.7914, 98.9830, 18.7924),
-        observations=(
-            DemoObservationSpec(datetime(2026, 9, 20, 3, tzinfo=UTC), 0.60),
-        ),
-    ),
-)
 
 REAL_DEMO_FIELD_SPEC = DemoFieldSpec(
     key="real-mae-hia",
     name=REAL_DEMO_FIELD_NAME,
     geometry=REAL_DEMO_GEOMETRY,
-    observations=(),
 )
-
-
-def _demo_raster(
-    geometry: dict,
-    *,
-    value: float,
-    mask_kind: MaskKind,
-) -> tuple[bytes, list[float], int, int, int, float]:
-    import numpy as np
-    from rasterio.io import MemoryFile
-    from rasterio.transform import from_bounds
-
-    width = 8
-    height = 8
-    ring = geometry["coordinates"][0]
-    west = min(point[0] for point in ring)
-    south = min(point[1] for point in ring)
-    east = max(point[0] for point in ring)
-    north = max(point[1] for point in ring)
-    transform = from_bounds(west, south, east, north, width, height)
-
-    values = np.full((height, width), value, dtype="float32")
-    valid = np.ones((height, width), dtype="float32")
-    if mask_kind == "left":
-        valid[:, width // 2 :] = 0
-    elif mask_kind == "right":
-        valid[:, : width // 2] = 0
-
-    profile = {
-        "driver": "GTiff",
-        "height": height,
-        "width": width,
-        "count": 2,
-        "dtype": "float32",
-        "crs": "EPSG:4326",
-        "transform": transform,
-        "nodata": -9999.0,
-    }
-    with MemoryFile() as memory:
-        with memory.open(**profile) as dataset:
-            dataset.write(values, 1)
-            dataset.write(valid, 2)
-        raster_tiff = memory.read()
-
-    valid_count = int((valid > 0.5).sum())
-    sample_count = width * height
-    return (
-        raster_tiff,
-        [west, south, east, north],
-        width,
-        height,
-        valid_count,
-        valid_count / sample_count,
-    )
 
 
 async def _ensure_identity(session) -> tuple[User, Organization]:
@@ -262,60 +173,39 @@ async def _ensure_identity(session) -> tuple[User, Organization]:
     return user, organization
 
 
-async def _ensure_farm(session, *, user: User, organization: Organization) -> Farm:
-    farm = (
-        await session.execute(
-            select(Farm).where(
-                Farm.organization_id == organization.id,
-                Farm.name == DEMO_FARM_NAME,
-            )
-        )
-    ).scalars().first()
-    if farm is None:
-        farm = Farm(
-            organization_id=organization.id,
-            owner_user_id=user.id,
-            name=DEMO_FARM_NAME,
-            province=DEMO_PROVINCE,
-            status="active",
-        )
-        session.add(farm)
-        await session.flush()
-    else:
-        farm.owner_user_id = user.id
-        farm.province = DEMO_PROVINCE
-        farm.status = "active"
-    return farm
-
-
 async def _ensure_field(session, *, user: User, farm: Farm, spec: DemoFieldSpec):
+    """Return the demo field with exactly this outline.
+
+    A stored observation belongs to the outline it was measured for. A demo field with another
+    outline is therefore taken off the list, with its rows kept, instead of being redrawn under
+    observations that no longer match it.
+    """
     service = FarmService(session)
-    existing = (
+    existing_ids = (
         await session.execute(
-            select(Field).where(
+            select(Field.id)
+            .where(
                 Field.farm_id == farm.id,
                 Field.name == spec.name,
                 Field.status == "active",
             )
+            .order_by(Field.created_at)
         )
-    ).scalars().first()
-    if existing is None:
-        field = await service.create_field(
-            user_id=user.id,
-            farm_id=farm.id,
-            name=spec.name,
-            geometry=spec.geometry,
-        )
-    else:
-        field = await service.update_field(
-            user_id=user.id,
-            field_id=existing.id,
-            name=spec.name,
-            geometry=spec.geometry,
-        )
-    if field is None:
-        raise RuntimeError(f"demo field could not be created: {spec.key}")
-    return field
+    ).scalars().all()
+    wanted = geometry_fingerprint(spec.geometry)
+    current = None
+    for field_id in existing_ids:
+        field = await service.get_field(user_id=user.id, field_id=field_id)
+        if current is None and geometry_fingerprint(field.geometry) == wanted:
+            current = field
+        else:
+            await service.delete_field(user_id=user.id, field_id=field_id)
+    return current or await service.create_field(
+        user_id=user.id,
+        farm_id=farm.id,
+        name=spec.name,
+        geometry=spec.geometry,
+    )
 
 
 async def ensure_real_demo_target(session, settings: SettingsSnapshot) -> RealDemoTarget:
@@ -363,84 +253,92 @@ async def ensure_real_demo_target(session, settings: SettingsSnapshot) -> RealDe
     )
 
 
+async def mark_cached_real(session, observation_id: UUID) -> None:
+    """Label a stored observation as cached evidence, so the app never asks a provider for it."""
+    acquisition = await session.get(FieldAcquisition, observation_id)
+    acquisition.provider_metadata = {
+        **(acquisition.provider_metadata or {}),
+        **REAL_DEMO_CACHE_METADATA,
+    }
+    await session.flush()
+
+
 async def seed_demo(session, settings: SettingsSnapshot) -> DemoSeedResult:
-    """Seed or refresh the deterministic local demo dataset."""
+    """Seed the Mae Hia window with its two archived real Sentinel-2 dates. Needs no provider."""
+    import numpy as np
+    from rasterio.features import geometry_mask
+    from rasterio.io import MemoryFile
 
     if settings.app_env == AppEnvironment.PRODUCTION.value:
         raise RuntimeError("Demo seeding is forbidden when APP_ENV=production")
 
-    user, organization = await _ensure_identity(session)
-    farm = await _ensure_farm(session, user=user, organization=organization)
-
+    target = await ensure_real_demo_target(session, settings)
+    # Earlier versions seeded a synthetic farm. Take it off the farm list; its rows stay in place.
+    await session.execute(
+        update(Farm)
+        .where(
+            Farm.organization_id == target.organization_id,
+            Farm.name == LEGACY_SYNTHETIC_FARM_NAME,
+            Farm.status == "active",
+        )
+        .values(status="deleted")
+    )
     satellite = SatelliteRepository(
         session,
         TenantScope(
-            organization_id=organization.id,
-            user_id=user.id,
+            organization_id=target.organization_id,
+            user_id=target.user_id,
             role=Role.ORGANIZATION_OWNER.value,
         ),
     )
-
-    field_ids: list[str] = []
-    for spec in DEMO_FIELDS:
-        field = await _ensure_field(session, user=user, farm=farm, spec=spec)
-        field_ids.append(str(field.id))
-        geometry_hash = geometry_fingerprint(field.geometry)
-
-        for index, observation_spec in enumerate(spec.observations, start=1):
-            item_id = (
-                f"demo-{spec.key}-"
-                f"{observation_spec.acquired_at.date().isoformat()}-{index}"
+    geometry_hash = geometry_fingerprint(REAL_DEMO_GEOMETRY)
+    for date, acquired_at, cloud, item_id in REAL_DEMO_SAMPLES:
+        raster_tiff = (REAL_DEMO_SAMPLE_DIR / f"{date}-ndvi.tif").read_bytes()
+        with MemoryFile(raster_tiff) as memory, memory.open() as dataset:
+            values, valid = dataset.read(1), dataset.read(2) > 0.5
+            bounds, crs = list(dataset.bounds), dataset.crs.to_string()
+            inside = geometry_mask(
+                [REAL_DEMO_GEOMETRY], out_shape=valid.shape, transform=dataset.transform, invert=True
             )
-            observation, _ = await satellite.insert_historical_observation(
-                field_id=field.id,
-                provider=DEMO_PROVIDER,
-                collection=DEMO_COLLECTION,
-                provider_item_id=item_id,
-                acquired_at=observation_spec.acquired_at,
-                cloud_cover_percent=10.0,
-                discovered_at=datetime.now(UTC),
-                geometry_hash=geometry_hash,
-                provider_metadata={
-                    "geometry_hash": geometry_hash,
-                    "demo": True,
-                    "demo_label": "ข้อมูลสาธิต ไม่ใช่ภาพดาวเทียมจริง",
-                },
-            )
-            (
-                raster_tiff,
-                bounds,
-                width,
-                height,
-                valid_count,
-                valid_ratio,
-            ) = _demo_raster(
-                field.geometry,
-                value=observation_spec.value,
-                mask_kind=observation_spec.mask,
-            )
-            await satellite.upsert_analysis(
-                observation=observation,
-                algorithm_version=OBSERVATION_ANALYSIS_VERSION,
-                geometry_hash=geometry_hash,
-                ndvi_mean=observation_spec.value,
-                ndvi_min=observation_spec.value,
-                ndvi_max=observation_spec.value,
-                ndvi_stddev=0.0,
-                sample_count=width * height,
-                valid_sample_count=valid_count,
-                valid_pixel_ratio=valid_ratio,
-                raster_tiff=raster_tiff,
-                raster_crs="EPSG:4326",
-                raster_bounds=bounds,
-                raster_width=width,
-                raster_height=height,
-            )
-
+        valid &= inside
+        measured = values[valid].astype(np.float64)
+        observation, _ = await satellite.insert_historical_observation(
+            field_id=target.field_id,
+            provider="cdse_stac",
+            collection="sentinel-2-l2a",
+            provider_item_id=item_id,
+            acquired_at=acquired_at,
+            cloud_cover_percent=cloud,
+            discovered_at=datetime.now(UTC),
+            geometry_hash=geometry_hash,
+            provider_metadata={
+                "geometry_hash": geometry_hash,
+                **REAL_DEMO_CACHE_METADATA,
+            },
+        )
+        # A history search may have found this scene before it was bundled.
+        await mark_cached_real(session, observation.id)
+        await satellite.upsert_analysis(
+            observation=observation,
+            algorithm_version=OBSERVATION_ANALYSIS_VERSION,
+            geometry_hash=geometry_hash,
+            ndvi_mean=float(measured.mean()),
+            ndvi_min=float(measured.min()),
+            ndvi_max=float(measured.max()),
+            ndvi_stddev=float(measured.std()),
+            sample_count=int(inside.sum()),
+            valid_sample_count=int(valid.sum()),
+            valid_pixel_ratio=float(valid.sum() / inside.sum()),
+            raster_tiff=raster_tiff,
+            raster_crs=crs,
+            raster_bounds=bounds,
+            raster_width=values.shape[1],
+            raster_height=values.shape[0],
+        )
     await session.flush()
     return DemoSeedResult(
-        user_id=str(user.id),
-        organization_id=str(organization.id),
-        farm_id=str(farm.id),
-        field_ids=tuple(field_ids),
+        user_id=str(target.user_id),
+        organization_id=str(target.organization_id),
+        farm_id=str(target.farm_id),
+        field_ids=(str(target.field_id),),
     )

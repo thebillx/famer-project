@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seed the deterministic AgriScope local demo dataset."""
+"""Seed the local demo: the real Mae Hia field with two archived Sentinel-2 dates."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from apps.api.agriscope_api.core.config import load_settings
 from apps.api.agriscope_api.db.session import create_engine, create_session_factory
 from apps.api.agriscope_api.demo import (
     DEMO_EMAIL,
-    DEMO_FARM_NAME,
     DEMO_PASSWORD,
+    REAL_DEMO_FARM_NAME,
     seed_demo,
 )
 
@@ -43,7 +43,7 @@ async def _run(quiet: bool) -> None:
 
     if not quiet:
         print("AgriScope demo data is ready.")
-        print(f"Farm: {DEMO_FARM_NAME}")
+        print(f"Farm: {REAL_DEMO_FARM_NAME}")
         print(f"Email: {DEMO_EMAIL}")
         print(f"Password: {DEMO_PASSWORD}")
         print(f"Farm ID: {result.farm_id}")

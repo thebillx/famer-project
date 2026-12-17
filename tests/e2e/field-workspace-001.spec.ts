@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import archive from "../../apps/web/public/product/mae-hia/manifest.json";
 import type { FieldBoundary, FieldChange, Observation, ObservationNdviSummary, ObservationRaster, User } from "../../apps/web/lib/types";
 
 const analysisVersion = "agriscope-ndvi-summary-v1+agriscope-ndvi-raster-v1";
@@ -769,6 +770,9 @@ test("[mocked-api] uniform demo rasters stay honest instead of implying spatial 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/fields/${field.id}/compare?before=${demoBefore.observation_id}&after=${demoAfter.observation_id}`);
   await expect(map(page)).toHaveAttribute("data-map-ready", "true");
+  // Without photos of both days the page opens on the measured result, not on a bare basemap.
+  await expect(page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "ภาพดาวเทียม" }).click();
   await expect(page.getByText("แสดงแผนที่ฐาน · ยังไม่มีภาพถ่ายดาวเทียมครบทั้งสองวันให้เลื่อนเปรียบเทียบ")).toBeVisible();
   await expect(page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" })).toHaveCount(0);
   expect(calls.preview[demoBefore.observation_id] ?? 0).toBe(0);
@@ -784,6 +788,21 @@ test("[mocked-api] uniform demo rasters stay honest instead of implying spatial 
   await expect(page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" })).toHaveCount(0);
   await expect(page.getByRole("note")).toContainText("ค่าจำลองเท่ากันทุกจุดที่วัดในแต่ละวัน");
   await captureVisual(page, "field-compare-uniform-demo");
+  // Wide screens keep the same reading order: nothing floats over the summary.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const reading = [
+    page.getByRole("region", { name: "สรุปการเปรียบเทียบ" }),
+    page.getByRole("group", { name: "ชั้นข้อมูล" }),
+    page.getByText("ค่า NDVI บอกการเปลี่ยนแปลงของพืชพรรณ", { exact: false }),
+    evidence
+  ];
+  for (const [index, block] of reading.entries()) {
+    if (!index) continue;
+    const above = await reading[index - 1].boundingBox();
+    const below = await block.boundingBox();
+    expect(above && below && below.y >= above.y + above.height).toBe(true);
+  }
+  await captureVisual(page, "field-compare-uniform-demo-wide");
   await page.getByRole("button", { name: "ภาพดาวเทียม" }).click();
   await expect(map(page)).toHaveAttribute("data-map-ready", "true");
 
@@ -821,6 +840,58 @@ test("[mocked-api] compare change layer distinguishes insufficient support from 
     await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd")).toHaveText(["—", "—", "20.0%"]);
     await captureVisual(page, `compare-change-insufficient-${width}`);
   }
+});
+
+test("[mocked-api] a change too small for two decimals is shown with three", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: {
+    ...increasedNoDecreaseArea, before_ndvi: 0.476, after_ndvi: 0.474, ndvi_delta: -0.0015
+  } });
+  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
+  await expect(page.getByRole("region", { name: "สรุปการเปรียบเทียบ" }).locator("dd")).toHaveText(["0.476", "0.474"]);
+  await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd").first()).toHaveText(/^-0\.00[12]$/);
+});
+
+for (const delta of [0, -0.0003]) {
+  test(`[mocked-api] a change of ${delta} reads as an unsigned 0.000`, async ({ page }) => {
+    await mockFieldWorkspace(page, { observations: [after, before], changeResponse: {
+      ...increasedNoDecreaseArea, before_ndvi: 0.476, after_ndvi: 0.476, ndvi_delta: delta
+    } });
+    await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
+    await expect(page.getByRole("region", { name: "สรุปการเปรียบเทียบ" }).locator("dd")).toHaveText(["0.476", "0.476"]);
+    await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd").first()).toHaveText("0.000");
+  });
+}
+
+test.describe("archived sample on a device far from Thailand", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+
+  test("[mocked-api] archived photos keep their UTC date, 10 m note and credit in every layer", async ({ page }) => {
+    const note = "1 จุด = 10 ม. · Contains modified Copernicus Sentinel data (2025)";
+    const cached = { imagery_available: false, source: "Sentinel-2 · เก็บไว้ล่วงหน้า" };
+    const first = { ...before, ...cached, acquired_at: "2025-02-02T03:48:59.024Z" };
+    const second = { ...after, ...cached, acquired_at: "2025-02-12T03:47:59.024Z" };
+    const sample = { ...field, geometry: archive.geometry } as FieldBoundary;
+    const calls = await mockFieldWorkspace(page, {
+      fieldResponse: () => sample, observations: [second, first], changeResponse: increasedNoDecreaseArea
+    });
+    const layers = ["ภาพดาวเทียม", "NDVI", "พื้นที่ NDVI ลดลง"];
+
+    await page.goto(`/fields/${field.id}`);
+    for (const layer of layers) {
+      await page.getByRole("button", { name: layer, exact: true }).click();
+      await expect(page.getByText(note)).toBeVisible();
+    }
+    await expect(page.getByText("12 ก.พ. 2568 · เมฆ", { exact: false })).toBeVisible();
+    await expect(page.getByText(/11 ก\.พ\./)).toHaveCount(0);
+
+    await page.goto(`/fields/${field.id}/compare?before=${first.observation_id}&after=${second.observation_id}`);
+    await expect(page.getByRole("region", { name: "สรุปการเปรียบเทียบ" }).locator("time")).toHaveText(["2 ก.พ. 2568", "12 ก.พ. 2568"]);
+    for (const layer of layers) {
+      await page.getByRole("button", { name: layer, exact: true }).click();
+      await expect(page.getByText(note)).toBeVisible();
+    }
+    expect(calls.preview).toEqual({});
+  });
 });
 
 test("[mocked-api] compare change layer keeps measured zero neutral and preserves support", async ({ page }) => {
@@ -904,7 +975,8 @@ test("[mocked-api] known raster and vector landmarks remain registered after pan
   await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.58, { steps: 8 });
   await page.mouse.up();
   await mapCanvas.hover();
-  await page.mouse.wheel(0, -650);
+  // Gentle enough to keep both landmarks whole inside the canvas: a clipped one has a shifted centre.
+  await page.mouse.wheel(0, -200);
   await page.waitForTimeout(250);
 
   const moved = await renderedLandmarks(page);
@@ -981,7 +1053,11 @@ test("[mocked-api] genuine raster extent changes refit the camera and keep landm
 
   releaseRaster?.();
   await expect(compareMap).toHaveAttribute("data-spatial-extent", expandedBounds.join(","));
-  await expect.poll(async () => (await renderedLandmarks(page)).clayCount).toBeGreaterThan(10);
+  // The two dates' rasters arrive separately, so wait until both are placed.
+  await expect.poll(async () => {
+    const { cyan, clay } = await renderedLandmarks(page);
+    return cyan && clay ? distance(cyan, clay) : Infinity;
+  }).toBeLessThanOrEqual(10);
   const refit = await renderedLandmarks(page);
   expect(refit.cyan).not.toBeNull();
   expect(refit.clay).not.toBeNull();
