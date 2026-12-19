@@ -19,8 +19,8 @@ prescribe chemicals from satellite data.
 
 ## Local demo
 
-The recommended presentation path uses **real Sentinel-2 Level-2A data cached ahead
-of time**. Configure CDSE credentials once and prefetch real observation analyses:
+The demo opens on **two real Sentinel-2 Level-2A dates** that ship with the repository.
+To add newer dates, configure CDSE credentials once and prefetch them:
 
 ```bash
 npm run demo:prefetch-real
@@ -35,12 +35,13 @@ Start the local demo with:
 npm run demo
 ```
 
-The launcher starts the local database, applies migrations, preserves any prefetched
-real Sentinel-2 cache, refreshes a clearly labelled synthetic fallback, and starts the
-API and web app.
+The launcher starts the local database, applies migrations, seeds the real Mae Hia
+sample, keeps NDVI results prefetched for the same field outline, and starts the API
+and web app.
+It is the only sample field.
 
-See [docs/demo.md](docs/demo.md) for the real-cached workflow, fallback walkthrough,
-and privacy boundary.
+See [docs/demo.md](docs/demo.md) for what is stored, the recommended walkthrough,
+and the privacy boundary.
 
 ## Focused validation
 

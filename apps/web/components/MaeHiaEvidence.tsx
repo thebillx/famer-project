@@ -1,23 +1,8 @@
 import archive from "../public/product/mae-hia/manifest.json";
-import type { GeoJsonPolygon } from "../lib/types";
 import styles from "./mae-hia-evidence.module.css";
 
 const thaiDate = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const displayDate = (date: string) => thaiDate.format(new Date(date));
-
-// The archive describes exactly this public analysis window. A shifted parcel, or a polygon
-// with a hole, must not inherit its measurements. GeoJSON rings may start at any vertex.
-export function matchesMaeHiaWindow(geometry: GeoJsonPolygon) {
-  const [ring] = geometry.coordinates;
-  const expected = archive.geometry.coordinates[0].slice(0, -1);
-  if (geometry.coordinates.length !== 1 || ring.length !== expected.length + 1) return false;
-  const same = (a: number[], b: number[]) => a[0] === b[0] && a[1] === b[1];
-  if (!same(ring[0], ring[ring.length - 1])) return false;
-  const start = expected.findIndex((point) => same(point, ring[0]));
-  if (start < 0) return false;
-  return [1, -1].some((step) => expected.every((_, i) =>
-    same(ring[i], expected[(start + step * i + expected.length) % expected.length])));
-}
 
 const outline = archive.context.outlinePercent.map(([x, y]) => `${x},${y}`).join(" ");
 

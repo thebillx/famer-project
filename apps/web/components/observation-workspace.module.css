@@ -939,6 +939,11 @@
 
 }
 
+/* No slider below it in this state, so it can leave the field uncovered. */
+.uncertainty[data-credit-only="true"] {
+  bottom: 48px;
+}
+
 /* A uniform demo has no spatial contrast. Keep its controls and evidence in reading order. */
 .compareCanvas[data-uniform-demo="true"] {
   --report-width: 880px;
@@ -1111,4 +1116,30 @@
     background: CanvasText;
     forced-color-adjust: none;
   }
+}
+
+/* NDVI-only comparison: two equal panels on one shared extent, a delta between them. */
+.ndviHeader { padding: 18px clamp(16px, 3vw, 44px); background: var(--as-primary-strong); color: var(--as-on-primary); }
+.ndviHeader h1 { margin: 6px 0 2px; font-size: 22px; }
+.ndviHeader p { margin: 0; font-size: 13px; opacity: .85; }
+.ndviPanels { display: grid; grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1fr); gap: 16px; align-items: stretch; padding: 16px clamp(16px, 3vw, 44px); }
+.ndviPanel { margin: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 8px; min-width: 0; background: var(--as-surface); border-radius: var(--as-radius-md); box-shadow: var(--as-shadow-md); padding: 14px; }
+.ndviPanel figcaption small { display: block; color: var(--as-ink-muted); font-size: 12px; }
+.ndviPanel figcaption strong { font-size: 15px; }
+.ndviValue { font-size: 40px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.ndviFrame { position: relative; min-height: 360px; background: #eef3ea; border-radius: var(--as-radius-sm); overflow: hidden; }
+.ndviFrame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ndviOutline { fill: none; stroke: #173d2c; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ndviState { margin: 0; text-align: center; color: var(--as-ink-muted); font-size: 14px; }
+.ndviDelta { display: grid; place-content: center; text-align: center; color: var(--as-ink-muted); font-size: 13px; }
+.ndviDelta strong { display: block; color: var(--as-ink); font-size: 28px; font-variant-numeric: tabular-nums; }
+.ndviFooter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 10px clamp(16px, 3vw, 44px) 16px; font-size: 12px; color: var(--as-ink-muted); }
+.ndviFooter p { margin: 0; }
+.ndviLegend { display: flex; align-items: center; gap: 8px; }
+.ndviLegend i { display: block; width: 180px; height: 10px; border-radius: 6px; background: linear-gradient(90deg, #705b41, #97824a, #b2a652, #688943, #1f4b2d); }
+@media (max-width: 720px) {
+  .ndviPanels { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .ndviDelta { grid-template-columns: auto auto; justify-content: start; gap: 8px; place-content: normal; align-items: baseline; }
+  .ndviDelta strong { font-size: 22px; }
+  .ndviFrame { min-height: 260px; }
 }

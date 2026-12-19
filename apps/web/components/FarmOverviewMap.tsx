@@ -8,7 +8,7 @@ import maplibregl, {
   type StyleSpecification
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import { friendlyRai, interiorPoint, type FieldAttention } from "../lib/fieldAttention";
+import { friendlyRai, interiorPoint, lowestPoint, wholeFieldExtent, type FieldAttention } from "../lib/fieldAttention";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 
 /** Server-measured area inside a field where NDVI fell by at least the change threshold. */
@@ -19,9 +19,9 @@ const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const ATTENTION_COLORS: Record<FieldAttention, string> = {
   attention: "#c0612b",
   clear: "#3f7d4e",
-  insufficient: "#8a978c",
-  awaiting: "#8a978c",
-  pending: "#8a978c"
+  insufficient: "#5a6a60",
+  awaiting: "#5a6a60",
+  pending: "#5a6a60"
 };
 const FALLBACK_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [] };
 const EMPTY_CHANGE_ZONES: ChangeZone[] = [];
@@ -166,13 +166,14 @@ export function FarmOverviewMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded) return;
-    const names = new globalThis.Map(fields.map((field) => [field.id, field.name]));
+    const byId = new globalThis.Map(fields.map((field) => [field.id, field]));
     const visible = visibleFieldIds ? new Set(visibleFieldIds) : null;
     const markers = changeZones.flatMap((zone) => zonePartCentres(zone).map((centre, part) =>
       new maplibregl.Marker({
         element: zonePinElement(
-          part === 0 ? names.get(zone.fieldId) : undefined,
+          part === 0 ? byId.get(zone.fieldId)?.name : undefined,
           part === 0 ? zone.areaRai : null,
+          wholeFieldExtent(zone.areaRai, byId.get(zone.fieldId)?.area_rai ?? ""),
           visible ? !visible.has(zone.fieldId) : false
         ),
         anchor: "bottom"
@@ -370,7 +371,7 @@ function zonePartCentres(zone: ChangeZone): [number, number][] {
  * A rounded "go here" bubble for one zone part. Decorative for assistive tech (the list and the
  * field panel carry the same facts) and click-through, so tapping it still selects the field.
  */
-function zonePinElement(name: string | undefined, areaRai: number | null, dimmed: boolean) {
+function zonePinElement(name: string | undefined, areaRai: number | null, extent: ReturnType<typeof wholeFieldExtent>, dimmed: boolean) {
   const pin = document.createElement("div");
   pin.className = styles.zonePin;
   pin.setAttribute("aria-hidden", "true");
@@ -385,7 +386,7 @@ function zonePinElement(name: string | undefined, areaRai: number | null, dimmed
     bubble.append(title);
   }
   const note = document.createElement("strong");
-  note.textContent = "ไปดูตรงนี้";
+  note.textContent = extent ? `ไปดู${extent}` : "ไปดูตรงนี้";
   bubble.append(note);
   if (areaRai !== null) {
     const size = document.createElement("span");
@@ -437,6 +438,18 @@ function fieldCollection(
   };
 }
 
+/** One name per field, hung under its lowest corner: a polygon label repeats per map tile and covers the field. */
+function fieldNameCollection(...args: Parameters<typeof fieldCollection>) {
+  const collection = fieldCollection(...args);
+  return {
+    ...collection,
+    features: collection.features.flatMap((feature) => {
+      const coordinates = lowestPoint(feature.geometry.coordinates);
+      return coordinates ? [{ ...feature, geometry: { type: "Point" as const, coordinates } }] : [];
+    })
+  };
+}
+
 function installFieldLayers(
   map: Map,
   fields: FieldBoundary[],
@@ -448,6 +461,10 @@ function installFieldLayers(
   map.addSource("farm-fields", {
     type: "geojson",
     data: fieldCollection(fields, visibleFieldIds, fieldAttention, changeZones)
+  });
+  map.addSource("farm-field-names", {
+    type: "geojson",
+    data: fieldNameCollection(fields, visibleFieldIds, fieldAttention, changeZones)
   });
   map.addSource("farm-change-zones", {
     type: "geojson",
@@ -511,6 +528,18 @@ function installFieldLayers(
     }
   });
   map.addLayer({
+    id: "farm-fields-selected-casing",
+    type: "line",
+    source: "farm-fields",
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint: {
+      // Gold alone fades into the pale basemap; a thin warm-dark edge keeps the selection findable.
+      "line-color": SELECTED_CASING,
+      "line-width": selectedCasingWidthExpression(selectedFieldId),
+      "line-opacity": selectedCasingOpacityExpression(selectedFieldId)
+    }
+  });
+  map.addLayer({
     id: "farm-fields-line",
     type: "line",
     source: "farm-fields",
@@ -526,18 +555,20 @@ function installFieldLayers(
       map.addLayer({
         id: "farm-fields-labels",
         type: "symbol",
-        source: "farm-fields",
+        source: "farm-field-names",
         layout: {
           "text-field": ["get", "name"],
           "text-font": ["Noto Sans Regular"],
           "text-size": 13,
+          "text-anchor": "top",
+          "text-offset": [0, 0.7],
           "text-allow-overlap": true,
           "text-ignore-placement": true
         },
         paint: {
-          "text-color": ["case", ["==", ["get", "id"], selectedFieldId ?? ""], "#202a24", "#5f6b63"],
-          "text-halo-color": "#dde3d5",
-          "text-halo-width": 1,
+          "text-color": ["case", ["==", ["get", "id"], selectedFieldId ?? ""], "#202a24", "#36423b"],
+          "text-halo-color": "#ffffff",
+          "text-halo-width": 2,
           "text-opacity": fieldLabelOpacityExpression(selectedFieldId)
         }
       });
@@ -556,6 +587,8 @@ function updateFieldSource(
 ) {
   const source = map.getSource("farm-fields") as maplibregl.GeoJSONSource | undefined;
   source?.setData(fieldCollection(fields, visibleFieldIds, fieldAttention, changeZones));
+  const names = map.getSource("farm-field-names") as maplibregl.GeoJSONSource | undefined;
+  names?.setData(fieldNameCollection(fields, visibleFieldIds, fieldAttention, changeZones));
   const zones = map.getSource("farm-change-zones") as maplibregl.GeoJSONSource | undefined;
   zones?.setData(zoneCollection(changeZones, fields, visibleFieldIds));
 }
@@ -576,12 +609,16 @@ function setSelectedPaint(map: Map, selectedFieldId: string | null) {
       selectedOutlineOpacityExpression(selectedFieldId)
     );
   }
+  if (map.getLayer("farm-fields-selected-casing")) {
+    map.setPaintProperty("farm-fields-selected-casing", "line-width", selectedCasingWidthExpression(selectedFieldId));
+    map.setPaintProperty("farm-fields-selected-casing", "line-opacity", selectedCasingOpacityExpression(selectedFieldId));
+  }
   map.setPaintProperty("farm-fields-line", "line-color", fieldLineColorExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-line", "line-width", fieldLineWidthExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-line", "line-opacity", fieldLineOpacityExpression(selectedFieldId));
   if (map.getLayer("farm-fields-labels")) {
     map.setPaintProperty("farm-fields-labels", "text-color", [
-      "case", ["==", ["get", "id"], selectedFieldId ?? ""], "#202a24", "#5f6b63"
+      "case", ["==", ["get", "id"], selectedFieldId ?? ""], "#202a24", "#36423b"
     ]);
     map.setPaintProperty("farm-fields-labels", "text-opacity", fieldLabelOpacityExpression(selectedFieldId));
   }
@@ -607,6 +644,7 @@ function attentionColorExpression(): ExpressionSpecification {
 // The selected field keeps a warm gold highlight (with a soft white glow) so it stands out from status colours.
 const SELECTED_FILL = "#d9a441";
 const SELECTED_LINE = "#e3b04b";
+const SELECTED_CASING = "#5c3d06";
 
 function fieldColorExpression(selectedFieldId: string | null): ExpressionSpecification {
   return ["case", selectedExpression(selectedFieldId), SELECTED_FILL, attentionColorExpression()];
@@ -633,11 +671,11 @@ function fieldLineWidthExpression(selectedFieldId: string | null): ExpressionSpe
 }
 
 function fieldLineOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", ["get", "dimmed"], 0.2, selectedExpression(selectedFieldId), 0.95, 0.78];
+  return ["case", ["get", "dimmed"], 0.2, selectedExpression(selectedFieldId), 0.95, 0.9];
 }
 
 function fieldLabelOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
-  return ["case", ["get", "hasZone"], 0, ["get", "dimmed"], 0.24, selectedExpression(selectedFieldId), 1, 0.78];
+  return ["case", ["get", "hasZone"], 0, ["get", "dimmed"], 0.24, selectedExpression(selectedFieldId), 1, 0.95];
 }
 
 function selectedOutlineWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
@@ -646,6 +684,15 @@ function selectedOutlineWidthExpression(selectedFieldId: string | null): Express
 
 function selectedOutlineOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
   return ["case", selectedExpression(selectedFieldId), 0.9, 0];
+}
+
+// 3 px gold over 6 px casing leaves a 1.5 px dark edge on each side.
+function selectedCasingWidthExpression(selectedFieldId: string | null): ExpressionSpecification {
+  return ["case", selectedExpression(selectedFieldId), 6, 0];
+}
+
+function selectedCasingOpacityExpression(selectedFieldId: string | null): ExpressionSpecification {
+  return ["case", ["get", "dimmed"], 0, selectedExpression(selectedFieldId), 0.9, 0];
 }
 
 function fieldCameraKey(fields: FieldBoundary[], selectedFieldId: string | null): string {
@@ -686,11 +733,14 @@ function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | 
     if (box.top + box.height / 2 < top + visibleHeight / 2) topSpace = Math.max(topSpace, box.bottom - top + 8);
     else bottomSpace = Math.max(bottomSpace, bottom - box.top + 8);
   });
-  // The selected mobile sheet moves attribution to the top left.
-  const credits = sheet?.height
-    ? container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect()
-    : null;
-  const creditSpace = credits?.height ? credits.bottom - top + 4 : 0;
+  // The selected mobile sheet moves attribution to the top left; without a sheet it sits along the bottom.
+  const credits = compact ? container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect() : null;
+  const creditSpace = sheet?.height && credits?.height ? credits.bottom - top + 4 : 0;
+  if (compact) {
+    if (!sheet?.height && credits?.height) bottomSpace = Math.max(bottomSpace, bottom - credits.top);
+    // Two lines of field name hang under the field.
+    bottomSpace += 44;
+  }
   const rightSpace = controls ? frame.right - controls.left + 8 : 0;
   // Persistent padding makes zoom buttons and keyboard zoom use the same visible center.
   map.setPadding({
