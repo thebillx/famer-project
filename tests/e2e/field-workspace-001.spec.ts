@@ -810,19 +810,16 @@ test("[mocked-api] uniform demo rasters stay honest instead of implying spatial 
   expect(calls.preview[demoAfter.observation_id] ?? 0).toBe(0);
 });
 
-test("[mocked-api] comparison retries a failed request and keeps low common coverage distinct from zero change", async ({ page }) => {
-  const options: MockOptions = {
-    observations: [after, before],
-    changeResponse: { status: 503, code: "satellite_temporarily_unavailable", message: "unavailable" }
-  };
-  await mockFieldWorkspace(page, options);
+test("[mocked-api] NDVI comparison shows both dates side by side and never asks for a change layer", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [after, before] });
+  let changeRequests = 0;
+  page.on("request", (request) => { if (request.url().includes("/change?")) changeRequests += 1; });
   await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  await expect(page.getByText("โหลดผลเปรียบเทียบไม่สำเร็จ")).toBeVisible();
-  options.changeResponse = notAssessable;
-  await page.getByRole("button", { name: "ลองโหลดผลอีกครั้ง" }).click();
-  await expect(page.getByText(/พื้นที่ร่วมที่ใช้วัดได้ 20\.0%/)).toBeVisible();
-  await expect(page.getByRole("region", { name: "สรุปการเปรียบเทียบ" }).locator("dd")).toHaveText(["—", "—"]);
-  await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd")).toHaveText(["—", "—", "20.0%"]);
+  await expect(page.getByRole("heading", { name: "เปรียบเทียบ NDVI" })).toBeVisible();
+  await expect(page.getByLabel(/^ก่อน /)).toBeVisible();
+  await expect(page.getByLabel(/^ล่าสุด /)).toBeVisible();
+  await expect(page.getByRole("button", { name: "ภาพดาวเทียม" })).toHaveCount(0);
+  expect(changeRequests).toBe(0);
 });
 
 test("[mocked-api] compare change layer distinguishes insufficient support from satellite fallback", async ({ page }) => {

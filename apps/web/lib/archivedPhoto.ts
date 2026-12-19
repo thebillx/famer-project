@@ -5,9 +5,10 @@ import type { GeoJsonPolygon } from "./types";
 /** A real Sentinel-2 photo shipped with the app, so showing it asks no provider for anything. */
 export type ArchivedPhoto = { url: string; bounds: PreviewBounds; date: string };
 
-export const ARCHIVE_CREDIT = archive.attribution;
+/** Said under the archived NDVI values. */
+export const ARCHIVE_NDVI_NOTE = `ค่า NDVI จาก Sentinel-2 เก็บไว้เป็นตัวอย่าง · 1 จุด = 10 ม. · ${archive.attribution}`;
 /** Said next to the archived photos, and next to the values measured from the same scenes. */
-export const ARCHIVE_NOTE = `ภาพจริงจาก Sentinel-2 เก็บไว้เป็นตัวอย่าง · 1 จุด = 10 ม. · ${ARCHIVE_CREDIT}`;
+export const ARCHIVE_NOTE = `ภาพจริงจาก Sentinel-2 เก็บไว้เป็นตัวอย่าง · 1 จุด = 10 ม. · ${archive.attribution}`;
 
 // The archive describes exactly this one field. A shifted parcel, or a polygon
 // with a hole, must not inherit its measurements. GeoJSON rings may start at any vertex.

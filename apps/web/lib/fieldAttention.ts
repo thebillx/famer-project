@@ -123,6 +123,14 @@ export function insidePolygon(point: readonly number[], polygon: readonly (reado
   return inside;
 }
 
+/** The outer ring's southernmost corner: a name hung below it never covers the field. */
+export function lowestPoint(polygon: readonly (readonly (readonly number[])[])[]): [number, number] | null {
+  const [first, ...rest] = polygon[0] ?? [];
+  if (!first) return null;
+  const low = rest.reduce((lowest, point) => (point[1] < lowest[1] ? point : lowest), first);
+  return [low[0], low[1]];
+}
+
 /**
  * A point that lies inside one polygon part (outer ring plus holes): the vertex mean of the outer
  * ring (closing vertex excluded) when that is inside, otherwise the middle of the widest inside run

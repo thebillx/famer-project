@@ -378,14 +378,6 @@ export default function FarmDetailPage() {
       focusFieldId: null
     };
   }, [changeZones.zones, evidenceFieldCount, fields.data, inspectionByField, priorityFieldIds.length, todayField, todayItem]);
-  // The archived photo lies under the fields only while the field's latest result is of that same day.
-  const mapPhoto = useMemo(() => {
-    for (const field of fields.data ?? []) {
-      const photo = archivedPhoto(field.geometry, inspectionByField.get(field.id)?.latest_acquired_at);
-      if (photo) return { ...photo, fieldId: field.id };
-    }
-    return null;
-  }, [fields.data, inspectionByField]);
   const todayImagery = useMemo((): TodayImagery | null => {
     if (!todayField || !todayItem) return null;
     if (todayItem.status !== "NEEDS_INSPECTION" && todayItem.status !== "MEASURED") return null;
@@ -657,7 +649,6 @@ export default function FarmDetailPage() {
                 visibleFieldIds={filteredFieldIds}
                 fieldAttention={inspectionOverview.isSuccess ? attentionByFieldId : undefined}
                 changeZones={changeZones.zones}
-                photo={mapPhoto}
                 contextLabel={selectedField ? undefined : farm.data.name}
                 contextDetail={
                   selectedField
