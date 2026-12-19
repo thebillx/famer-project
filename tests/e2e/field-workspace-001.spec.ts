@@ -399,9 +399,9 @@ test("[mocked-api] acquired, eligible, measured, poor-quality, cold-cache, and l
   await expect(page.getByText("ล่าสุดที่พร้อมประเมิน").locator("..")).toContainText("22 ส.ค.");
 
   await page.locator(`[data-observation-id="${poorQuality.observation_id}"]`).click();
-  await expect(page.getByText("ภาพวันที่เลือกมีเมฆปกคลุมสูง (84%) แสดงภาพตัวอย่างได้ แต่ยังไม่ใช้คำนวณ NDVI")).toBeVisible();
+  await expect(page.getByText("ภาพวันที่เลือกมีเมฆปกคลุมสูง (84%) ยังไม่ใช้คำนวณ NDVI")).toBeVisible();
   await captureVisual(page, "field-poor-quality");
-  expect(calls.preview[poorQuality.observation_id]).toBe(1);
+  expect(calls.preview[poorQuality.observation_id] ?? 0).toBe(0);
   expect(calls.summary[poorQuality.observation_id] ?? 0).toBe(0);
 
   const selectedAfter = page.locator(`[data-observation-id="${after.observation_id}"]`);
@@ -416,16 +416,13 @@ test("[mocked-api] acquired, eligible, measured, poor-quality, cold-cache, and l
   await expect(page.getByText("ล่าสุดที่วัด NDVI สำเร็จ").locator("..")).toContainText("22 ส.ค.");
   await expect(page.getByText("วัดสำเร็จและบันทึกแล้ว")).toBeVisible();
 
-  const previewCalls = calls.preview[after.observation_id];
   const summaryCalls = calls.summary[after.observation_id];
   const rasterCalls = calls.raster[after.observation_id];
   await page.getByRole("button", { name: "NDVI", exact: true }).click();
   await expect.poll(() => calls.image[after.observation_id]).toBe(1);
   await expect(map(page)).toHaveAttribute("data-image-ready", "true");
   await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
-  await page.getByRole("button", { name: "ภาพดาวเทียม" }).click();
   await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  expect(calls.preview[after.observation_id]).toBe(previewCalls);
   expect(calls.summary[after.observation_id]).toBe(summaryCalls);
   expect(calls.raster[after.observation_id]).toBe(rasterCalls);
   expect(calls.image[after.observation_id]).toBe(1);
@@ -444,30 +441,27 @@ test("[mocked-api] failed current analysis preserves the last-good measured obse
   await expect(page.getByText("current attempt failed")).toHaveCount(0);
 });
 
-test("[mocked-api] legacy observation keeps preview access but never claims analytical readiness", async ({ page }) => {
+test("[mocked-api] legacy observation never claims analytical readiness and requests no preview", async ({ page }) => {
   const calls = await mockFieldWorkspace(page, { observations: [legacy] });
   await page.goto(`/fields/${field.id}`);
 
   await expect(page.getByText("ยังยืนยันขอบเขตและแหล่งที่มาของภาพวันที่นี้ไม่ได้ จึงยังประเมิน NDVI ไม่ได้")).toBeVisible();
   await expect(page.getByText("ล่าสุดที่พร้อมประเมิน").locator("..")).toContainText("ยังไม่มี");
   await expect(page.getByText("ล่าสุดที่วัด NDVI สำเร็จ").locator("..")).toContainText("ยังไม่มี");
-  await expect(map(page)).toHaveAttribute("data-image-ready", "true");
-  expect(calls.preview[legacy.observation_id]).toBe(1);
+  await expect(map(page)).toHaveAttribute("data-map-ready", "true");
+  expect(calls.preview[legacy.observation_id] ?? 0).toBe(0);
   expect(calls.summary[legacy.observation_id] ?? 0).toBe(0);
   expect(calls.raster[legacy.observation_id] ?? 0).toBe(0);
 });
 
 test("[mocked-api] selection transition never exposes fully-loaded A assets or comparison under delayed B", async ({ page }) => {
-  let releasePreview: (() => void) | undefined;
   let releaseSummary: (() => void) | undefined;
   let releaseRaster: (() => void) | undefined;
-  const previewGate = new Promise<void>((resolve) => { releasePreview = resolve; });
   const summaryGate = new Promise<void>((resolve) => { releaseSummary = resolve; });
   const rasterGate = new Promise<void>((resolve) => { releaseRaster = resolve; });
   const calls = await mockFieldWorkspace(page, {
     observations: [after, before],
     requestGates: new Map([
-      [requestGateKey(before.observation_id, "preview"), previewGate],
       [requestGateKey(before.observation_id, "ndvi-summary"), summaryGate],
       [requestGateKey(before.observation_id, "ndvi-raster"), rasterGate]
     ])
@@ -491,7 +485,6 @@ test("[mocked-api] selection transition never exposes fully-loaded A assets or c
   const selectedBefore = page.locator(`[data-observation-id="${before.observation_id}"]`);
   await selectedBefore.click();
   await expect(selectedBefore).toHaveAttribute("data-current", "true");
-  await expect.poll(() => calls.preview[before.observation_id]).toBe(1);
   await expect.poll(() => calls.summary[before.observation_id]).toBe(1);
   await expect.poll(() => calls.raster[before.observation_id]).toBe(1);
   await expect(page.getByText("0.62", { exact: true })).toHaveCount(0);
@@ -500,31 +493,27 @@ test("[mocked-api] selection transition never exposes fully-loaded A assets or c
   const transitionLeaks = await page.evaluate(() => (window as typeof window & { __agriscopeLeakSnapshots?: string[] }).__agriscopeLeakSnapshots ?? []);
   expect(transitionLeaks).toEqual([]);
 
-  releasePreview?.(); releaseSummary?.(); releaseRaster?.();
+  releaseSummary?.(); releaseRaster?.();
   await expect(page.getByText("0.75", { exact: true })).toBeVisible();
   await page.evaluate(() => (window as typeof window & { __agriscopeLeakObserver?: MutationObserver }).__agriscopeLeakObserver?.disconnect());
 });
 
-test("[mocked-api] late A preview, summary, raster, and comparison responses cannot overwrite B", async ({ page }) => {
-  let releasePreview: (() => void) | undefined;
+test("[mocked-api] late A summary, raster, and change responses cannot overwrite B", async ({ page }) => {
   let releaseSummary: (() => void) | undefined;
   let releaseRaster: (() => void) | undefined;
   let releaseChange: (() => void) | undefined;
-  const previewGate = new Promise<void>((resolve) => { releasePreview = resolve; });
   const summaryGate = new Promise<void>((resolve) => { releaseSummary = resolve; });
   const rasterGate = new Promise<void>((resolve) => { releaseRaster = resolve; });
   const changeGate = new Promise<void>((resolve) => { releaseChange = resolve; });
   const calls = await mockFieldWorkspace(page, {
     observations: [after, before],
     requestGates: new Map([
-      [requestGateKey(after.observation_id, "preview"), previewGate],
       [requestGateKey(after.observation_id, "ndvi-summary"), summaryGate],
       [requestGateKey(after.observation_id, "ndvi-raster"), rasterGate]
     ]),
     changeGate
   });
   await page.goto(`/fields/${field.id}`);
-  await expect.poll(() => calls.preview[after.observation_id]).toBe(1);
   await expect.poll(() => calls.summary[after.observation_id]).toBe(1);
   await expect.poll(() => calls.raster[after.observation_id]).toBe(1);
   await expect.poll(() => calls.change).toBe(1);
@@ -532,7 +521,7 @@ test("[mocked-api] late A preview, summary, raster, and comparison responses can
   const selectedBefore = page.locator(`[data-observation-id="${before.observation_id}"]`);
   await selectedBefore.click();
   await expect(selectedBefore).toHaveAttribute("data-current", "true");
-  releasePreview?.(); releaseSummary?.(); releaseRaster?.(); releaseChange?.();
+  releaseSummary?.(); releaseRaster?.(); releaseChange?.();
   await page.waitForTimeout(250);
   await expect(selectedBefore).toHaveAttribute("data-current", "true");
   await expect(page.getByText("0.62", { exact: true })).toHaveCount(0);
@@ -643,11 +632,12 @@ test("[mocked-api] nonzero small measured area stays a measurable change", async
   await expect(page.locator('[data-change-state="zero"]')).toHaveCount(0);
 });
 
-test("[mocked-api] trend-first workspace falls back to satellite when no comparable observation exists", async ({ page }) => {
+test("[mocked-api] trend-first workspace opens NDVI, not satellite, when no comparable observation exists", async ({ page }) => {
   await mockFieldWorkspace(page, { observations: [before] });
   await page.goto(`/fields/${field.id}`);
 
-  await expect(page.getByRole("button", { name: "ภาพดาวเทียม" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "NDVI", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "ภาพดาวเทียม" })).toHaveCount(0);
   const trend = page.locator('[data-trend-state="NO_COMPARISON"]');
   await expect(trend).toContainText("ยังสรุปแนวโน้มไม่ได้");
   await expect(trend).toContainText("อย่างน้อยสองช่วงเวลา");
@@ -693,33 +683,29 @@ test("[mocked-api] mobile trend workspace keeps context compact and controls tou
 });
 
 for (const width of [390, 920]) {
-test(`[mocked-api] compare at ${width}px keeps evidence and slider readable without overlap`, async ({ page }) => {
+test(`[mocked-api] NDVI compare at ${width}px shows both dates without overlap`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   await mockFieldWorkspace(page, { observations: [after, before] });
   await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  await expect(page.getByText("หลักฐานการเปลี่ยนแปลง")).toBeVisible();
-  const summary = page.getByRole("region", { name: "สรุปการเปรียบเทียบ" });
-  await expect(summary.getByRole("heading")).toHaveText("เปรียบเทียบดัชนีพืชพรรณ (NDVI)");
-  await expect(summary.locator("time")).toHaveText(["17 ส.ค. 2569", "22 ส.ค. 2569"]);
-  await expect(summary.locator("dd")).toHaveText(["0.75", "0.62"]);
-  const mapBox = await map(page).boundingBox();
-  const slider = page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" });
-  const sliderBox = await slider.locator("..").boundingBox();
-  const noteBox = await page.getByText(/ค่า NDVI บอกการเปลี่ยนแปลงของพืชพรรณ/).boundingBox();
-  const evidenceBox = await page.getByText("หลักฐานการเปลี่ยนแปลง").locator("..").boundingBox();
-  if (!mapBox || !sliderBox || !noteBox || !evidenceBox) throw new Error("Compare layout missing");
-  expect(mapBox.height).toBeGreaterThanOrEqual(400);
-  expect(sliderBox.y + sliderBox.height).toBeLessThanOrEqual(mapBox.y + mapBox.height);
-  expect(noteBox.y).toBeGreaterThanOrEqual(mapBox.y + mapBox.height);
-  expect(evidenceBox.y).toBeGreaterThanOrEqual(noteBox.y + noteBox.height);
-  await slider.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(slider).toHaveValue("51");
+  await expect(page.getByRole("heading", { name: "เปรียบเทียบ NDVI" })).toBeVisible();
+  const earlier = page.getByLabel(/^ก่อน /);
+  const latest = page.getByLabel(/^ล่าสุด /);
+  await expect(earlier.locator("output")).toHaveText("0.75");
+  await expect(latest.locator("output")).toHaveText("0.62");
+  await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("\u22120.13");
+  const earlierBox = await earlier.boundingBox();
+  const latestBox = await latest.boundingBox();
+  if (!earlierBox || !latestBox) throw new Error("NDVI panels missing");
+  expect(earlierBox.x + earlierBox.width).toBeLessThanOrEqual(width);
+  expect(latestBox.x + latestBox.width).toBeLessThanOrEqual(width);
+  const overlap = earlierBox.x < latestBox.x + latestBox.width && latestBox.x < earlierBox.x + earlierBox.width
+    && earlierBox.y < latestBox.y + latestBox.height && latestBox.y < earlierBox.y + earlierBox.height;
+  expect(overlap).toBe(false);
   await captureVisual(page, `field-compare-layout-${width}`);
 });
 }
 
-test("[mocked-api] non-uniform NDVI rasters keep spatial split and keyboard control without true-colour previews", async ({ page }) => {
+test("[mocked-api] non-uniform NDVI rasters are drawn in both panels without true-colour previews", async ({ page }) => {
   const rasterBefore = { ...before, imagery_available: false, source: "ข้อมูลสาธิต" as const };
   const rasterAfter = { ...after, imagery_available: false, source: "ข้อมูลสาธิต" as const };
   const calls = await mockFieldWorkspace(page, {
@@ -732,27 +718,14 @@ test("[mocked-api] non-uniform NDVI rasters keep spatial split and keyboard cont
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/fields/${field.id}/compare?before=${rasterBefore.observation_id}&after=${rasterAfter.observation_id}`);
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
   await expect.poll(() => calls.image[rasterBefore.observation_id] ?? 0).toBe(1);
   await expect.poll(() => calls.image[rasterAfter.observation_id] ?? 0).toBe(1);
-  await expect(map(page)).toHaveAttribute("data-image-ready", "true");
-
-  const slider = page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" });
-  await expect(slider).toBeVisible();
-  const beforeColor = await renderedPixel(page, 0.25);
-  const afterColor = await renderedPixel(page, 0.75);
-  expect(beforeColor).not.toEqual(afterColor);
-
-  const splitColor = await renderedPixel(page, 0.505);
-  await slider.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(slider).toHaveValue("51");
-  await expect.poll(() => renderedPixel(page, 0.505)).not.toEqual(splitColor);
+  await expect(page.locator("svg image")).toHaveCount(2);
   expect(calls.preview[rasterBefore.observation_id] ?? 0).toBe(0);
   expect(calls.preview[rasterAfter.observation_id] ?? 0).toBe(0);
 });
 
-test("[mocked-api] uniform demo rasters stay honest instead of implying spatial variation", async ({ page }) => {
+test("[mocked-api] uniform demo rasters show measured values and delta without a satellite toggle", async ({ page }) => {
   const demoBefore = { ...before, imagery_available: false, source: "ข้อมูลสาธิต" as const };
   const demoAfter = { ...after, imagery_available: false, source: "ข้อมูลสาธิต" as const };
   const calls = await mockFieldWorkspace(page, {
@@ -769,45 +742,15 @@ test("[mocked-api] uniform demo rasters stay honest instead of implying spatial 
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/fields/${field.id}/compare?before=${demoBefore.observation_id}&after=${demoAfter.observation_id}`);
-  await expect(map(page)).toHaveAttribute("data-map-ready", "true");
-  // Without photos of both days the page opens on the measured result, not on a bare basemap.
-  await expect(page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "ภาพดาวเทียม" }).click();
-  await expect(page.getByText("แสดงแผนที่ฐาน · ยังไม่มีภาพถ่ายดาวเทียมครบทั้งสองวันให้เลื่อนเปรียบเทียบ")).toBeVisible();
-  await expect(page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" })).toHaveCount(0);
-  expect(calls.preview[demoBefore.observation_id] ?? 0).toBe(0);
-  expect(calls.preview[demoAfter.observation_id] ?? 0).toBe(0);
-
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
+  await expect(page.getByLabel(/^ก่อน /).locator("output")).toHaveText("0.75");
+  await expect(page.getByLabel(/^ล่าสุด /).locator("output")).toHaveText("0.62");
+  await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("\u22120.13");
+  await expect(page.getByRole("button", { name: "ภาพดาวเทียม" })).toHaveCount(0);
   await expect.poll(() => calls.image[demoBefore.observation_id] ?? 0).toBe(1);
   await expect.poll(() => calls.image[demoAfter.observation_id] ?? 0).toBe(1);
-  await expect(map(page)).toHaveCount(0);
-  const evidence = page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" });
-  await expect(evidence.locator("dd")).toHaveText(["-0.13", "0.51 ไร่", "90.0%"]);
-  await expect(evidence).toBeInViewport();
-  await expect(page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" })).toHaveCount(0);
-  await expect(page.getByRole("note")).toContainText("ค่าจำลองเท่ากันทุกจุดที่วัดในแต่ละวัน");
-  await captureVisual(page, "field-compare-uniform-demo");
-  // Wide screens keep the same reading order: nothing floats over the summary.
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const reading = [
-    page.getByRole("region", { name: "สรุปการเปรียบเทียบ" }),
-    page.getByRole("group", { name: "ชั้นข้อมูล" }),
-    page.getByText("ค่า NDVI บอกการเปลี่ยนแปลงของพืชพรรณ", { exact: false }),
-    evidence
-  ];
-  for (const [index, block] of reading.entries()) {
-    if (!index) continue;
-    const above = await reading[index - 1].boundingBox();
-    const below = await block.boundingBox();
-    expect(above && below && below.y >= above.y + above.height).toBe(true);
-  }
-  await captureVisual(page, "field-compare-uniform-demo-wide");
-  await page.getByRole("button", { name: "ภาพดาวเทียม" }).click();
-  await expect(map(page)).toHaveAttribute("data-map-ready", "true");
-
   expect(calls.preview[demoBefore.observation_id] ?? 0).toBe(0);
   expect(calls.preview[demoAfter.observation_id] ?? 0).toBe(0);
+  await captureVisual(page, "field-compare-uniform-demo");
 });
 
 test("[mocked-api] NDVI comparison shows both dates side by side and never asks for a change layer", async ({ page }) => {
@@ -822,47 +765,31 @@ test("[mocked-api] NDVI comparison shows both dates side by side and never asks 
   expect(changeRequests).toBe(0);
 });
 
-test("[mocked-api] compare change layer distinguishes insufficient support from satellite fallback", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: notAssessable });
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 844 });
-    await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-    await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
-    const notice = page.locator('[data-change-state="insufficient"]');
-    await expect(notice).toBeVisible();
-    await expect(notice).toContainText("ข้อมูลไม่พอที่จะวัดพื้นที่ลดลง");
-    await expect(notice).toContainText("20.0%");
-    await expect(page.getByText("แสดงแผนที่ฐาน · ยังไม่มีภาพถ่ายดาวเทียมครบทั้งสองวันให้เลื่อนเปรียบเทียบ")).toHaveCount(0);
-    await expect(page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" })).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd")).toHaveText(["—", "—", "20.0%"]);
-    await captureVisual(page, `compare-change-insufficient-${width}`);
-  }
-});
 
 test("[mocked-api] a change too small for two decimals is shown with three", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: {
-    ...increasedNoDecreaseArea, before_ndvi: 0.476, after_ndvi: 0.474, ndvi_delta: -0.0015
+  await mockFieldWorkspace(page, { observations: [after, before], summaryStats: {
+    [before.observation_id]: { ndvi_mean: 0.476 },
+    [after.observation_id]: { ndvi_mean: 0.474 }
   } });
   await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  await expect(page.getByRole("region", { name: "สรุปการเปรียบเทียบ" }).locator("dd")).toHaveText(["0.476", "0.474"]);
-  await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd").first()).toHaveText(/^-0\.00[12]$/);
+  await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("\u22120.002");
 });
 
-for (const delta of [0, -0.0003]) {
+for (const [delta, earlierMean] of [[0, 0.476], [-0.0003, 0.4763]] as const) {
   test(`[mocked-api] a change of ${delta} reads as an unsigned 0.000`, async ({ page }) => {
-    await mockFieldWorkspace(page, { observations: [after, before], changeResponse: {
-      ...increasedNoDecreaseArea, before_ndvi: 0.476, after_ndvi: 0.476, ndvi_delta: delta
+    await mockFieldWorkspace(page, { observations: [after, before], summaryStats: {
+      [before.observation_id]: { ndvi_mean: earlierMean },
+      [after.observation_id]: { ndvi_mean: 0.476 }
     } });
     await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-    await expect(page.getByRole("region", { name: "สรุปการเปรียบเทียบ" }).locator("dd")).toHaveText(["0.476", "0.476"]);
-    await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd").first()).toHaveText("0.000");
+    await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("0.000");
   });
 }
 
 test.describe("archived sample on a device far from Thailand", () => {
   test.use({ timezoneId: "America/Los_Angeles" });
 
-  test("[mocked-api] archived photos keep their UTC date, 10 m note and credit in every layer", async ({ page }) => {
+  test("[mocked-api] archived sample keeps its UTC date and 10 m credit on the field and compare pages", async ({ page }) => {
     const note = "1 จุด = 10 ม. · Contains modified Copernicus Sentinel data (2025)";
     const cached = { imagery_available: false, source: "Sentinel-2 · เก็บไว้ล่วงหน้า" };
     const first = { ...before, ...cached, acquired_at: "2025-02-02T03:48:59.024Z" };
@@ -871,10 +798,9 @@ test.describe("archived sample on a device far from Thailand", () => {
     const calls = await mockFieldWorkspace(page, {
       fieldResponse: () => sample, observations: [second, first], changeResponse: increasedNoDecreaseArea
     });
-    const layers = ["ภาพดาวเทียม", "NDVI", "พื้นที่ NDVI ลดลง"];
 
     await page.goto(`/fields/${field.id}`);
-    for (const layer of layers) {
+    for (const layer of ["NDVI", "พื้นที่ NDVI ลดลง"]) {
       await page.getByRole("button", { name: layer, exact: true }).click();
       await expect(page.getByText(note)).toBeVisible();
     }
@@ -882,30 +808,13 @@ test.describe("archived sample on a device far from Thailand", () => {
     await expect(page.getByText(/11 ก\.พ\./)).toHaveCount(0);
 
     await page.goto(`/fields/${field.id}/compare?before=${first.observation_id}&after=${second.observation_id}`);
-    await expect(page.getByRole("region", { name: "สรุปการเปรียบเทียบ" }).locator("time")).toHaveText(["2 ก.พ. 2568", "12 ก.พ. 2568"]);
-    for (const layer of layers) {
-      await page.getByRole("button", { name: layer, exact: true }).click();
-      await expect(page.getByText(note)).toBeVisible();
-    }
+    await expect(page.getByLabel(/^ก่อน 2 ก\.พ\. 2568/)).toBeVisible();
+    await expect(page.getByLabel(/^ล่าสุด 12 ก\.พ\. 2568/)).toBeVisible();
+    await expect(page.getByText(note)).toBeVisible();
     expect(calls.preview).toEqual({});
   });
 });
 
-test("[mocked-api] compare change layer keeps measured zero neutral and preserves support", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: increasedNoDecreaseArea });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
-
-  const notice = page.locator('[data-change-state="zero"]');
-  await expect(notice).toBeVisible();
-  await expect(notice).toContainText("ไม่พบพื้นที่ที่ NDVI ลดลงถึงเกณฑ์");
-  await expect(notice).toContainText("90.0%");
-  await expect(notice).toContainText("0.00 ไร่");
-  await expect(notice).toHaveAttribute("role", "status");
-  await expect(page.getByText("แสดงแผนที่ฐาน · ยังไม่มีภาพถ่ายดาวเทียมครบทั้งสองวันให้เลื่อนเปรียบเทียบ")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "หลักฐานการเปลี่ยนแปลง" }).locator("dd")).toHaveText(["0.04", "0.00 ไร่", "90.0%"]);
-});
 
 test("[mocked-api] map initialization errors remain visible until a real retry succeeds", async ({ page }) => {
   let styleFailed = true;
@@ -920,148 +829,7 @@ test("[mocked-api] map initialization errors remain visible until a real retry s
   await expect(page.getByText("แผนที่โหลดไม่สำเร็จ")).toHaveCount(0);
 });
 
-test("[mocked-api] known raster and vector landmarks remain registered after pan and zoom", async ({ page }) => {
-  let releaseRaster: (() => void) | undefined;
-  const rasterGate = new Promise<void>((resolve) => { releaseRaster = resolve; });
-  const calls = await mockFieldWorkspace(page, {
-    observations: [after, before],
-    requestGates: new Map([
-      [requestGateKey(before.observation_id, "ndvi-raster"), rasterGate],
-      [requestGateKey(after.observation_id, "ndvi-raster"), rasterGate]
-    ])
-  });
-  await page.goto(`/fields/${field.id}`);
-  await expect(page.getByRole("link", { name: "เปรียบเทียบภาพ" })).toBeVisible();
-  await page.getByRole("link", { name: "เปรียบเทียบภาพ" }).click();
-  await expect(page).toHaveURL(new RegExp(`/fields/${field.id}/compare\\?before=${before.observation_id}&after=${after.observation_id}`));
-  const compareMap = map(page);
-  await expect(compareMap).toHaveAttribute("data-map-ready", "true");
-  await expect(compareMap).toHaveAttribute("data-image-ready", "true");
 
-  await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
-  await expect(page.getByText(/พิกเซลบนพื้นที่ร่วมที่ค่า NDVI ลดลง/)).toBeVisible();
-  await expect.poll(async () => (await renderedLandmarks(page)).clayCount).toBeGreaterThan(10);
-  const initial = await renderedLandmarks(page);
-  expect(initial.cyanCount).toBeGreaterThan(10);
-  expect(initial.clayCount).toBeGreaterThan(10);
-  expect(initial.cyan).not.toBeNull();
-  expect(initial.clay).not.toBeNull();
-  if (!initial.cyan || !initial.clay) throw new Error("landmark fixture did not render");
-  expect(distance(initial.cyan, initial.clay)).toBeLessThanOrEqual(10);
-
-  const mapCanvas = compareMap.locator(".maplibregl-canvas");
-  const originalMapCanvas = await mapCanvas.elementHandle();
-  const expectSpatialMapStable = async (landmarks: Awaited<ReturnType<typeof renderedLandmarks>>, requireChange = true) => {
-    await expect(compareMap).toHaveAttribute("data-image-ready", "true");
-    expect(await mapCanvas.evaluate((node, original) => node === original, originalMapCanvas)).toBe(true);
-    const current = await renderedLandmarks(page);
-    expect(current.cyanCount).toBeGreaterThan(10);
-    if (requireChange) expect(current.clayCount).toBeGreaterThan(10);
-    expect(current.cyan).not.toBeNull();
-    if (requireChange) expect(current.clay).not.toBeNull();
-    if (!current.cyan || (requireChange && !current.clay)) throw new Error("landmarks disappeared after non-spatial update");
-    expect(distance(landmarks.cyan!, current.cyan)).toBeLessThanOrEqual(2);
-    if (requireChange && current.clay) expect(distance(landmarks.clay!, current.clay)).toBeLessThanOrEqual(2);
-  };
-
-  const box = await mapCanvas.boundingBox();
-  expect(box).not.toBeNull();
-  if (!box) return;
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.58, { steps: 8 });
-  await page.mouse.up();
-  await mapCanvas.hover();
-  // Gentle enough to keep both landmarks whole inside the canvas: a clipped one has a shifted centre.
-  await page.mouse.wheel(0, -200);
-  await page.waitForTimeout(250);
-
-  const moved = await renderedLandmarks(page);
-  expect(moved.cyanCount).toBeGreaterThan(10);
-  expect(moved.clayCount).toBeGreaterThan(10);
-  expect(moved.cyan).not.toBeNull();
-  expect(moved.clay).not.toBeNull();
-  if (!moved.cyan || !moved.clay) throw new Error("landmarks disappeared after map interaction");
-  expect(distance(moved.cyan, moved.clay)).toBeLessThanOrEqual(10);
-  expect(distance(initial.cyan, moved.cyan)).toBeGreaterThan(10);
-
-  await expectSpatialMapStable(moved);
-  await page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" }).focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("slider", { name: "เลื่อนเพื่อเปรียบเทียบภาพก่อนและภาพล่าสุด" })).toHaveValue("51");
-  await expectSpatialMapStable(moved);
-
-  await expect.poll(() => calls.raster[before.observation_id] ?? 0).toBeGreaterThan(0);
-  await expect.poll(() => calls.raster[after.observation_id] ?? 0).toBeGreaterThan(0);
-  releaseRaster?.();
-  await expectSpatialMapStable(moved);
-
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  await expect.poll(() => calls.image[after.observation_id] ?? 0).toBe(1);
-  await expect(compareMap).toHaveAttribute("data-image-ready", "true");
-  await expectSpatialMapStable(moved, false);
-
-  await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
-  await expect.poll(async () => (await renderedLandmarks(page)).clayCount).toBeGreaterThan(10);
-  await expectSpatialMapStable(moved);
-  await page.getByRole("button", { name: "ภาพดาวเทียม" }).click();
-  await expectSpatialMapStable(moved, false);
-  await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
-  await expect.poll(async () => (await renderedLandmarks(page)).clayCount).toBeGreaterThan(10);
-  await expectSpatialMapStable(moved);
-  await captureVisual(page, "field-compare-spatial-registration");
-});
-
-test("[mocked-api] genuine raster extent changes refit the camera and keep landmarks registered", async ({ page }) => {
-  let releaseRaster: (() => void) | undefined;
-  const rasterGate = new Promise<void>((resolve) => { releaseRaster = resolve; });
-  const expandedBounds: ObservationRaster["bounds"] = [98.9, 18.7, 99.07, 18.89];
-  const calls = await mockFieldWorkspace(page, {
-    observations: [after, before],
-    rasterBounds: expandedBounds,
-    requestGates: new Map([
-      [requestGateKey(before.observation_id, "ndvi-raster"), rasterGate],
-      [requestGateKey(after.observation_id, "ndvi-raster"), rasterGate]
-    ])
-  });
-  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  const compareMap = map(page);
-  await expect(compareMap).toHaveAttribute("data-map-ready", "true");
-  await expect(compareMap).toHaveAttribute("data-image-ready", "true");
-  await expect.poll(() => calls.raster[before.observation_id] ?? 0).toBe(1);
-  await expect.poll(() => calls.raster[after.observation_id] ?? 0).toBe(1);
-
-  await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
-  await expect.poll(async () => (await renderedLandmarks(page)).clayCount).toBeGreaterThan(10);
-  const beforePan = await renderedLandmarks(page);
-  if (!beforePan.cyan) throw new Error("landmark fixture did not render before extent refit");
-  const mapCanvas = compareMap.locator(".maplibregl-canvas");
-  const box = await mapCanvas.boundingBox();
-  expect(box).not.toBeNull();
-  if (!box) return;
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.68, box.y + box.height * 0.62, { steps: 8 });
-  await page.mouse.up();
-  await page.waitForTimeout(150);
-  const moved = await renderedLandmarks(page);
-  if (!moved.cyan) throw new Error("landmark fixture did not move before extent refit");
-  expect(distance(beforePan.cyan, moved.cyan)).toBeGreaterThan(10);
-
-  releaseRaster?.();
-  await expect(compareMap).toHaveAttribute("data-spatial-extent", expandedBounds.join(","));
-  // The two dates' rasters arrive separately, so wait until both are placed.
-  await expect.poll(async () => {
-    const { cyan, clay } = await renderedLandmarks(page);
-    return cyan && clay ? distance(cyan, clay) : Infinity;
-  }).toBeLessThanOrEqual(10);
-  const refit = await renderedLandmarks(page);
-  expect(refit.cyan).not.toBeNull();
-  expect(refit.clay).not.toBeNull();
-  if (!refit.cyan || !refit.clay) throw new Error("landmark fixture did not render after extent refit");
-  expect(distance(moved.cyan, refit.cyan)).toBeGreaterThan(10);
-  expect(distance(refit.cyan, refit.clay)).toBeLessThanOrEqual(10);
-});
 
 test("[mocked-api] empty history and terminal auth keep protected field content out of the UI", async ({ browser }) => {
   const emptyContext = await browser.newContext();
