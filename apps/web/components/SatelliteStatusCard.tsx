@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./Button";
-import { ApiError, apiFetch, apiFetchBlob } from "../lib/api";
+import { ApiError, apiFetch } from "../lib/api";
 import type { SatelliteLatest, SatelliteNdviSummary, SatelliteSearch } from "../lib/types";
 import { Badge, Card } from "./Primitives";
 
@@ -21,12 +21,7 @@ export function SatelliteStatusCard({
   onTerminalAuth: () => void;
 }) {
   const queryClient = useQueryClient();
-  const previewEpoch = useRef(0);
   const ndviEpoch = useRef(0);
-  const previewUrlRef = useRef<string | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [previewError, setPreviewError] = useState<unknown>(null);
-  const [previewPending, setPreviewPending] = useState(false);
   const [ndviSummary, setNdviSummary] = useState<SatelliteNdviSummary | null>(null);
   const [ndviError, setNdviError] = useState<unknown>(null);
   const [ndviPending, setNdviPending] = useState(false);
@@ -64,50 +59,16 @@ export function SatelliteStatusCard({
     if (error instanceof ApiError && AUTH_FAILURES.has(error.code)) onTerminalAuth();
   }, [latest.error, onTerminalAuth, search.error]);
 
-  function replacePreviewUrl(nextUrl: string | null) {
-    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-    previewUrlRef.current = nextUrl;
-    setPreviewUrl(nextUrl);
-  }
-
   useEffect(() => {
-    previewEpoch.current += 1;
     ndviEpoch.current += 1;
-    replacePreviewUrl(null);
-    setPreviewError(null);
-    setPreviewPending(false);
     setNdviSummary(null);
     setNdviError(null);
     setNdviPending(false);
   }, [fieldId, acquisitionId]);
 
   useEffect(() => () => {
-    previewEpoch.current += 1;
     ndviEpoch.current += 1;
-    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-    previewUrlRef.current = null;
   }, []);
-
-  async function loadPreview() {
-    const epoch = previewEpoch.current + 1;
-    previewEpoch.current = epoch;
-    replacePreviewUrl(null);
-    setPreviewError(null);
-    setPreviewPending(true);
-    try {
-      const blob = await apiFetchBlob(`/api/v1/fields/${fieldId}/satellite/preview`);
-      const objectUrl = URL.createObjectURL(blob);
-      if (previewEpoch.current !== epoch) {
-        URL.revokeObjectURL(objectUrl);
-        return;
-      }
-      replacePreviewUrl(objectUrl);
-    } catch (error) {
-      if (previewEpoch.current === epoch) setPreviewError(error);
-    } finally {
-      if (previewEpoch.current === epoch) setPreviewPending(false);
-    }
-  }
 
   async function loadNdviSummary() {
     const epoch = ndviEpoch.current + 1;
@@ -154,7 +115,7 @@ export function SatelliteStatusCard({
             type="button"
             variant="secondary"
             onClick={() => search.mutate()}
-            disabled={search.isPending || previewPending || ndviPending}
+            disabled={search.isPending || ndviPending}
           >
             {search.isPending ? "กำลังตรวจสอบ..." : "ตรวจสอบภาพดาวเทียมล่าสุด"}
           </Button>
@@ -251,15 +212,6 @@ export function SatelliteStatusCard({
               <div className="flex flex-wrap gap-3">
                 <Button
                   type="button"
-                  onClick={() => void loadPreview()}
-                  disabled={previewPending}
-                  isLoading={previewPending}
-                  loadingLabel="กำลังเตรียมภาพสีจริง…"
-                >
-                  ดูภาพสีจริงของแปลง
-                </Button>
-                <Button
-                  type="button"
                   variant="secondary"
                   onClick={() => void loadNdviSummary()}
                   disabled={ndviPending}
@@ -270,26 +222,8 @@ export function SatelliteStatusCard({
                 </Button>
               </div>
               <p className="mt-2 text-sm text-[var(--as-ink-muted)]">
-                ระบบจะเรียกภาพหรือค่าสถิติเมื่อคุณกดเท่านั้น เพื่อควบคุมเวลาและปริมาณการใช้งานผู้ให้บริการ
+                ระบบจะเรียกค่าสถิติเมื่อคุณกดเท่านั้น เพื่อควบคุมเวลาและปริมาณการใช้งานผู้ให้บริการ
               </p>
-              {previewError ? (
-                <p role="alert" className="mt-3 font-semibold text-[var(--as-warning)]">
-                  {satellitePreviewErrorCopy(previewError)}
-                </p>
-              ) : null}
-              {previewUrl ? (
-                <figure className="mt-4 overflow-hidden rounded-[var(--as-radius-lg)] border border-[var(--as-border)] bg-white">
-                  <img
-                    src={previewUrl}
-                    alt={`ภาพสีจริง Sentinel-2 ของขอบเขตแปลงที่เลือก วันที่ ${formatThaiDate(result.acquisition.acquired_at)}`}
-                    className="aspect-square w-full object-contain"
-                  />
-                  <figcaption className="space-y-1 border-t border-[var(--as-border)] p-3 text-sm text-[var(--as-ink-muted)]">
-                    <p>ประกอบด้วยข้อมูล Sentinel-2 Level-2A จาก Copernicus Data Space Ecosystem</p>
-                    <p>ใช้ประกอบการตรวจแปลงด้วยสายตาเท่านั้น ไม่ใช่ผลวิเคราะห์สุขภาพพืช</p>
-                  </figcaption>
-                </figure>
-              ) : null}
               {ndviError ? (
                 <p role="alert" className="mt-3 font-semibold text-[var(--as-warning)]">
                   {satelliteNdviErrorCopy(ndviError)}
@@ -351,24 +285,6 @@ function satelliteErrorCopy(error: unknown): string {
     return "มีคำขอตรวจสอบข้อมูลดาวเทียมมากเกินไป กรุณารอสักครู่แล้วลองใหม่อีกครั้ง";
   }
   return "ยังไม่สามารถตรวจสอบข้อมูลดาวเทียมได้ กรุณาลองใหม่ภายหลัง";
-}
-
-function satellitePreviewErrorCopy(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 429) {
-      return "มีคำขอภาพดาวเทียมมากเกินไป กรุณารอสักครู่แล้วลองใหม่อีกครั้ง";
-    }
-    if (error.code === "satellite_not_searched") {
-      return "กรุณาตรวจสอบภาพดาวเทียมล่าสุดก่อนขอภาพสีจริง";
-    }
-    if (error.code === "satellite_no_data") {
-      return "ยังไม่มีพิกเซลภาพที่ใช้ได้สำหรับวันที่เลือก";
-    }
-    if (error.code === "satellite_insufficient_quality") {
-      return "ภาพครั้งนี้ครอบคลุมแปลงไม่เพียงพอ กรุณาลองค้นหาภาพใหม่ภายหลัง";
-    }
-  }
-  return "ยังไม่สามารถเตรียมภาพสีจริงได้ กรุณาลองใหม่ภายหลัง";
 }
 
 function satelliteNdviErrorCopy(error: unknown): string {
