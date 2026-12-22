@@ -1063,6 +1063,8 @@ test("typing in mobile field search keeps the input in view and clears a filtere
   await page.getByRole("button", { name: /A02/ }).click();
   const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
   await expect(inspector).toContainText("A02");
+  // selectField scrolls the map to the top in a requestAnimationFrame; let that settle before measuring the search input.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
   const search = page.getByPlaceholder("ค้นหาแปลง...");
   expect(await search.evaluate((input) => parseFloat(getComputedStyle(input).fontSize))).toBeGreaterThanOrEqual(16);
@@ -1081,6 +1083,8 @@ test("typing in mobile field search keeps the input in view and clears a filtere
   await page.getByRole("button", { name: /A01/ }).click();
   await expect(inspector).toBeVisible();
   await expect(inspector).toContainText("A01");
+  // selectField scrolls the map to the top in a requestAnimationFrame; let that settle before focusing.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(search).toHaveValue("A");
   await search.focus();
   await search.pressSequentially("02");
