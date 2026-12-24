@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -158,6 +158,7 @@ class ChangeResponse:
     status: Literal["USABLE", "NOT_ASSESSABLE"]
     support: ComparisonSupportMetadata
     geometry: dict[str, Any] | None
+    synthetic_demo: bool = False
 
 
 @dataclass(frozen=True)
@@ -181,6 +182,7 @@ class FarmInspectionOverviewItem:
     direction: Literal["increased", "decreased", "unchanged"] | None
     changed_area_rai: float | None
     common_support_ratio: float | None
+    synthetic_demo: bool = False
 
 
 class SatelliteService:
@@ -397,6 +399,24 @@ class SatelliteService:
                 )
             )
 
+        # Synthetic demo rows keep their measurements but get no farmer guidance.
+        synthetic_ids = await SatelliteRepository(
+            self.session,
+            TenantScope(organization_id=farm.organization_id, user_id=user_id, role="viewer"),
+        ).list_synthetic_demo_observation_ids(
+            [
+                observation_id
+                for item in items
+                for observation_id in (item.latest_observation_id, item.previous_observation_id)
+                if observation_id is not None
+            ]
+        )
+        items = [
+            replace(item, synthetic_demo=True)
+            if {item.latest_observation_id, item.previous_observation_id} & synthetic_ids
+            else item
+            for item in items
+        ]
         rank = {
             "NEEDS_INSPECTION": 0,
             "MEASURED": 1,
@@ -447,9 +467,19 @@ class SatelliteService:
         bounds = preview.frame.bounds if isinstance(preview, CdseContextPreview) else None
         return SatellitePreviewResponse(field.id, preview.image_png, preview.valid_pixel_ratio, observation.acquired_at, bounds)
 
+    async def get_observation_analysis_with_demo_flag(self, *, user_id: UUID, field_id: UUID,
+        observation_id: UUID, authorized_field: FieldRecord | None = None) -> tuple[ObservationAnalysisRecord, bool]:
+        """The analysis plus whether its observation is synthetic demo data (which gets no guidance)."""
+        context = await self._observation_context(user_id, field_id, observation_id, authorized_field)
+        return await self._observation_analysis(*context), _is_synthetic_demo(context[1])
+
     async def get_observation_analysis(self, *, user_id: UUID, field_id: UUID,
         observation_id: UUID, authorized_field: FieldRecord | None = None) -> ObservationAnalysisRecord:
-        field, observation, repository = await self._observation_context(user_id, field_id, observation_id, authorized_field)
+        return await self._observation_analysis(
+            *await self._observation_context(user_id, field_id, observation_id, authorized_field)
+        )
+
+    async def _observation_analysis(self, field, observation, repository) -> ObservationAnalysisRecord:
         geometry_hash = geometry_fingerprint(field.geometry)
         cloud = cloud_decimal_to_float(observation.cloud_cover_percent)
         if cloud is not None and cloud > self.settings.satellite_max_cloud_cover_percent:
@@ -539,6 +569,7 @@ class SatelliteService:
         )
         before_observation_mean = float(before_analysis.ndvi_mean)
         after_observation_mean = float(after_analysis.ndvi_mean)
+        synthetic_demo = _is_synthetic_demo(before_context[1]) or _is_synthetic_demo(after_context[1])
         if not comparison.assessable:
             return ChangeResponse(
                 field_id=field_id,
@@ -558,6 +589,7 @@ class SatelliteService:
                 status="NOT_ASSESSABLE",
                 support=comparison.support,
                 geometry=None,
+                synthetic_demo=synthetic_demo,
             )
         assert comparison.before_mean is not None
         assert comparison.after_mean is not None
@@ -580,6 +612,7 @@ class SatelliteService:
             status="USABLE",
             support=comparison.support,
             geometry=comparison.geometry,
+            synthetic_demo=synthetic_demo,
         )
 
     async def _observation_context(self, user_id: UUID, field_id: UUID, observation_id: UUID,

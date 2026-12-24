@@ -320,6 +320,24 @@ class SatelliteRepository(TenantScopedRepository):
         )
         return [_analysis(row) for row in result.mappings().all()]
 
+    async def list_synthetic_demo_observation_ids(self, observation_ids: list[UUID]) -> set[UUID]:
+        """Which of these already-authorized observations are synthetic demo rows."""
+        if not observation_ids:
+            return set()
+        result = await self.session.execute(
+            text(
+                """
+                SELECT id
+                FROM field_acquisitions
+                WHERE id = ANY(:observation_ids)
+                  AND organization_id = :organization_id
+                  AND provider = 'agriscope-demo'
+                """
+            ),
+            {"observation_ids": list(observation_ids), "organization_id": self.scope.organization_id},
+        )
+        return {row[0] for row in result.all()}
+
     async def lock_observation_for_analysis(
         self, observation_id: UUID, field_id: UUID
     ) -> None:

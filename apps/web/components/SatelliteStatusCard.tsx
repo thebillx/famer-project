@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "./Button";
 import { ApiError, apiFetch } from "../lib/api";
 import type { SatelliteLatest, SatelliteNdviSummary, SatelliteSearch } from "../lib/types";
+import { NdviGuidanceNote } from "./NdviGuidanceNote";
 import { Badge, Card } from "./Primitives";
 
 const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
@@ -245,6 +246,9 @@ export function SatelliteStatusCard({
                       label="พิกเซลที่ใช้ได้"
                       value={`${(ndviSummary.valid_pixel_ratio * 100).toFixed(1)}%`}
                     />
+                  </div>
+                  <div className="mt-3">
+                    <NdviGuidanceNote guidance={ndviSummary.guidance} heading="ค่า NDVI นี้" />
                   </div>
                   <p className="mt-3 text-sm text-[var(--as-ink-muted)]">
                     คำนวณจาก Sentinel-2 Level-2A ในวัน UTC ของภาพล่าสุด ({formatThaiDate(ndviSummary.acquired_at)})

@@ -55,6 +55,8 @@ export type FarmInspectionOverviewItem = {
   direction: "increased" | "decreased" | "unchanged" | null;
   changed_area_rai: number | null;
   common_support_ratio: number | null;
+  level_guidance: NdviGuidance | null;
+  change_guidance: NdviGuidance | null;
 };
 
 export type GeoJsonPolygon = {
@@ -97,6 +99,16 @@ export type SatelliteEmptySearch = {
 export type SatelliteLatest = SatelliteAvailable | SatelliteNotSearched | SatelliteEmptySearch;
 export type SatelliteSearch = SatelliteAvailable | SatelliteEmptySearch;
 
+export type NdviGuidance = {
+  code: "VERY_LOW" | "LOW" | "MODERATE" | "HIGH" | "INSPECT" | "DECREASED" | "STABLE" | "INCREASED" | "NOT_ASSESSABLE";
+  tone: "positive" | "neutral" | "watch" | "insufficient";
+  title: string;
+  meaning: string;
+  actions: string[];
+  caution: string;
+  policy_version: "agriscope-ndvi-guidance-v1";
+};
+
 export type SatelliteNdviSummary = {
   field_id: string;
   acquired_at: string;
@@ -112,6 +124,7 @@ export type SatelliteNdviSummary = {
   comparison: SatelliteNdviComparison | null;
   comparison_status: "NOT_ASSESSABLE";
   comparison_reason: "NO_PREVIOUS_OBSERVATION" | "COMMON_SPATIAL_SUPPORT_NOT_PROVEN";
+  guidance: NdviGuidance;
 };
 
 export type SatelliteNdviComparison = {
@@ -151,6 +164,7 @@ export type ObservationNdviSummary = {
   sample_count: number;
   valid_sample_count: number;
   valid_pixel_ratio: number;
+  guidance: NdviGuidance | null;
 };
 
 export type ObservationRaster = {
@@ -200,6 +214,7 @@ export type FieldChange = {
   status: "USABLE" | "NOT_ASSESSABLE";
   support: ComparisonSupport;
   geometry: GeoJsonMultiPolygon | null;
+  guidance: NdviGuidance | null;
 };
 
 export type BackfillReceipt = {

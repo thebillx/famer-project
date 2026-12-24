@@ -7,6 +7,12 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
+from apps.api.agriscope_api.api.v1.satellite import NdviGuidanceResponse, _guidance_response
+from packages.geospatial.agriscope_geospatial.ndvi_guidance import (
+    ndvi_level_guidance,
+    overview_change_guidance,
+)
+
 try:
     from fastapi import APIRouter, Depends, Request, Response, status
     from pydantic import BaseModel, Field
@@ -88,6 +94,8 @@ class FarmInspectionOverviewItemResponse(BaseModel):
     direction: Literal["increased", "decreased", "unchanged"] | None
     changed_area_rai: float | None
     common_support_ratio: float | None
+    level_guidance: NdviGuidanceResponse | None
+    change_guidance: NdviGuidanceResponse | None
 
 
 router = APIRouter(tags=["farms"]) if APIRouter else None
@@ -229,6 +237,18 @@ if router:
                 direction=row.direction,
                 changed_area_rai=row.changed_area_rai,
                 common_support_ratio=row.common_support_ratio,
+                # Synthetic demo values are not real measurements, so they get no farmer guidance.
+                level_guidance=(
+                    _guidance_response(ndvi_level_guidance(row.latest_ndvi_mean))
+                    if row.latest_ndvi_mean is not None and not row.synthetic_demo
+                    else None
+                ),
+                change_guidance=(
+                    _guidance_response(guidance)
+                    if not row.synthetic_demo
+                    and (guidance := overview_change_guidance(status=row.status, ndvi_delta=row.ndvi_delta)) is not None
+                    else None
+                ),
             )
             for row in rows
         ]

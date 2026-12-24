@@ -34,6 +34,7 @@ EXPECTED_SCHEMAS = {
     "SatelliteNotSearchedResponse",
     "SatelliteSearchResponse",
     "Observation",
+    "NdviGuidance",
     "ObservationNdviSummary",
     "ObservationRaster",
     "ComparisonSupport",
@@ -475,6 +476,36 @@ class FoundationContractTests(unittest.TestCase):
             summary["properties"]["comparison"]["anyOf"][-1],
             {"type": "null"},
         )
+
+    def test_ndvi_guidance_is_required_fixed_and_non_diagnostic(self):
+        schemas = self.document["components"]["schemas"]
+        guidance = schemas["NdviGuidance"]
+        self.assertEqual(
+            guidance["properties"]["code"]["enum"],
+            ["VERY_LOW", "LOW", "MODERATE", "HIGH", "INSPECT", "DECREASED", "STABLE", "INCREASED", "NOT_ASSESSABLE"],
+        )
+        self.assertEqual(guidance["properties"]["tone"]["enum"], ["positive", "neutral", "watch", "insufficient"])
+        self.assertEqual(guidance["properties"]["policy_version"], {"const": "agriscope-ndvi-guidance-v1"})
+        self.assertIn("never diagnoses", guidance["description"])
+        self.assertIn("NOT_ASSESSABLE whenever", guidance["description"])
+        self.assertIn("guidance", schemas["SatelliteNdviSummary"]["required"])
+        self.assertEqual(schemas["SatelliteNdviSummary"]["properties"]["guidance"], {"$ref": "#/components/schemas/NdviGuidance"})
+        for name in ("ObservationNdviSummary", "FieldChange"):
+            with self.subTest(schema=name):
+                self.assertIn("guidance", schemas[name]["required"])
+                self.assertEqual(
+                    schemas[name]["properties"]["guidance"]["anyOf"],
+                    [{"$ref": "#/components/schemas/NdviGuidance"}, {"type": "null"}],
+                )
+                self.assertIn("synthetic demo", schemas[name]["properties"]["guidance"]["description"])
+        overview = schemas["FarmInspectionOverviewItem"]
+        for key in ("level_guidance", "change_guidance"):
+            with self.subTest(overview=key):
+                self.assertIn(key, overview["required"])
+                self.assertEqual(
+                    overview["properties"][key]["anyOf"],
+                    [{"$ref": "#/components/schemas/NdviGuidance"}, {"type": "null"}],
+                )
 
     def test_observation_contract_separates_eligibility_cache_identity_and_common_support(self):
         schemas = self.document["components"]["schemas"]

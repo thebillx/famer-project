@@ -401,7 +401,9 @@
           "ndvi_delta",
           "direction",
           "changed_area_rai",
-          "common_support_ratio"
+          "common_support_ratio",
+          "level_guidance",
+          "change_guidance"
         ],
         "properties": {
           "field_id": {
@@ -499,6 +501,28 @@
             ],
             "minimum": 0,
             "maximum": 1
+          },
+          "level_guidance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NdviGuidance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Guidance for latest_ndvi_mean; null when there is no measured value. Also null when either compared observation is synthetic demo data."
+          },
+          "change_guidance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NdviGuidance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "NEEDS_INSPECTION maps to INSPECT, MEASURED to DECREASED/STABLE/INCREASED by ndvi_delta, NOT_ASSESSABLE to NOT_ASSESSABLE; null for FIRST_OBSERVATION and NO_ANALYSIS. Also null when either compared observation is synthetic demo data."
           }
         }
       },
@@ -1146,6 +1170,66 @@
           }
         }
       },
+      "NdviGuidance": {
+        "type": "object",
+        "description": "Fixed Thai farmer guidance chosen on the server from agriscope-ndvi-guidance-v1. Level codes use field-mean NDVI bands [-1,0.2), [0.2,0.4), [0.4,0.6), [0.6,1]. Change codes: INSPECT when any area decreased at or below the change threshold; otherwise DECREASED when the mean delta <= -0.03, INCREASED when >= 0.03, else STABLE; NOT_ASSESSABLE whenever the comparison is not assessable or incomplete. Text describes greenness only and never diagnoses disease, pests, nutrients or flooding, or prescribes chemicals.",
+        "required": [
+          "code",
+          "tone",
+          "title",
+          "meaning",
+          "actions",
+          "caution",
+          "policy_version"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "VERY_LOW",
+              "LOW",
+              "MODERATE",
+              "HIGH",
+              "INSPECT",
+              "DECREASED",
+              "STABLE",
+              "INCREASED",
+              "NOT_ASSESSABLE"
+            ]
+          },
+          "tone": {
+            "enum": [
+              "positive",
+              "neutral",
+              "watch",
+              "insufficient"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "meaning": {
+            "type": "string",
+            "minLength": 1
+          },
+          "actions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "caution": {
+            "type": "string",
+            "minLength": 1
+          },
+          "policy_version": {
+            "const": "agriscope-ndvi-guidance-v1"
+          }
+        },
+        "additionalProperties": false
+      },
       "ObservationNdviSummary": {
         "type": "object",
         "required": [
@@ -1163,7 +1247,8 @@
           "ndvi_stddev",
           "sample_count",
           "valid_sample_count",
-          "valid_pixel_ratio"
+          "valid_pixel_ratio",
+          "guidance"
         ],
         "properties": {
           "observation_id": {
@@ -1227,6 +1312,17 @@
             "type": "number",
             "exclusiveMinimum": 0,
             "maximum": 1
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NdviGuidance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null for synthetic demo observations, which are not real measurements."
           }
         }
       },
@@ -1334,7 +1430,8 @@
           "highlight_semantics",
           "status",
           "support",
-          "geometry"
+          "geometry",
+          "guidance"
         ],
         "properties": {
           "field_id": {
@@ -1428,6 +1525,17 @@
               "null"
             ],
             "description": "GeoJSON MultiPolygon derived from aligned numeric NDVI rasters."
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NdviGuidance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null for synthetic demo observations, which are not real measurements."
           }
         }
       },
@@ -1527,7 +1635,8 @@
           "valid_pixel_ratio",
           "comparison",
           "comparison_status",
-          "comparison_reason"
+          "comparison_reason",
+          "guidance"
         ],
         "properties": {
           "field_id": {
@@ -1596,6 +1705,9 @@
               "NO_PREVIOUS_OBSERVATION",
               "COMMON_SPATIAL_SUPPORT_NOT_PROVEN"
             ]
+          },
+          "guidance": {
+            "$ref": "#/components/schemas/NdviGuidance"
           }
         }
       }

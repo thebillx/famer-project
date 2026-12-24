@@ -1130,11 +1130,19 @@
 .ndviFrame { position: relative; min-height: 360px; background: #eef3ea; border-radius: var(--as-radius-sm); overflow: hidden; }
 .ndviFrame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ndviOutline { fill: none; stroke: #173d2c; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ndviDecrease { fill: rgba(214, 116, 48, 0.28); stroke: #d26a24; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.ndviDelta small { display: block; margin-top: 2px; font-size: 11px; }
+.ndviDecreaseKey { display: flex; align-items: center; gap: 8px; }
+.ndviDecreaseKey b { display: inline-block; width: 16px; height: 12px; border: 2px solid #d26a24; background: rgba(214, 116, 48, 0.28); border-radius: 2px; }
 .ndviState { margin: 0; text-align: center; color: var(--as-ink-muted); font-size: 14px; }
 .ndviDelta { display: grid; place-content: center; text-align: center; color: var(--as-ink-muted); font-size: 13px; }
 .ndviDelta strong { display: block; color: var(--as-ink); font-size: 28px; font-variant-numeric: tabular-nums; }
 .ndviFooter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 10px clamp(16px, 3vw, 44px) 16px; font-size: 12px; color: var(--as-ink-muted); }
 .ndviFooter p { margin: 0; }
+.ndviGuidance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px 16px; align-items: start; padding: 0 clamp(16px, 3vw, 44px); }
+.ndviGuidance:empty { display: none; }
+.ndviGuidance > * { margin: 0; }
+.linkButton { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .ndviLegend { display: flex; align-items: center; gap: 8px; }
 .ndviLegend i { display: block; width: 180px; height: 10px; border-radius: 6px; background: linear-gradient(90deg, #705b41, #97824a, #b2a652, #688943, #1f4b2d); }
 @media (max-width: 720px) {
