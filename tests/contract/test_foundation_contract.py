@@ -147,6 +147,12 @@ EXPECTED_RESPONSES = {
     ("/api/v1/fields/{field_id}/change", "get"): {"200", "401", "404", "422", "429", "503"},
 }
 
+CACHED_READ_RATE_LIMIT = (
+    "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served "
+    "from stored analysis; a read that must compute a missing analysis also spends the provider budget of "
+    "subject 20 and subject plus HMAC(field ID) 10."
+)
+
 EXPECTED_RATE_LIMITS = {
     ("/api/v1/auth/csrf", "get"): ("trusted-client-IP aggregate 60 per configured fixed window."),
     ("/api/v1/auth/register", "post"): (
@@ -195,16 +201,16 @@ EXPECTED_RATE_LIMITS = {
         "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window."
     ),
     ("/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-summary", "get"): (
-        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window."
+        CACHED_READ_RATE_LIMIT
     ),
     ("/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-raster", "get"): (
-        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window."
+        CACHED_READ_RATE_LIMIT
     ),
     ("/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-raster/image", "get"): (
-        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window."
+        CACHED_READ_RATE_LIMIT
     ),
     ("/api/v1/fields/{field_id}/change", "get"): (
-        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window."
+        CACHED_READ_RATE_LIMIT
     ),
 }
 

@@ -1735,6 +1735,38 @@ def test_observation_history_raster_and_change_end_to_end(client: TestClient):
     assert foreign.get(preview_path, params={"view": "context"}).status_code == 404
     assert len(provider.context_calls) == context_calls
 
+    # Reads of stored analysis spend only the read budget, far past the provider budget of 10.
+    summary_path = f"/api/v1/fields/{field['id']}/observations/{observation_ids[0]}/ndvi-summary"
+    provider_calls = (len(provider.render_calls), len(provider.summary_calls), len(provider.raster_calls))
+    for _ in range(client.app.state.settings.rate_limit_satellite_field + 5):
+        assert client.get(summary_path).status_code == 200
+        assert client.get(f"/api/v1/fields/{field['id']}/change", params=params).status_code == 200
+    assert (len(provider.render_calls), len(provider.summary_calls), len(provider.raster_calls)) == provider_calls
+    real_limiter = client.app.state.rate_limiter
+    tracking = TrackingLimiter()
+    client.app.state.rate_limiter = tracking
+    assert client.get(summary_path).status_code == 200
+    assert client.get(f"/api/v1/fields/{field['id']}/observations/{observation_ids[0]}/ndvi-raster").status_code == 200
+    assert client.get(f"/api/v1/fields/{field['id']}/change", params=params).status_code == 200
+    assert tracking.calls == [("satellite-read-subject", "satellite-read-field")] * 3
+    # A cache miss spends the read budget and then the provider budget before computing.
+    with _connect() as conn:
+        conn.execute(
+            "DELETE FROM field_observation_analyses WHERE observation_id = %s", (observation_ids[0],)
+        )
+    tracking.calls.clear()
+    assert client.get(summary_path).status_code == 200
+    assert tracking.calls == [
+        ("satellite-read-subject", "satellite-read-field"),
+        ("satellite-subject", "satellite-field"),
+    ]
+    assert len(provider.summary_calls) > provider_calls[1]
+    rejecting = TrackingLimiter(reject=True)
+    client.app.state.rate_limiter = rejecting
+    assert client.get(summary_path).status_code == 429
+    assert rejecting.calls == [("satellite-read-subject", "satellite-read-field")]
+    client.app.state.rate_limiter = real_limiter
+
     # Synthetic demo rows keep their cached measurements but never receive farmer guidance.
     with _connect() as conn:
         conn.execute(
