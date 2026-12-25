@@ -3527,7 +3527,7 @@
         "x-required-role": "Authenticated active farm owner or organization owner.",
         "x-organization-scope": "Observation must belong to the authorized field.",
         "x-validation": "Observation ownership, cloud quality, valid pixels, finite NDVI values, and bounded processing are validated.",
-        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window.",
+        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10.",
         "x-idempotency": "Lazy compute once and reuse the observation analysis cache.",
         "parameters": [
           {
@@ -3620,7 +3620,7 @@
         "x-required-role": "Authenticated active farm owner or organization owner.",
         "x-organization-scope": "Observation must belong to the authorized field.",
         "x-validation": "Observation ownership, quality, numeric range, CRS, dimensions, and cache identity are validated.",
-        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window.",
+        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10.",
         "x-idempotency": "Reuses cached numeric GeoTIFF.",
         "parameters": [
           {
@@ -3692,7 +3692,7 @@
         "x-required-role": "Authenticated active farm owner or organization owner.",
         "x-organization-scope": "Observation must belong to the authorized field.",
         "x-validation": "Observation ownership and the cached numeric raster are validated before rendering.",
-        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window.",
+        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10.",
         "x-idempotency": "Derived from cached numeric GeoTIFF.",
         "parameters": [
           {
@@ -3765,7 +3765,7 @@
         "x-required-role": "Authenticated active farm owner or organization owner.",
         "x-organization-scope": "Both observations must belong to the same authorized field.",
         "x-validation": "Distinct ordered observation IDs, ownership, quality, finite values, aligned grids, common field-grid support, geometry and algorithm lineage, and valid output geometry are validated; insufficient common support returns NOT_ASSESSABLE with null derived values.",
-        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window.",
+        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10.",
         "x-idempotency": "Safe read using cached observation analyses.",
         "parameters": [
           {

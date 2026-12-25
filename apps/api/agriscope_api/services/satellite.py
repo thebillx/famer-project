@@ -185,6 +185,10 @@ class FarmInspectionOverviewItem:
     synthetic_demo: bool = False
 
 
+class AnalysisNotCached(Exception):
+    """A cached-only read found no stored analysis, so serving it would need the provider."""
+
+
 class SatelliteService:
     def __init__(
         self,
@@ -468,18 +472,23 @@ class SatelliteService:
         return SatellitePreviewResponse(field.id, preview.image_png, preview.valid_pixel_ratio, observation.acquired_at, bounds)
 
     async def get_observation_analysis_with_demo_flag(self, *, user_id: UUID, field_id: UUID,
-        observation_id: UUID, authorized_field: FieldRecord | None = None) -> tuple[ObservationAnalysisRecord, bool]:
+        observation_id: UUID, authorized_field: FieldRecord | None = None,
+        cached_only: bool = False) -> tuple[ObservationAnalysisRecord, bool]:
         """The analysis plus whether its observation is synthetic demo data (which gets no guidance)."""
         context = await self._observation_context(user_id, field_id, observation_id, authorized_field)
-        return await self._observation_analysis(*context), _is_synthetic_demo(context[1])
+        return await self._observation_analysis(*context, cached_only=cached_only), _is_synthetic_demo(context[1])
 
     async def get_observation_analysis(self, *, user_id: UUID, field_id: UUID,
-        observation_id: UUID, authorized_field: FieldRecord | None = None) -> ObservationAnalysisRecord:
+        observation_id: UUID, authorized_field: FieldRecord | None = None,
+        cached_only: bool = False) -> ObservationAnalysisRecord:
         return await self._observation_analysis(
-            *await self._observation_context(user_id, field_id, observation_id, authorized_field)
+            *await self._observation_context(user_id, field_id, observation_id, authorized_field),
+            cached_only=cached_only,
         )
 
-    async def _observation_analysis(self, field, observation, repository) -> ObservationAnalysisRecord:
+    async def _observation_analysis(self, field, observation, repository, *,
+        cached_only: bool = False) -> ObservationAnalysisRecord:
+        """Stored analysis, or a new provider computation; cached_only raises AnalysisNotCached instead."""
         geometry_hash = geometry_fingerprint(field.geometry)
         cloud = cloud_decimal_to_float(observation.cloud_cover_percent)
         if cloud is not None and cloud > self.settings.satellite_max_cloud_cover_percent:
@@ -490,6 +499,8 @@ class SatelliteService:
         )
         if cached is not None:
             return cached
+        if cached_only:
+            raise AnalysisNotCached
         await repository.lock_observation_for_analysis(observation.id, field.id)
         cached = await repository.get_analysis(
             observation.id, OBSERVATION_ANALYSIS_VERSION, geometry_hash
@@ -547,15 +558,16 @@ class SatelliteService:
             _render_ndvi_png(analysis.raster_tiff),
         )
 
-    async def compare(self, *, user_id: UUID, field_id: UUID, before: UUID, after: UUID) -> ChangeResponse:
+    async def compare(self, *, user_id: UUID, field_id: UUID, before: UUID, after: UUID,
+        cached_only: bool = False) -> ChangeResponse:
         if before == after:
             raise ApiException("invalid_observation_order", "Before and after observations must differ", 422)
         before_context = await self._observation_context(user_id, field_id, before)
         after_context = await self._observation_context(user_id, field_id, after, before_context[0])
         if before_context[1].acquired_at >= after_context[1].acquired_at:
             raise ApiException("invalid_observation_order", "Before observation must be earlier than after observation", 422)
-        before_analysis = await self.get_observation_analysis(user_id=user_id, field_id=field_id, observation_id=before, authorized_field=before_context[0])
-        after_analysis = await self.get_observation_analysis(user_id=user_id, field_id=field_id, observation_id=after, authorized_field=before_context[0])
+        before_analysis = await self.get_observation_analysis(user_id=user_id, field_id=field_id, observation_id=before, authorized_field=before_context[0], cached_only=cached_only)
+        after_analysis = await self.get_observation_analysis(user_id=user_id, field_id=field_id, observation_id=after, authorized_field=before_context[0], cached_only=cached_only)
         geometry_hash = geometry_fingerprint(before_context[0].geometry)
         if before_analysis.algorithm_version != after_analysis.algorithm_version:
             raise ApiException("incompatible_observations", "Observation algorithms are not aligned", 422)
