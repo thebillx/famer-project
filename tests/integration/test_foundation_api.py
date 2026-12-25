@@ -1609,6 +1609,9 @@ def test_observation_history_raster_and_change_end_to_end(client: TestClient):
         summary = client.get(f"/api/v1/fields/{field['id']}/observations/{observation_id}/ndvi-summary")
         assert summary.status_code == 200, summary.text
         assert summary.json()["ndvi_mean"] == expected
+        assert summary.json()["guidance"]["code"] == "HIGH"
+        assert summary.json()["guidance"]["tone"] == "positive"
+        assert summary.json()["guidance"]["policy_version"] == "agriscope-ndvi-guidance-v1"
         raster = client.get(f"/api/v1/fields/{field['id']}/observations/{observation_id}/ndvi-raster")
         assert raster.status_code == 200
         assert raster.json()["crs"] == "EPSG:4326"
@@ -1637,6 +1640,9 @@ def test_observation_history_raster_and_change_end_to_end(client: TestClient):
     }
     assert change_body["changed_area_rai"] > 0
     assert change_body["geometry"]["type"] == "MultiPolygon"
+    assert change_body["guidance"]["code"] == "INSPECT"
+    assert change_body["guidance"]["tone"] == "watch"
+    assert change_body["guidance"]["actions"]
     assert len(provider.summary_calls) == 2
     assert len(provider.raster_calls) == 2
     ready_history = client.get(f"/api/v1/fields/{field['id']}/observations")
@@ -1728,6 +1734,27 @@ def test_observation_history_raster_and_change_end_to_end(client: TestClient):
     assert foreign.get(f"/api/v1/fields/{field['id']}/observations/{observation_ids[0]}/ndvi-raster").status_code == 404
     assert foreign.get(preview_path, params={"view": "context"}).status_code == 404
     assert len(provider.context_calls) == context_calls
+
+    # Synthetic demo rows keep their cached measurements but never receive farmer guidance.
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE field_acquisitions SET provider = 'agriscope-demo' WHERE id = %s",
+            (observation_ids[1],),
+        )
+    synthetic_summary = client.get(f"/api/v1/fields/{field['id']}/observations/{observation_ids[1]}/ndvi-summary")
+    assert synthetic_summary.status_code == 200, synthetic_summary.text
+    assert synthetic_summary.json()["ndvi_mean"] == 0.62
+    assert synthetic_summary.json()["guidance"] is None
+    real_summary = client.get(f"/api/v1/fields/{field['id']}/observations/{observation_ids[0]}/ndvi-summary")
+    assert real_summary.json()["guidance"]["code"] == "HIGH"
+    synthetic_change = client.get(f"/api/v1/fields/{field['id']}/change", params=params)
+    assert synthetic_change.status_code == 200, synthetic_change.text
+    assert synthetic_change.json()["guidance"] is None
+    synthetic_overview = client.get(f"/api/v1/farms/{farm['id']}/inspection-overview")
+    assert synthetic_overview.status_code == 200, synthetic_overview.text
+    overview_item = next(item for item in synthetic_overview.json() if item["field_id"] == field["id"])
+    assert overview_item["level_guidance"] is None
+    assert overview_item["change_guidance"] is None
 
 
 def test_concurrent_cold_cache_analysis_computes_provider_products_once(client: TestClient):
@@ -2301,6 +2328,7 @@ def test_farm_inspection_overview_uses_cached_current_geometry_only(client: Test
     assert priority["ndvi_delta"] == pytest.approx(-0.30, abs=1e-6)
     assert priority["changed_area_rai"] is not None
     assert priority["changed_area_rai"] > 0
+    assert priority["change_guidance"]["code"] == "INSPECT"
 
     measured_item = by_field[measured["id"]]
     assert measured_item["needs_inspection"] is False
@@ -2309,17 +2337,24 @@ def test_farm_inspection_overview_uses_cached_current_geometry_only(client: Test
     assert measured_item["direction"] == "increased"
     assert measured_item["ndvi_delta"] == pytest.approx(0.10, abs=1e-6)
     assert measured_item["changed_area_rai"] == 0
+    assert measured_item["level_guidance"]["code"] == "MODERATE"
+    assert measured_item["change_guidance"]["code"] == "INCREASED"
 
     insufficient_item = by_field[insufficient["id"]]
     assert insufficient_item["needs_inspection"] is False
     assert insufficient_item["ndvi_delta"] is None
     assert insufficient_item["changed_area_rai"] is None
     assert insufficient_item["common_support_ratio"] == 0
+    assert insufficient_item["change_guidance"]["code"] == "NOT_ASSESSABLE"
+    assert insufficient_item["change_guidance"]["tone"] == "insufficient"
 
     first_item = by_field[first["id"]]
     assert first_item["latest_observation_id"] == first_latest
     assert first_item["previous_observation_id"] is None
+    assert first_item["change_guidance"] is None
     assert by_field[no_analysis["id"]]["latest_observation_id"] is None
+    assert by_field[no_analysis["id"]]["level_guidance"] is None
+    assert by_field[no_analysis["id"]]["change_guidance"] is None
 
     foreign = TestClient(client.app)
     other = _register(foreign, "inspection-foreign@example.com")

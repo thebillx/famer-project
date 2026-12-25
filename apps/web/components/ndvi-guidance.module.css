@@ -1,0 +1,78 @@
+.guidance {
+  margin: 0 0 16px;
+  border: 1px solid var(--agri-line-quiet, #d6d9d1);
+  border-left-width: 4px;
+  border-radius: 10px;
+  background: #fbfbf7;
+  padding: 12px 14px;
+  color: var(--agri-ink-strong, #202a24);
+  text-align: left;
+}
+
+.guidance[data-tone="positive"] {
+  border-left-color: var(--agri-brand-olive, #3d543b);
+}
+
+.guidance[data-tone="neutral"] {
+  border-left-color: var(--agri-line-subtle, #9aa39a);
+}
+
+.guidance[data-tone="watch"] {
+  border-left-color: var(--agri-semantic-clay, #ab7d4a);
+  background: #fcf7f0;
+}
+
+.guidance[data-tone="insufficient"] {
+  border-left-color: #8a8f8a;
+  border-left-style: dashed;
+  background: #f6f6f3;
+}
+
+.guidance small {
+  display: block;
+  color: var(--agri-ink-muted, #68736c);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 16px;
+}
+
+.guidance h4 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 23px;
+}
+
+.guidance[data-tone="watch"] h4 {
+  color: #8f5c2d;
+}
+
+.guidance[data-tone="positive"] h4 {
+  color: var(--agri-brand-olive, #3d543b);
+}
+
+.guidance p {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+
+.guidance ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.guidance li + li {
+  margin-top: 3px;
+}
+
+.guidance .caution {
+  margin-top: 10px;
+  color: var(--agri-ink-muted, #68736c);
+  font-size: 12px;
+  line-height: 18px;
+}

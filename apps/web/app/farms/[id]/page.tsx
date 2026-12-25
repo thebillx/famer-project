@@ -15,6 +15,7 @@ import { archivedPhoto, matchesMaeHiaWindow } from "../../../lib/archivedPhoto";
 import { duplicateNameFieldIds, fieldAttention, fieldAttentionLabel, fieldRai, friendlyRai, wholeFieldExtent, zonePlacement, type FieldAttention } from "../../../lib/fieldAttention";
 import { useOrganizationPermission } from "../../../lib/permissions";
 import type { ChangeZone } from "../../../components/FarmOverviewMap";
+import { NdviGuidanceNote } from "../../../components/NdviGuidanceNote";
 import type { Farm, FarmInspectionOverviewItem, FieldBoundary, FieldChange, SatelliteLatest, User } from "../../../lib/types";
 
 const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
@@ -81,10 +82,8 @@ function inspectionDetail(item: FarmInspectionOverviewItem | undefined) {
       : "มีผลวัดหนึ่งครั้ง แต่ยังไม่มีคู่เปรียบเทียบ";
   }
   if (item.status === "NOT_ASSESSABLE") {
-    const support = item.common_support_ratio === null
-      ? ""
-      : " · พื้นที่ข้อมูลร่วม " + (item.common_support_ratio * 100).toFixed(0) + "%";
-    return "มีผลวัดสองครั้ง แต่พื้นที่ข้อมูลร่วมยังไม่พอสำหรับสรุปการเปลี่ยนแปลง" + support;
+    // The server uses this status for more than one reason, so no cause is named here.
+    return "ยังเทียบผลวัดสองครั้งนี้ไม่ได้";
   }
   const dates = item.previous_acquired_at && item.latest_acquired_at
     ? thaiDate(item.previous_acquired_at) + " → " + thaiDate(item.latest_acquired_at)
@@ -746,6 +745,10 @@ export default function FarmDetailPage() {
                       : inspectionDetail(selectedInspection)}
                   </p>
                 </section>
+                {!latestIsDemo && !inspectionOverview.isError ? <>
+                  <NdviGuidanceNote guidance={selectedInspection?.change_guidance ?? undefined} heading="ควรทำ" actionsOnly />
+                  <NdviGuidanceNote guidance={selectedInspection?.level_guidance ?? undefined} heading="ค่า NDVI ล่าสุด" showCaution={false} />
+                </> : null}
                 <dl className={styles.metricList}>
                   <div className={styles.metricRow}>
                     <dt>พื้นที่คำนวณโดยเซิร์ฟเวอร์</dt>

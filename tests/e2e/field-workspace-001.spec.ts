@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import archive from "../../apps/web/public/product/mae-hia/manifest.json";
-import type { FieldBoundary, FieldChange, Observation, ObservationNdviSummary, ObservationRaster, User } from "../../apps/web/lib/types";
+import type { NdviGuidance, FieldBoundary, FieldChange, Observation, ObservationNdviSummary, ObservationRaster, User } from "../../apps/web/lib/types";
 
 const analysisVersion = "agriscope-ndvi-summary-v1+agriscope-ndvi-raster-v1";
 const field: FieldBoundary = {
@@ -135,7 +135,8 @@ const ndviSummary = (observation: Observation): ObservationNdviSummary => ({
   ndvi_stddev: 0.08,
   sample_count: 100,
   valid_sample_count: 90,
-  valid_pixel_ratio: 0.9
+  valid_pixel_ratio: 0.9,
+  guidance: null
 });
 
 const raster = (observation: Observation, bounds: ObservationRaster["bounds"] = [98.98, 18.79, 98.99, 18.8]): ObservationRaster => ({
@@ -187,6 +188,8 @@ const change: FieldChange = {
       [[98.9847, 18.7947], [98.9847, 18.7953], [98.9853, 18.7953], [98.9853, 18.7947], [98.9847, 18.7947]]
     ]]
   }
+,
+  guidance: null
 };
 
 const notAssessable: FieldChange = {
@@ -240,7 +243,7 @@ type MockOptions = {
   observations?: Observation[];
   rasterBounds?: ObservationRaster["bounds"];
   rasterImages?: Record<string, Buffer>;
-  summaryStats?: Record<string, Partial<Pick<ObservationNdviSummary, "ndvi_mean" | "ndvi_min" | "ndvi_max" | "ndvi_stddev">>>;
+  summaryStats?: Record<string, Partial<Pick<ObservationNdviSummary, "ndvi_mean" | "ndvi_min" | "ndvi_max" | "ndvi_stddev" | "guidance">>>;
   requestGates?: Map<string, Promise<void>>;
   summaryErrors?: Record<string, ErrorResponse>;
   changeResponse?: FieldChange | ErrorResponse;
@@ -573,7 +576,7 @@ test("[mocked-api] malformed usable comparison fails closed instead of treating 
 
   const trend = page.locator('[data-trend-state="NO_COMPARISON"]');
   await expect(trend).toContainText("ยังสรุปแนวโน้มไม่ได้");
-  await expect(trend).toContainText("ไม่ตีความค่าที่หายเป็นศูนย์");
+  await expect(trend).toContainText("ข้อมูลไม่ครบ");
   await expect(page.getByText(/^0(?:\.0+)? ไร่$/)).toHaveCount(0);
   await expect(page.getByText("→ 0.00", { exact: true })).toHaveCount(0);
 });
@@ -640,7 +643,7 @@ test("[mocked-api] trend-first workspace opens NDVI, not satellite, when no comp
   await expect(page.getByRole("button", { name: "ภาพดาวเทียม" })).toHaveCount(0);
   const trend = page.locator('[data-trend-state="NO_COMPARISON"]');
   await expect(trend).toContainText("ยังสรุปแนวโน้มไม่ได้");
-  await expect(trend).toContainText("อย่างน้อยสองช่วงเวลา");
+  await expect(trend).toContainText("อย่างน้อยสองครั้ง");
 });
 
 test("[mocked-api] single observation change layer explains missing comparison without changing the selected mode", async ({ page }) => {
@@ -753,7 +756,7 @@ test("[mocked-api] uniform demo rasters show measured values and delta without a
   await captureVisual(page, "field-compare-uniform-demo");
 });
 
-test("[mocked-api] NDVI comparison shows both dates side by side and never asks for a change layer", async ({ page }) => {
+test("[mocked-api] NDVI comparison shows both dates side by side and asks for the comparison once", async ({ page }) => {
   await mockFieldWorkspace(page, { observations: [after, before] });
   let changeRequests = 0;
   page.on("request", (request) => { if (request.url().includes("/change?")) changeRequests += 1; });
@@ -762,7 +765,129 @@ test("[mocked-api] NDVI comparison shows both dates side by side and never asks 
   await expect(page.getByLabel(/^ก่อน /)).toBeVisible();
   await expect(page.getByLabel(/^ล่าสุด /)).toBeVisible();
   await expect(page.getByRole("button", { name: "ภาพดาวเทียม" })).toHaveCount(0);
-  expect(changeRequests).toBe(0);
+  await expect.poll(() => changeRequests).toBe(1);
+});
+
+const highGuidance: NdviGuidance = {
+  code: "HIGH",
+  tone: "positive",
+  title: "พืชเขียวดี",
+  meaning: "พืชเขียวและคลุมดินได้ดี",
+  actions: ["ดูแลตามปกติ"],
+  caution: "ดาวเทียมบอกได้แค่ความเขียว ไม่บอกสาเหตุ ควรดูแปลงจริงก่อนตัดสินใจ",
+  policy_version: "agriscope-ndvi-guidance-v1"
+};
+
+const inspectGuidance: NdviGuidance = {
+  code: "INSPECT",
+  tone: "watch",
+  title: "มีจุดที่เขียวลดลงชัด",
+  meaning: "บางบริเวณเขียวน้อยลงมากเมื่อเทียบกับครั้งก่อน",
+  actions: ["ไปดูจุดที่ไฮไลต์ก่อน", "ถ้าเพิ่งเก็บเกี่ยวหรือไถ ถือว่าปกติ"],
+  caution: highGuidance.caution,
+  policy_version: "agriscope-ndvi-guidance-v1"
+};
+
+const notAssessableGuidance: NdviGuidance = {
+  code: "NOT_ASSESSABLE",
+  tone: "insufficient",
+  title: "ยังเทียบไม่ได้",
+  meaning: "ภาพสองครั้งนี้ยังนำมาเทียบกันไม่ได้ จึงยังบอกไม่ได้ว่าแปลงเป็นอย่างไร",
+  actions: ["รอภาพครั้งหน้า หรือไปดูแปลงเอง"],
+  caution: highGuidance.caution,
+  policy_version: "agriscope-ndvi-guidance-v1"
+};
+
+test("[mocked-api] field inspector explains the selected NDVI value and the comparison in plain words", async ({ page }) => {
+  await mockFieldWorkspace(page, {
+    observations: [after, before],
+    summaryStats: { [after.observation_id]: { guidance: highGuidance } },
+    changeResponse: { ...change, guidance: inspectGuidance }
+  });
+  await page.goto(`/fields/${field.id}`);
+  // The trend headline already says what happened, so the comparison note shows only next steps.
+  const comparison = page.getByLabel("ควรทำ: มีจุดที่เขียวลดลงชัด");
+  await expect(comparison).toContainText("ไปดูจุดที่ไฮไลต์ก่อน");
+  await expect(comparison).not.toContainText(inspectGuidance.meaning);
+  await expect(comparison).toHaveAttribute("data-tone", "watch");
+  const level = page.getByLabel(/^ค่า NDVI นี้: /);
+  await expect(level).toContainText("พืชเขียวดี");
+  await expect(level).toContainText("ไม่บอกสาเหตุ");
+  // The caution is said once on the page.
+  await expect(page.getByText("ไม่บอกสาเหตุ")).toHaveCount(1);
+  await expect(level).toHaveAttribute("data-tone", "positive");
+  await captureVisual(page, "field-guidance");
+});
+
+test("[mocked-api] a tiny rise the server calls stable never headlines as an increase", async ({ page }) => {
+  const stableGuidance: NdviGuidance = {
+    code: "STABLE",
+    tone: "neutral",
+    title: "เขียวเท่าเดิม",
+    meaning: "เปลี่ยนน้อยมาก ไม่ถึง 0.03",
+    actions: ["ดูแลตามปกติ"],
+    caution: highGuidance.caution,
+    policy_version: "agriscope-ndvi-guidance-v1"
+  };
+  await mockFieldWorkspace(page, {
+    observations: [after, before],
+    changeResponse: { ...increasedNoDecreaseArea, ndvi_delta: 0.017, guidance: stableGuidance }
+  });
+  await page.goto(`/fields/${field.id}`);
+  const trend = page.getByRole("region", { name: "แนวโน้มล่าสุด" }).or(page.locator("[data-trend-state]")).first();
+  await expect(page.locator("[data-trend-state]")).toHaveAttribute("data-trend-state", "UNCHANGED");
+  await expect(trend).toContainText("NDVI ใกล้เคียงครั้งก่อน");
+  await expect(trend).toContainText("เพิ่มขึ้นเพียง 0.02");
+  await expect(trend).not.toContainText("NDVI เพิ่มขึ้นจากครั้งก่อน");
+});
+
+test("[mocked-api] compare page shows comparison guidance and what the latest value means", async ({ page }) => {
+  await mockFieldWorkspace(page, {
+    observations: [after, before],
+    summaryStats: { [after.observation_id]: { guidance: highGuidance } },
+    changeResponse: { ...change, guidance: inspectGuidance }
+  });
+  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
+  const comparison = page.getByLabel(/^เทียบสองครั้ง: /);
+  await expect(comparison).toContainText("มีจุดที่เขียวลดลงชัด");
+  await expect(comparison).toContainText("ไปดูจุดที่ไฮไลต์ก่อน");
+  await expect(page.getByLabel(/^ค่า NDVI ล่าสุด: /)).toContainText("พืชเขียวดี");
+  await expect(page.getByText("ไม่บอกสาเหตุ")).toHaveCount(1);
+  await expect(page.getByLabel(/^ล่าสุด /).getByTestId("ndvi-decrease-area")).toHaveCount(1);
+  await expect(page.getByLabel(/^ก่อน /).getByTestId("ndvi-decrease-area")).toHaveCount(0);
+  await expect(page.getByText("กรอบสีส้ม = จุดที่ควรไปดู")).toBeVisible();
+  await captureVisual(page, "compare-guidance");
+});
+
+test("[mocked-api] not-assessable comparison guidance never reads as normal", async ({ page }) => {
+  await mockFieldWorkspace(page, {
+    observations: [after, before],
+    changeResponse: { ...notAssessable, guidance: notAssessableGuidance }
+  });
+  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
+  const comparison = page.getByLabel(/^เทียบสองครั้ง: /);
+  await expect(comparison).toContainText("ยังเทียบไม่ได้");
+  await expect(comparison).toHaveAttribute("data-tone", "insufficient");
+  await expect(comparison).not.toContainText("ดูแลตามปกติ");
+  // No level note here, so the comparison note carries the caution itself.
+  await expect(comparison).toContainText("ไม่บอกสาเหตุ");
+  await expect(page.getByText("ไม่บอกสาเหตุ")).toHaveCount(1);
+  // Both dates still have field means, but an unassessable comparison shows no delta or decrease area.
+  await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("—");
+  await expect(page.getByLabel("ผลต่าง NDVI")).toContainText("เปรียบเทียบไม่ได้");
+  await expect(page.getByTestId("ndvi-decrease-area")).toHaveCount(0);
+});
+
+test("[mocked-api] compare delta follows the common-area comparison, not the two field means", async ({ page }) => {
+  // Field means rise (0.60 -> 0.64) while the common measured area falls; the server comparison wins.
+  await mockFieldWorkspace(page, {
+    observations: [after, before],
+    summaryStats: { [before.observation_id]: { ndvi_mean: 0.6 }, [after.observation_id]: { ndvi_mean: 0.64 } },
+    changeResponse: { ...increasedNoDecreaseArea, ndvi_delta: -0.05 }
+  });
+  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
+  await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("\u22120.05");
+  await expect(page.getByLabel("ผลต่าง NDVI").locator("small")).toHaveCount(0);
 });
 
 
@@ -770,7 +895,7 @@ test("[mocked-api] a change too small for two decimals is shown with three", asy
   await mockFieldWorkspace(page, { observations: [after, before], summaryStats: {
     [before.observation_id]: { ndvi_mean: 0.476 },
     [after.observation_id]: { ndvi_mean: 0.474 }
-  } });
+  }, changeResponse: { ...increasedNoDecreaseArea, ndvi_delta: -0.002 } });
   await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
   await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("\u22120.002");
 });
@@ -780,7 +905,7 @@ for (const [delta, earlierMean] of [[0, 0.476], [-0.0003, 0.4763]] as const) {
     await mockFieldWorkspace(page, { observations: [after, before], summaryStats: {
       [before.observation_id]: { ndvi_mean: earlierMean },
       [after.observation_id]: { ndvi_mean: 0.476 }
-    } });
+    }, changeResponse: { ...increasedNoDecreaseArea, ndvi_delta: delta } });
     await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
     await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("0.000");
   });

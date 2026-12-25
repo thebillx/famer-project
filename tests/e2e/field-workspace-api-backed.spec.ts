@@ -83,7 +83,8 @@ test("[api-backed] browser analysis reaches real FastAPI and disposable PostGIS 
   await page.goto(`/fields/${setup.fieldId}`);
   await expect(page.getByRole("heading", { level: 1, name: "แปลง API-backed Field" })).toBeVisible();
   await expect(page.getByText("0.44", { exact: true })).toBeVisible();
-  await expect(page.getByText("ล่าสุดที่วัด NDVI สำเร็จ").locator("..")).toContainText("30 ก.ค.");
+  // One image: acquired, eligible and measured collapse into a single date.
+  await expect(page.locator("small", { hasText: /^ภาพล่าสุด/ })).toContainText("30 ก.ค.");
   await expect(page.getByText("วัดสำเร็จและบันทึกแล้ว")).toBeVisible();
 
   await page.getByRole("button", { name: "NDVI", exact: true }).click();

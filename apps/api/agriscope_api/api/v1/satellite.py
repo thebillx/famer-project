@@ -5,6 +5,12 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Literal, TypeAlias
 
+from packages.geospatial.agriscope_geospatial.ndvi_guidance import (
+    NdviGuidance,
+    ndvi_change_guidance,
+    ndvi_level_guidance,
+)
+
 PREVIEW_BOUNDS_HEADER = "X-Preview-Bounds"
 
 try:
@@ -61,6 +67,33 @@ class SatelliteEmptySearchResponse(BaseModel):
     message_th: str
 
 
+class NdviGuidanceResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: Literal[
+        "VERY_LOW", "LOW", "MODERATE", "HIGH",
+        "INSPECT", "DECREASED", "STABLE", "INCREASED", "NOT_ASSESSABLE",
+    ]
+    tone: Literal["positive", "neutral", "watch", "insufficient"]
+    title: Annotated[str, Field(min_length=1)]
+    meaning: Annotated[str, Field(min_length=1)]
+    actions: Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1)]
+    caution: Annotated[str, Field(min_length=1)]
+    policy_version: Literal["agriscope-ndvi-guidance-v1"]
+
+
+def _guidance_response(guidance: NdviGuidance) -> NdviGuidanceResponse:
+    return NdviGuidanceResponse(
+        code=guidance.code,
+        tone=guidance.tone,
+        title=guidance.title,
+        meaning=guidance.meaning,
+        actions=list(guidance.actions),
+        caution=guidance.caution,
+        policy_version=guidance.policy_version,
+    )
+
+
 class SatelliteNdviSummaryResponse(BaseModel):
     field_id: str
     acquired_at: datetime
@@ -78,6 +111,7 @@ class SatelliteNdviSummaryResponse(BaseModel):
     comparison_reason: Literal[
         "NO_PREVIOUS_OBSERVATION", "COMMON_SPATIAL_SUPPORT_NOT_PROVEN"
     ]
+    guidance: NdviGuidanceResponse
 
 
 class SatelliteNdviComparisonResponse(BaseModel):
@@ -117,6 +151,7 @@ class ObservationNdviSummaryResponse(BaseModel):
     sample_count: int
     valid_sample_count: int
     valid_pixel_ratio: float
+    guidance: NdviGuidanceResponse | None
 
 
 class ObservationRasterResponse(BaseModel):
@@ -166,6 +201,7 @@ class ChangeResponse(BaseModel):
     status: Literal["USABLE", "NOT_ASSESSABLE"]
     support: ComparisonSupportResponse
     geometry: dict[str, Any] | None
+    guidance: NdviGuidanceResponse | None
 
 
 class BackfillRequest(BaseModel):
@@ -349,7 +385,7 @@ if router:
         service = SatelliteService(session, settings, process_provider=getattr(request.app.state, "cdse_process_provider", None))
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
         _satellite_limits(request, user.id, field.id, settings)
-        value = await service.get_observation_analysis(user_id=user.id, field_id=field_id, observation_id=observation_id, authorized_field=field)
+        value, synthetic_demo = await service.get_observation_analysis_with_demo_flag(user_id=user.id, field_id=field_id, observation_id=observation_id, authorized_field=field)
         response.headers.update({"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
         return ObservationNdviSummaryResponse(
             observation_id=str(value.observation_id),
@@ -367,6 +403,8 @@ if router:
             sample_count=value.sample_count,
             valid_sample_count=value.valid_sample_count,
             valid_pixel_ratio=float(value.valid_pixel_ratio),
+            # Synthetic demo values are not real measurements, so they get no farmer guidance.
+            guidance=None if synthetic_demo else _guidance_response(ndvi_level_guidance(float(value.ndvi_mean))),
         )
 
     @router.get("/{field_id}/observations/{observation_id}/ndvi-raster", response_model=ObservationRasterResponse)
@@ -415,13 +453,21 @@ if router:
         _satellite_limits(request, user.id, field.id, settings)
         value = await service.compare(user_id=user.id, field_id=field_id, before=before, after=after)
         response.headers.update({"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+        fields = {key: item for key, item in value.__dict__.items() if key != "synthetic_demo"}
         return ChangeResponse(
             **{
-                **value.__dict__,
+                **fields,
                 "field_id": str(value.field_id),
                 "before_observation_id": str(value.before_observation_id),
                 "after_observation_id": str(value.after_observation_id),
                 "support": ComparisonSupportResponse(**value.support.__dict__),
+                "guidance": None if value.synthetic_demo else _guidance_response(
+                    ndvi_change_guidance(
+                        assessable=value.status == "USABLE",
+                        changed_area_sqm=value.changed_area_sqm,
+                        ndvi_delta=value.ndvi_delta,
+                    )
+                ),
             }
         )
 
@@ -625,4 +671,5 @@ if router:
             ),
             comparison_status=summary.comparison_status,
             comparison_reason=summary.comparison_reason,
+            guidance=_guidance_response(ndvi_level_guidance(summary.ndvi_mean)),
         )
