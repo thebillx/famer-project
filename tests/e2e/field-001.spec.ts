@@ -2,14 +2,10 @@ import { expect, test } from "@playwright/test";
 
 test("farmer creates farm, draws field, saves, and sees it after reload", async ({ page }) => {
   let submittedGeometry: unknown;
-  let previewRequests = 0;
   let ndviRequests = 0;
   page.on("request", (request) => {
     if (request.method() === "POST" && /\/api\/v1\/farms\/[^/]+\/fields$/.test(new URL(request.url()).pathname)) {
       submittedGeometry = request.postDataJSON()?.geometry;
-    }
-    if (request.method() === "GET" && /\/api\/v1\/fields\/[^/]+\/satellite\/preview$/.test(new URL(request.url()).pathname)) {
-      previewRequests += 1;
     }
     if (request.method() === "GET" && /\/api\/v1\/fields\/[^/]+\/satellite\/ndvi-summary$/.test(new URL(request.url()).pathname)) {
       ndviRequests += 1;
@@ -216,12 +212,8 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
   await expect(page.getByText("Sentinel-2 Level-2A", { exact: true })).toBeVisible();
   await expect(page.getByText("12.4%")).toBeVisible();
-  expect(previewRequests).toBe(0);
+  await expect(page.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   expect(ndviRequests).toBe(0);
-  await page.getByRole("button", { name: "ดูภาพสีจริงของแปลง" }).click();
-  await expect(page.getByRole("img", { name: /ภาพสีจริง Sentinel-2 ของขอบเขตแปลงที่เลือก/ })).toBeVisible();
-  await expect(page.getByText(/Copernicus Data Space Ecosystem/)).toBeVisible();
-  expect(previewRequests).toBe(1);
   await page.getByRole("button", { name: "ดูสรุป NDVI" }).click();
   const ndviSummary = page.getByRole("region", { name: "สรุป NDVI ของแปลง" });
   await expect(ndviSummary).toContainText("0.440");
@@ -237,9 +229,8 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await expect(area).toHaveText(`${area_rai} ไร่ ${area_sqm} ตร.ม.`);
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
   await expect(page.getByText("Sentinel-2 Level-2A", { exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: /ภาพสีจริง Sentinel-2/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "สรุป NDVI ของแปลง" })).toHaveCount(0);
-  expect(previewRequests).toBe(1);
   expect(ndviRequests).toBe(1);
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
 });

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { fieldRai, insidePolygon, interiorPoint, wholeFieldExtent, zonePlacement } from "../../apps/web/lib/fieldAttention";
+import { fieldRai, insidePolygon, interiorPoint, lowestPoint, wholeFieldExtent, zonePlacement } from "../../apps/web/lib/fieldAttention";
 import archive from "../../apps/web/public/product/mae-hia/manifest.json";
 import type { GeoJsonMultiPolygon, GeoJsonPolygon } from "../../apps/web/lib/types";
 
@@ -297,32 +297,29 @@ test(`the Mae Hia sample shows its real photos without asking the API at ${viewp
   page.on("request", (request) => { if (request.url().includes("/preview")) previews.push(request.url()); });
   await page.goto(`/farms/${farm.id}`);
 
-  const map = page.getByLabel("Field map");
-  await expect(map).toHaveAttribute("data-photo-date", "2025-02-12");
-  await expect(page.locator("[data-photo-note]")).toContainText("12 ก.พ. 2568");
   const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
   await expect(card.locator("figcaption")).toHaveText(["ครั้งก่อน · 2 ก.พ. 2568", "ล่าสุด · 12 ก.พ. 2568"]);
   await expect(card).toContainText("1 จุด = 10 ม. · Contains modified Copernicus Sentinel data (2025)");
   for (const image of await card.locator("img").all()) {
     await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(112);
   }
-  // The credit stays readable: the legend never covers it.
-  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("Copernicus");
-  const legend = await page.locator("[data-photo-note]").locator("xpath=..").boundingBox();
-  const credit = await page.locator(".maplibregl-ctrl-attrib").boundingBox();
-  expect(legend && credit && (
-    credit.x >= legend.x + legend.width || credit.y >= legend.y + legend.height || legend.y >= credit.y + credit.height
-  )).toBe(true);
   expect(previews).toEqual([]);
 
   // A newer result is not what the archived photo shows, so the photo must go.
   latest = "2026-08-22T03:00:00Z";
   await page.reload();
   await expect(card.getByRole("button", { name: "ดูภาพดาวเทียมสองวัน" })).toBeVisible();
-  await expect(map).not.toHaveAttribute("data-photo-date");
   await expect(card.locator("img")).toHaveCount(0);
 });
 }
+
+test("a field name hangs under the field's own lowest corner", () => {
+  const ring = archive.geometry.coordinates[0];
+  expect(lowestPoint([ring])).toEqual([98.926337, 18.764157]);
+  // The starting corner does not matter, and a hole never takes the name.
+  expect(lowestPoint([[...ring.slice(1), ring[1]], [[98.9, 18], [98.91, 18], [98.91, 18.01], [98.9, 18]]])).toEqual([98.926337, 18.764157]);
+  expect(lowestPoint([])).toBeNull();
+});
 
 test("farm inspection overview prioritizes cached evidence across list map and inspector", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1066,6 +1063,8 @@ test("typing in mobile field search keeps the input in view and clears a filtere
   await page.getByRole("button", { name: /A02/ }).click();
   const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
   await expect(inspector).toContainText("A02");
+  // selectField scrolls the map to the top in a requestAnimationFrame; let that settle before measuring the search input.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
   const search = page.getByPlaceholder("ค้นหาแปลง...");
   expect(await search.evaluate((input) => parseFloat(getComputedStyle(input).fontSize))).toBeGreaterThanOrEqual(16);
@@ -1084,6 +1083,8 @@ test("typing in mobile field search keeps the input in view and clears a filtere
   await page.getByRole("button", { name: /A01/ }).click();
   await expect(inspector).toBeVisible();
   await expect(inspector).toContainText("A01");
+  // selectField scrolls the map to the top in a requestAnimationFrame; let that settle before focusing.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(search).toHaveValue("A");
   await search.focus();
   await search.pressSequentially("02");

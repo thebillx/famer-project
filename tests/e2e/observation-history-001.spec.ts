@@ -131,10 +131,10 @@ test("[mocked-api] first comparable history enters change mode and replay preser
   await expect(page.getByRole("button", { name: "พื้นที่ NDVI ลดลง", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => state.changeCalls).toBe(1);
   await expect(page.getByRole("link", { name: "เปรียบเทียบภาพ", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "ภาพดาวเทียม", exact: true }).click();
+  await page.getByRole("button", { name: "NDVI", exact: true }).click();
   await page.getByRole("button", { name: "ค้นหารายการภาพ", exact: true }).click();
   await expect.poll(() => state.calls).toBe(2);
-  await expect(page.getByRole("button", { name: "ภาพดาวเทียม", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "NDVI", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("[mocked-api] empty receipt is explicit without inventing observations", async ({ page }) => {

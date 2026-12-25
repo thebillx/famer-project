@@ -602,13 +602,7 @@
   line-height: 16px;
   list-style: none;
 }
-@media (min-width: 721px) {
-  /* The photo adds its own credit, so the credits wrap instead of running under the legend. */
-  .mapPane:has([data-photo-date]) :global(.maplibregl-ctrl-attrib) { max-width: 300px; box-sizing: border-box; }
-}
 .mapLegend li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.mapLegend li[data-photo-note] { flex-basis: 100%; font-weight: 700; }
-.mapLegend li[data-photo-note]::before { display: none; }
 .mapLegend li[data-attention="zone"]::before {
   width: 12px;
   height: 9px;
