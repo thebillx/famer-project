@@ -23,6 +23,27 @@
   list-style: none;
 }
 
+.cards > li {
+  display: grid;
+  gap: 4px;
+}
+
+.manage {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-self: end;
+  padding: 0 8px;
+  color: var(--as-ink-muted);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.manage:hover {
+  color: var(--as-ink);
+  text-decoration: underline;
+}
+
 .card {
   display: grid;
   min-height: 208px;

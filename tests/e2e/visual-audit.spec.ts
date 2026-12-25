@@ -407,6 +407,22 @@ const pages: AuditPage[] = [
     }
   },
   {
+    name: "farm settings",
+    path: `/farms/${farm.id}/settings`,
+    signedIn: true,
+    ready: async (page) => { await expect(page.getByRole("textbox", { name: "ชื่อฟาร์ม" })).toHaveValue(farm.name); },
+    then: {
+      name: "delete confirmation",
+      act: async (page) => { await page.getByRole("button", { name: "ลบฟาร์มนี้" }).click(); }
+    }
+  },
+  {
+    name: "field settings",
+    path: `/fields/${field.id}/settings`,
+    signedIn: true,
+    ready: async (page) => { await expect(page.getByRole("textbox", { name: "ชื่อแปลง" })).toHaveValue(field.name); }
+  },
+  {
     name: "compare",
     path: `/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`,
     signedIn: true,

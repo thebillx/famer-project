@@ -50,7 +50,7 @@
 }
 .brand, .nav a, .account { display: inline-flex; align-items: center; min-height: 44px; }
 .brand { flex: none; }
-.nav { margin-left: auto; }
+.nav { display: flex; gap: 16px; margin-left: auto; }
 .nav a, .account { font-size: 14px; font-weight: 650; }
 .nav a[aria-current] { color: var(--agri-brand-olive); }
 .account { gap: 8px; min-width: 0; padding-left: 16px; border-left: 1px solid var(--agri-line-subtle); }
@@ -816,6 +816,9 @@
   }
 
   .account { max-width: 42%; padding-left: 12px; font-size: 13px; }
+  /* Phone width: keep each link on one line; the account name may still wrap, as before. */
+  .nav { gap: 12px; }
+  .nav a, .account a { white-space: nowrap; font-size: 13px; }
 
   .page:has(.workspace) { --farm-gap: 10px; --farm-header-bleed: 0px; }
   .page:has(.workspace) > .header { margin: 0; border-radius: 0; padding: 4px 14px; }

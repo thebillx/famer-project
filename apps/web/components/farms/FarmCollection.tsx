@@ -107,11 +107,14 @@ function FarmCard({ farm, organizationName, userId }: { farm: Farm; organization
 export function FarmCollection({
   farms,
   organizationNames,
-  userId
+  userId,
+  manageableOrganizationIds = []
 }: {
   farms: Farm[];
   organizationNames: Record<string, string>;
   userId?: string;
+  /** Organizations where this account may rename or delete farms; others see no edit link. */
+  manageableOrganizationIds?: string[];
 }) {
   return (
     <section className={styles.collection} aria-labelledby="farm-collection-heading">
@@ -123,6 +126,11 @@ export function FarmCollection({
         {farms.map((farm) => (
           <li key={farm.id}>
             <FarmCard farm={farm} organizationName={organizationNames[farm.organization_id]} userId={userId} />
+            {manageableOrganizationIds.includes(farm.organization_id) ? (
+              <Link href={`/farms/${farm.id}/settings`} className={styles.manage} aria-label={`แก้ไขฟาร์ม ${farm.name}`}>
+                แก้ไขฟาร์ม
+              </Link>
+            ) : null}
           </li>
         ))}
       </ul>
