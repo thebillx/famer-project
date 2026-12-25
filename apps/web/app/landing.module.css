@@ -269,7 +269,8 @@
   font-synthesis: weight;
   font-weight: 760;
   letter-spacing: -0.028em;
-  line-height: 1.1;
+  /* Thai tone marks need room above each line; 1.1 clipped them on the second line. */
+  line-height: 1.32;
   text-rendering: optimizeLegibility;
   text-wrap: balance;
 }
@@ -291,10 +292,10 @@
 }
 
 .heroIconButton {
-  width: 48px;
+  gap: 8px;
   min-height: 48px;
   border-radius: 9px;
-  padding: 0;
+  padding: 0 18px;
 }
 
 .heroIconButton svg {
@@ -1223,7 +1224,7 @@
   }
 
   .heroActions .heroIconButton {
-    width: 48px;
+    width: auto;
   }
 
   .heroFacts {

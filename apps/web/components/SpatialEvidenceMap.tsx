@@ -54,9 +54,9 @@ function draw(
   overlayAfter: SpatialImage | undefined,
   change: GeoJsonMultiPolygon | null | undefined,
   split: number,
-) {
+): boolean {
   const context = canvas.getContext("2d");
-  if (!context) return;
+  if (!context) return false;
   const container = map.getContainer();
   canvas.width = Math.max(1, container.clientWidth);
   canvas.height = Math.max(1, container.clientHeight);
@@ -93,6 +93,7 @@ function draw(
   polygon(context, map, field.geometry.coordinates);
   context.strokeStyle = "#204a37"; context.lineWidth = 2;
   polygon(context, map, field.geometry.coordinates, false);
+  return true;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -104,8 +105,10 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
+export type SpatialImageState = "loading" | "ready" | "error";
+
 export function SpatialEvidenceMap({
-  field, before, after, overlayBefore, overlayAfter, change, split = 50, label, renderKey, fitFrame = "default",
+  field, before, after, overlayBefore, overlayAfter, change, split = 50, label, renderKey, fitFrame = "default", onImageStateChange,
 }: {
   field: FieldBoundary;
   before?: SpatialImage;
@@ -117,6 +120,8 @@ export function SpatialEvidenceMap({
   label: string;
   renderKey: string;
   fitFrame?: "default" | "change";
+  /** Reports the image layers' state on the current canvas: still loading, drawn, or failed to load or draw. */
+  onImageStateChange?: (state: SpatialImageState) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -125,6 +130,9 @@ export function SpatialEvidenceMap({
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
   const [imageError, setImageError] = useState(false);
+  // Set only from a draw of the current canvas and image set; cleared whenever either changes.
+  const [drawnReady, setDrawnReady] = useState(false);
+  const [drawFailed, setDrawFailed] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
   const userInteractedRef = useRef(false);
   const layers = [before, after, overlayBefore, overlayAfter].filter((layer): layer is SpatialImage => Boolean(layer));
@@ -171,6 +179,8 @@ export function SpatialEvidenceMap({
     let active = true;
     const urls = new Set([beforeUrl, afterUrl, overlayBeforeUrl, overlayAfterUrl].filter((url): url is string => Boolean(url)));
     setImageError(false);
+    setDrawnReady(false);
+    setDrawFailed(false);
     setImages((current) => Object.fromEntries(Object.entries(current).filter(([url]) => urls.has(url))));
     if (urls.size) {
       void Promise.all(Array.from(urls, async (url) => [url, await loadImage(url)] as const))
@@ -183,17 +193,28 @@ export function SpatialEvidenceMap({
   useEffect(() => {
     const map = mapRef.current;
     const canvas = canvasRef.current;
-    if (!map || !canvas || !mapReady) return;
-    const drawCurrent = () => draw(canvas, map, field, images, before, after, overlayBefore, overlayAfter, change, split);
+    if (!map || !canvas || !mapReady) { setDrawnReady(false); return; }
+    const current = [before, after, overlayBefore, overlayAfter].filter((layer): layer is SpatialImage => Boolean(layer));
+    const drawCurrent = () => {
+      const drawn = draw(canvas, map, field, images, before, after, overlayBefore, overlayAfter, change, split);
+      setDrawFailed(!drawn);
+      setDrawnReady(drawn && current.length > 0 && current.every((layer) => images[layer.url]));
+    };
     drawCurrent();
     map.on("move", drawCurrent);
     map.on("resize", drawCurrent);
     return () => { map.off("move", drawCurrent); map.off("resize", drawCurrent); };
   }, [after, before, change, field, images, mapReady, overlayAfter, overlayBefore, split]);
 
-  const imageReady = mapReady && layers.length > 0 && layers.every((layer) => images[layer.url]);
-  return <div ref={containerRef} className={styles.spatialMap} role="img" aria-label={label} data-spatial-extent={extent.join(",")} data-field-id={field.id} data-render-key={renderKey} data-map-ready={mapReady ? "true" : "false"} data-image-ready={imageReady ? "true" : "false"} data-map-error={mapError ? "true" : "false"}>
-    {mapError ? <div className={styles.mapError} role="alert"><strong>แผนที่โหลดไม่สำเร็จ</strong><button type="button" onClick={() => { setMapError(false); setMapReady(false); setRetryToken((value) => value + 1); }}>ลองแผนที่อีกครั้ง</button></div> : null}
+  const imageReady = mapReady && drawnReady;
+  // A basemap failure before the map ever loaded means no image can be drawn; a later tile error keeps a drawn image.
+  const imageState: SpatialImageState = imageError || drawFailed || (mapError && !mapReady) ? "error" : imageReady ? "ready" : "loading";
+  useEffect(() => { onImageStateChange?.(imageState); }, [imageState, onImageStateChange]);
+  // Alerts sit beside the role="img" map, not inside it, so assistive technology announces them.
+  return <>
+    <div ref={containerRef} className={styles.spatialMap} role="img" aria-label={label} data-spatial-extent={extent.join(",")} data-field-id={field.id} data-render-key={renderKey} data-map-ready={mapReady ? "true" : "false"} data-image-ready={imageReady ? "true" : "false"} data-map-error={mapError ? "true" : "false"} />
+    {mapError ? <div className={styles.mapError} role="alert"><strong>แผนที่โหลดไม่สำเร็จ</strong><button type="button" onClick={() => { setMapError(false); setMapReady(false); setDrawnReady(false); setRetryToken((value) => value + 1); }}>ลองแผนที่อีกครั้ง</button></div> : null}
     {imageError ? <div className={styles.mapError} role="alert"><strong>โหลดภาพประกอบไม่สำเร็จ</strong><span>ขอบเขตแปลงยังแสดงอยู่บนแผนที่</span></div> : null}
-  </div>;
+    {!imageError && drawFailed ? <div className={styles.mapError} role="alert"><strong>แสดงภาพบนแผนที่ไม่สำเร็จ</strong><span>ลองโหลดหน้านี้ใหม่</span></div> : null}
+  </>;
 }
