@@ -461,7 +461,8 @@ export function CompareWorkspace({ field, observations, initialBefore, initialAf
   const eligible = useMemo(() => [...observations].filter((item) => item.status === "USABLE" && item.comparison_eligible).sort((a, b) => new Date(b.acquired_at).getTime() - new Date(a.acquired_at).getTime()), [observations]);
   const after = eligible.find((item) => item.observation_id === initialAfter) ?? eligible[0];
   const before = eligible.find((item) => item.observation_id === initialBefore && after && new Date(item.acquired_at) < new Date(after.acquired_at)) ?? eligible.find((item) => after && new Date(item.acquired_at) < new Date(after.acquired_at));
-  const [mode, setMode] = useState<Mode>("satellite");
+  // Without both photos the satellite layer is only a basemap, so open on the measured result.
+  const [mode, setMode] = useState<Mode>(before && after && !(before.imagery_available && after.imagery_available) ? "change" : "satellite");
   const [split, setSplit] = useState(50);
   const beforeAssets = useObservationAssets(field.id, before, mode);
   const afterAssets = useObservationAssets(field.id, after, mode);

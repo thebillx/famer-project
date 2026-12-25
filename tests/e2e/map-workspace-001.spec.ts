@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { insidePolygon, interiorPoint, zonePlacement } from "../../apps/web/lib/fieldAttention";
+import { fieldRai, insidePolygon, interiorPoint, wholeFieldExtent, zonePlacement } from "../../apps/web/lib/fieldAttention";
 import type { GeoJsonMultiPolygon, GeoJsonPolygon } from "../../apps/web/lib/types";
 
 const user = {
@@ -324,7 +324,7 @@ test("farm inspection overview prioritizes cached evidence across list map and i
   await expect(trend).not.toContainText("สุขภาพดี");
   await expect(trend).not.toContainText("โรค");
   await expect(trend).not.toContainText("สาเหตุคือ");
-  const comparison = page.getByRole("link", { name: "ดูภาพเทียบสองวัน" });
+  const comparison = page.getByRole("link", { name: "ดูผลเทียบสองวัน" });
   await expect(comparison).toBeVisible();
   await expect(comparison).toHaveAttribute(
     "href",
@@ -716,7 +716,7 @@ test("farm map draws the measured change zone inside fields to visit, and only t
   const verdict = page.getByLabel("สรุปแปลงนี้");
   await expect(verdict).toHaveAttribute("data-attention", "attention");
   await expect(verdict.getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeVisible();
-  await expect(verdict).toContainText("ประมาณ 0.8 ไร่ (ทั้งแปลง 3.40 ไร่)");
+  await expect(verdict).toContainText("ประมาณ 0.8 ไร่ (ทั้งแปลง 3.4 ไร่)");
   await expect(verdict.locator("[data-zone-state]")).toHaveAttribute("data-zone-state", "ready");
   await expect(verdict.locator("[data-zone-state] strong")).toHaveText("ด้านตะวันออกของแปลง");
   await page.getByRole("button", { name: "สลับชื่อแปลงบนแผนที่" }).click();
@@ -736,6 +736,53 @@ test("farm map draws the measured change zone inside fields to visit, and only t
     `/api/v1/fields/${fields[1].id}/change?before=10000000-0000-0000-0000-000000000001&after=10000000-0000-0000-0000-000000000002`
   ]);
 });
+
+for (const { extent, rai } of [{ extent: "ทั้งแปลง", rai: 3.4 }, { extent: "เกือบทั้งแปลง", rai: 3.2 }]) {
+test(`a change across ${rai} of 3.4 rai never points at one spot, and demo data offers no image retry`, async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page, {
+    inspectionResponse: [{
+      field_id: fields[1].id, status: "NEEDS_INSPECTION", needs_inspection: true,
+      previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
+      latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
+      ndvi_delta: -0.15, direction: "decreased", changed_area_rai: rai, common_support_ratio: 1
+    }]
+  });
+  await page.route("http://localhost:8000/api/v1/fields/*/change?*", (route) => {
+    const url = new URL(route.request().url());
+    return json(route, {
+      field_id: fields[1].id,
+      before_observation_id: url.searchParams.get("before"), after_observation_id: url.searchParams.get("after"),
+      algorithm_version: "ndvi-change-v1", geometry_hash: "hash",
+      before_observation_ndvi_mean: 0.57, after_observation_ndvi_mean: 0.42,
+      before_ndvi: 0.57, after_ndvi: 0.42, ndvi_delta: -0.15,
+      changed_area_sqm: rai * 1600, changed_area_rai: rai, threshold: -0.1,
+      highlight_semantics: "NDVI_DECREASE_AT_OR_BELOW_THRESHOLD", status: "USABLE",
+      support: { common_valid_pixel_count: 48, field_grid_pixel_count: 48, common_support_ratio: 1, minimum_required_ratio: 0.5, policy_version: "v1", denominator: "FIELD_GRID_PIXEL_CENTERS" },
+      geometry: { type: "MultiPolygon", coordinates: [fields[1].geometry.coordinates] }
+    });
+  });
+  await page.route(isObservationPreview, (route) =>
+    json(route, { error: { code: "demo_preview_unavailable", message: "synthetic" } }, 422));
+  await page.goto(`/farms/${farm.id}`);
+
+  await expect(page.getByLabel("Field map").locator("[data-zone-pin]")).toContainText(`ไปดู${extent}`);
+  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
+  await expect(card).toContainText(`พืชเขียวน้อยลงกว่าครั้งก่อน${extent} ประมาณ ${rai} ไร่`);
+  await card.getByRole("button", { name: "ดูภาพดาวเทียมสองวัน" }).click();
+  await expect(card).toContainText("ข้อมูลตัวอย่างนี้ไม่มีภาพสีจริง");
+  await expect(card.getByRole("button", { name: "ลองโหลดภาพอีกครั้ง" })).toHaveCount(0);
+  await expect(card).not.toContainText("Copernicus");
+
+  await page.getByRole("button", { name: /A02/ }).click();
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await expect(verdict.locator("[data-zone-state] strong")).toHaveText(extent);
+  for (const partial of ["บางส่วน", "กลางแปลง", "ตรงจุดนั้น"]) {
+    await expect(card).not.toContainText(partial);
+    await expect(verdict).not.toContainText(partial);
+  }
+});
+}
 
 test("verdict copy states only what each non-actionable status establishes", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1079,7 +1126,7 @@ test("landscape mobile keeps the selected polygon visible above the bottom inspe
   expect(inspectorBox.y + inspectorBox.height).toBeLessThanOrEqual(376);
 
   const visiblePixels = await scanMapPixels(page, await page.screenshot(), mapBox, inspectorBox.y);
-  // The selected field is a warm gold outline with a soft white glow (no dark casing any more).
+  // The selected field is a warm gold outline with a thin dark edge and a soft white glow.
   expect(visiblePixels.gold).toBeGreaterThan(300);
   expect(visiblePixels.bounds.maxX - visiblePixels.bounds.minX).toBeGreaterThan(20);
   expect(visiblePixels.bounds.maxY - visiblePixels.bounds.minY).toBeGreaterThan(20);
@@ -1324,6 +1371,18 @@ const placementField: GeoJsonPolygon = { type: "Polygon", coordinates: [[[0, 0],
 /** A closed 1 x 1 square whose vertex mean is (x + 0.5, y + 0.5). */
 const square = (x: number, y: number) => [[[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1], [x, y]]];
 const placementZone = (...parts: number[][][][]): GeoJsonMultiPolygon => ({ type: "MultiPolygon", coordinates: parts });
+
+test("whole-field wording starts at 90 percent and never guesses an unknown size", () => {
+  expect(wholeFieldExtent(7.3, "7.2933")).toBe("ทั้งแปลง");
+  expect(wholeFieldExtent(9.9, "10")).toBe("ทั้งแปลง");
+  expect(wholeFieldExtent(9.8, "10")).toBe("เกือบทั้งแปลง");
+  expect(wholeFieldExtent(9, "10")).toBe("เกือบทั้งแปลง");
+  expect(wholeFieldExtent(8.9, "10")).toBeNull();
+  expect(wholeFieldExtent(null, "10")).toBeNull();
+  expect(wholeFieldExtent(1, "")).toBeNull();
+  expect(fieldRai("7.2933")).toBe("7.3 ไร่");
+  expect(fieldRai("0.04")).toBe("ไม่ถึง 0.1 ไร่");
+});
 
 test("zone placement names the side of the field each part sits in", () => {
   expect(zonePlacement(placementField, placementZone(square(4.5, 8)))).toEqual(["ด้านเหนือ"]);
