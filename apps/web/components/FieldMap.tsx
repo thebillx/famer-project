@@ -2,7 +2,7 @@
 
 import maplibregl, { LngLatBounds, Map, Marker } from "maplibre-gl";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { mapStyle } from "../lib/map-style";
+import { mapStyle, startWithCreditsClosed } from "../lib/map-style";
 import type { GeoJsonPolygon } from "../lib/types";
 import { Button } from "./Button";
 import { FormInput } from "./Primitives";
@@ -201,6 +201,7 @@ export function FieldMap({
       return;
     }
     mapReadyRef.current = false;
+    startWithCreditsClosed(map);
     mapRef.current = map;
     const canvas = map.getCanvas();
     const handleContextLost = () => {

@@ -1,4 +1,4 @@
-import type { StyleSpecification } from "maplibre-gl";
+import type { Map, StyleSpecification } from "maplibre-gl";
 
 // Free basemap for the non-commercial demo: EOxCloudless 2025 (a yearly cloud-free
 // Sentinel-2 mosaic, CC BY-NC-SA 4.0, free for non-commercial use with attribution)
@@ -37,4 +37,29 @@ export const SATELLITE_BASEMAP_STYLE: StyleSpecification = {
 
 export function mapStyle(): string | StyleSpecification {
   return process.env.NEXT_PUBLIC_MAP_STYLE_URL || SATELLITE_BASEMAP_STYLE;
+}
+
+/**
+ * The licences need the credits on the map, not open over it. MapLibre opens a compact
+ * credit when its text arrives and closes it on the first drag. The OpenStreetMap
+ * attribution guidelines also allow closing it automatically after five seconds, so the
+ * box goes away by itself and the ⓘ button opens it again on a tap.
+ */
+const CREDITS_OPEN_MS = 5000;
+
+export function startWithCreditsClosed(map: Map) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => { if (timer !== undefined) clearTimeout(timer); timer = undefined; };
+  const arm = () => {
+    const credit = map.getContainer().querySelector(".maplibregl-ctrl-attrib.maplibregl-compact");
+    if (!credit) return;
+    map.off("styledata", arm);
+    map.off("sourcedata", arm);
+    // A person who opens or closes the credits themselves decides from then on.
+    credit.querySelector(".maplibregl-ctrl-attrib-button")?.addEventListener("click", stop, { once: true });
+    timer = setTimeout(() => { timer = undefined; credit.classList.remove("maplibregl-compact-show"); }, CREDITS_OPEN_MS);
+  };
+  map.on("styledata", arm);
+  map.on("sourcedata", arm);
+  map.once("remove", stop);
 }

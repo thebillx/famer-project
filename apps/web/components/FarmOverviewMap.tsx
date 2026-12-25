@@ -9,7 +9,7 @@ import maplibregl, {
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { friendlyRai, interiorPoint, lowestPoint, wholeFieldExtent, type FieldAttention } from "../lib/fieldAttention";
-import { mapStyle } from "../lib/map-style";
+import { mapStyle, startWithCreditsClosed } from "../lib/map-style";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 
 /** Server-measured area inside a field where NDVI fell by at least the change threshold. */
@@ -153,6 +153,7 @@ export function FarmOverviewMap({
         }
       }
     });
+    startWithCreditsClosed(map);
     mapRef.current = map;
     return () => {
       map.remove();
@@ -169,8 +170,10 @@ export function FarmOverviewMap({
     if (!viewport || !credits) return;
     // Distance from the viewport's bottom edge to the top of the visible credits box.
     const update = () => {
-      const box = credits.querySelector<HTMLElement>(".maplibregl-ctrl-attrib") ?? credits;
-      const clearance = viewport.getBoundingClientRect().bottom - box.getBoundingClientRect().top;
+      const box = (credits.querySelector<HTMLElement>(".maplibregl-ctrl-attrib") ?? credits).getBoundingClientRect();
+      // No credits drawn (none yet, or a style without any): keep the legend's own place.
+      if (!box.height) { viewport.style.removeProperty("--map-credits-clearance"); return; }
+      const clearance = Math.min(viewport.clientHeight / 2, viewport.getBoundingClientRect().bottom - box.top);
       if (clearance > 0) viewport.style.setProperty("--map-credits-clearance", `${Math.ceil(clearance)}px`);
     };
     update();
@@ -754,11 +757,9 @@ function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | 
   // The selected mobile sheet moves attribution to the top left; without a sheet it sits along the bottom.
   const credits = compact ? container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect() : null;
   const creditSpace = sheet?.height && credits?.height ? credits.bottom - top + 4 : 0;
-  if (compact) {
-    if (!sheet?.height && credits?.height) bottomSpace = Math.max(bottomSpace, bottom - credits.top);
-    // Two lines of field name hang under the field.
-    bottomSpace += 44;
-  }
+  if (compact && !sheet?.height && credits?.height) bottomSpace = Math.max(bottomSpace, bottom - credits.top);
+  // Two lines of field name hang under the lowest field, above the legend, on every screen.
+  bottomSpace += 44;
   const rightSpace = controls ? frame.right - controls.left + 8 : 0;
   // Persistent padding makes zoom buttons and keyboard zoom use the same visible center.
   map.setPadding({

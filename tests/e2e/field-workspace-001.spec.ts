@@ -966,17 +966,19 @@ test("[mocked-api] true-colour layer loads only on request, keeps its image, and
   const photo = page.getByRole("button", { name: "ภาพจริง", exact: true });
   await photo.click();
   await expect(photo).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("ภาพจริง 22 ส.ค. 2569 · Contains modified Copernicus Sentinel data 2026")).toBeVisible();
+  await expect(page.getByText("ภาพจริง 22 ส.ค. 2569", { exact: true })).toBeVisible();
   expect(calls.preview[after.observation_id]).toBe(1);
+  // The Copernicus credit stays on the map, behind its ⓘ button, not over the image.
+  await expect(map(page).locator(".maplibregl-ctrl-attrib")).toContainText("Contains modified Copernicus Sentinel data 2026");
 
   await page.getByRole("button", { name: "NDVI", exact: true }).click();
   await photo.click();
-  await expect(page.getByText("ภาพจริง 22 ส.ค. 2569 · Contains modified Copernicus Sentinel data 2026")).toBeVisible();
+  await expect(page.getByText("ภาพจริง 22 ส.ค. 2569", { exact: true })).toBeVisible();
   expect(calls.preview[after.observation_id]).toBe(1);
 
   await page.locator(`[data-observation-id="${before.observation_id}"]`).click();
   await expect(page.getByRole("alert").filter({ hasText: "วันนั้นภาพไม่ชัดพอ เช่น มีเมฆบัง" })).toBeVisible();
-  await expect(page.getByText(/^ภาพจริง .* Copernicus Sentinel data/)).toHaveCount(0);
+  await expect(page.getByText(/^ภาพจริง \d/)).toHaveCount(0);
 });
 
 test("[mocked-api] true-colour layer uses the shipped demo photo without asking the provider", async ({ page }) => {
@@ -986,7 +988,7 @@ test("[mocked-api] true-colour layer uses the shipped demo photo without asking 
   const calls = await mockFieldWorkspace(page, { fieldResponse: () => sample, observations: [sampleAfter] });
   await page.goto(`/fields/${field.id}`);
   await page.getByRole("button", { name: "ภาพจริง", exact: true }).click();
-  await expect(page.getByText("ภาพจริง 12 ก.พ. 2568 · Contains modified Copernicus Sentinel data 2025")).toBeVisible();
+  await expect(page.getByText("ภาพจริง 12 ก.พ. 2568", { exact: true })).toBeVisible();
   expect(calls.preview).toEqual({});
 });
 
@@ -1092,10 +1094,14 @@ test("[mocked-api] field and observation response identity mismatches fail close
 /** Floating overlays on the field map must never sit on top of each other, at any width. */
 async function overlappingOverlays(page: import("@playwright/test").Page) {
   return page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').evaluate((canvas) => {
-    const overlays = [...canvas.children].filter((el) => {
+    // The map itself is the base layer; of its contents only the open credits float over it.
+    const credits = canvas.querySelector(".maplibregl-ctrl-attrib");
+    const candidates = [...canvas.children].filter((el) => !el.classList.contains("maplibregl-map"));
+    if (credits) candidates.push(credits);
+    const overlays = candidates.filter((el) => {
       const style = getComputedStyle(el);
       const box = el.getBoundingClientRect();
-      return style.position === "absolute" && style.display !== "none" && box.width > 4 && box.height > 4
+      return (style.position === "absolute" || el === credits) && style.display !== "none" && box.width > 4 && box.height > 4
         && (el as HTMLElement).innerText.trim().length > 0;
     });
     const hits: string[] = [];
@@ -1139,6 +1145,11 @@ test("[mocked-api] NDVI legend never shares the mobile map bottom with a quality
     await page.locator(`[data-observation-id="${observation.observation_id}"]`).click();
     await expect(page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').getByText(/ภาพวันที่เลือก|ยังยืนยันขอบเขต/)).toBeVisible();
     expect(await overlappingOverlays(page)).toEqual([]);
+    // The note stays in the lower half of the map, above any open credits, never pushed off it.
+    const mapBox = (await map(page).boundingBox())!;
+    const noteBox = (await page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').getByText(/ภาพวันที่เลือก|ยังยืนยันขอบเขต/).boundingBox())!;
+    expect(noteBox.y).toBeGreaterThan(mapBox.y + mapBox.height / 2);
+    expect(noteBox.y + noteBox.height).toBeLessThanOrEqual(mapBox.y + mapBox.height);
   }
 });
 
