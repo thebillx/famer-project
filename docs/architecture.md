@@ -68,6 +68,26 @@ Refresh-session strategy is database-backed. `refresh_sessions` stores token has
 
 Tenant-safe repositories must scope directly by `organization_id` and active membership before returning records. They must not fetch a tenant-owned entity by ID first and authorize afterward when a scoped query is possible.
 
+## Scheduled field refresh (ADR-0016)
+
+- `python -m apps.api.agriscope_api.jobs.refresh_fields` runs once per day from the
+  deployment's own scheduler. It is a one-shot process, not a web worker.
+- A session advisory lock allows one run at a time; a second run exits as
+  `skipped_locked`.
+- Each run picks at most `REFRESH_MAX_FIELDS_PER_RUN` active fields, oldest check
+  first, and never the demo organization (`DEMO_ORGANIZATION_SLUG`).
+- Each field gets its own short transaction: re-check status, search the catalog,
+  record the image idempotently, and warm the NDVI cache for the latest two
+  eligible images that have none.
+- Images that cannot be measured are retried at most `REFRESH_MAX_WARM_ATTEMPTS` times.
+- Outcomes go to `field_refresh_state`. Logs name the actor `system:scheduled-refresh`;
+  the farm owner is only the tenant scope key.
+- Every CDSE processing request, from the job or a user, first reserves one unit in
+  `provider_usage_daily`. Past `CDSE_DAILY_HARD_LIMIT_REQUESTS` the request is refused
+  before CDSE is called: users see `provider_quota_exhausted` (503) and the job
+  stops. Cached results stay readable.
+- The job creates no alerts and makes no diagnosis.
+
 ## Production deployment shape
 
 - Reverse proxy terminates TLS and applies security headers.

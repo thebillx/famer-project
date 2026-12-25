@@ -16,6 +16,7 @@ LINEAGE_MIGRATION = pathlib.Path("apps/api/migrations/versions/20260908_0007_obs
 HISTORY_RECEIPT_MIGRATION = pathlib.Path(
     "apps/api/migrations/versions/20260926_0008_history_receipts.py"
 )
+REFRESH_MIGRATION = pathlib.Path("apps/api/migrations/versions/20261226_0009_scheduled_refresh.py")
 
 
 class MigrationContractTests(unittest.TestCase):
@@ -110,6 +111,23 @@ class MigrationContractTests(unittest.TestCase):
         self.assertIn("status = 'COMPLETED'", text)
         self.assertNotIn("field_backfill_jobs", text)
         self.assertNotIn("field_geometry_versions", text)
+
+    def test_scheduled_refresh_migration_is_tenant_bound_with_a_deployment_counter(self):
+        text = REFRESH_MIGRATION.read_text()
+        module = ast.parse(text)
+        functions = {node.name for node in module.body if isinstance(node, ast.FunctionDef)}
+        self.assertEqual(functions & {"upgrade", "downgrade"}, {"upgrade", "downgrade"})
+        self.assertIn('revision = "20261226_0009"', text)
+        self.assertIn('down_revision = "20260926_0008"', text)
+        self.assertIn('"field_refresh_state"', text)
+        self.assertIn("fk_field_refresh_state_field_organization", text)
+        self.assertIn('"provider_usage_daily"', text)
+        self.assertIn('"usage_date", "provider", "kind"', text)
+        self.assertIn("kind IN ('processing', 'catalog')", text)
+        # The usage counter is deployment-level and never carries tenant data.
+        usage_table = text[text.index('"provider_usage_daily"'):]
+        self.assertNotIn("organization_id", usage_table[:usage_table.index("def downgrade")])
+        self.assertNotIn("api_usage_daily", text)
 
 
 if __name__ == "__main__":

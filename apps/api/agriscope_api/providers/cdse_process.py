@@ -103,6 +103,8 @@ StatisticsSender = Callable[
     [str, dict[str, Any], str, int],
     Awaitable[tuple[int, dict[str, Any]]],
 ]
+# Reserves one processing request against the daily cap, or raises CdseProcessQuotaExhausted.
+RequestReserver = Callable[[], Awaitable[None]]
 
 
 class CdseProcessError(Exception):
@@ -127,6 +129,13 @@ class CdseProcessRequestTooLarge(CdseProcessError):
 
 class CdseProcessMalformedResponse(CdseProcessUnavailable):
     """The provider response is unsafe to return."""
+
+
+class CdseProcessQuotaExhausted(CdseProcessError):
+    """The deployment's daily processing cap is reached; CDSE was not called (ADR-0016).
+
+    Not a CdseProcessUnavailable: it must surface as its own error, not a provider outage.
+    """
 
 
 @dataclass(frozen=True)
@@ -192,6 +201,7 @@ class CdseProcessClient:
         send_process: ProcessSender | None = None,
         send_statistics: StatisticsSender | None = None,
         clock: Callable[[], float] = time.monotonic,
+        reserve_request: RequestReserver | None = None,
     ) -> None:
         self.client_id = client_id
         self.client_secret = client_secret
@@ -205,6 +215,7 @@ class CdseProcessClient:
         self._send_process = send_process
         self._send_statistics = send_statistics
         self._clock = clock
+        self._reserve_request = reserve_request
         self._token: str | None = None
         self._token_expires_at = 0.0
         self._token_lock = asyncio.Lock()
@@ -545,6 +556,9 @@ class CdseProcessClient:
         payload: dict[str, Any],
         access_token: str,
     ) -> tuple[int, str, bytes]:
+        # Every processing request, retries included, is reserved before it can reach CDSE.
+        if self._reserve_request is not None:
+            await self._reserve_request()
         if self._send_process is not None:
             return await self._send_process(
                 self.process_url,
@@ -578,6 +592,8 @@ class CdseProcessClient:
         payload: dict[str, Any],
         access_token: str,
     ) -> tuple[int, dict[str, Any]]:
+        if self._reserve_request is not None:
+            await self._reserve_request()
         if self._send_statistics is not None:
             status_code, body = await self._send_statistics(
                 self.statistics_url,

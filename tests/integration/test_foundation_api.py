@@ -40,6 +40,7 @@ from apps.api.agriscope_api.providers.cdse_process import (
     CdseContextPreview,
     CdseNdviSummary,
     CdseNdviRaster,
+    CdseProcessUnavailable,
     CdseTrueColorPreview,
     context_frame,
 )
@@ -176,7 +177,7 @@ def _truncate_application_tables() -> None:
     with _connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "TRUNCATE field_backfill_receipts, field_ndvi_snapshots, field_observation_analyses, field_acquisitions, fields, farms, refresh_sessions, memberships, organizations, users"
+                "TRUNCATE provider_usage_daily, field_refresh_state, field_backfill_receipts, field_ndvi_snapshots, field_observation_analyses, field_acquisitions, fields, farms, refresh_sessions, memberships, organizations, users"
             )
 
 
@@ -2864,3 +2865,362 @@ def test_real_cached_demo_reuses_real_sentinel_analysis_without_provider_calls(
     assert change.status_code == 200, change.text
     assert change.json()["status"] == "USABLE"
     assert change.json()["changed_area_rai"] > 0
+
+
+def _seed_two_observations(field: dict) -> list[str]:
+    ids = []
+    with _connect() as conn:
+        with conn.cursor() as cur:
+            for suffix, acquired_at in (("Q1", datetime(2026, 8, 17, 3, tzinfo=UTC)), ("Q2", datetime(2026, 8, 22, 3, tzinfo=UTC))):
+                cur.execute("""
+                    INSERT INTO field_acquisitions
+                      (field_id, organization_id, provider, collection, provider_item_id,
+                       acquired_at, cloud_cover_percent, search_status, searched_at, provider_metadata)
+                    VALUES (%s,%s,%s,%s,%s,%s,5.0,'available',now(),%s::jsonb)
+                    RETURNING id
+                """, (field["id"], field["organization_id"], CDSE_STAC_PROVIDER,
+                    SENTINEL_2_L2A_COLLECTION, f"S2_{suffix}", acquired_at,
+                    json.dumps({"geometry_hash": geometry_fingerprint(field["geometry"])})))
+                ids.append(str(cur.fetchone()[0]))
+    return ids
+
+
+def _processing_count() -> int:
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT request_count FROM provider_usage_daily WHERE provider = 'cdse' AND kind = 'processing'"
+        ).fetchone()
+    return 0 if row is None else row[0]
+
+
+def test_processing_quota_stops_new_work_without_refunds_and_keeps_cached_reads(client: TestClient):
+    from dataclasses import replace
+
+    from apps.api.agriscope_api.services.provider_usage import ProviderUsageGuard
+
+    registered = _register(client, "quota-owner@example.com")
+    farm = _create_farm(client, registered["organization"]["id"])
+    field = _create_field(client, farm["id"], "Q01")
+    first_id, second_id = _seed_two_observations(field)
+    guard = ProviderUsageGuard(client.app.state.session_factory,
+        replace(client.app.state.settings, cdse_daily_hard_limit_requests=3))
+
+    class ReservingProvider(FakeProcessProvider):
+        """Reserves each processing request first, as CdseProcessClient does."""
+
+        async def summarize_ndvi(self, geometry, *, acquired_at, exact_observation=False):
+            await guard.reserve_processing()
+            return await super().summarize_ndvi(geometry, acquired_at=acquired_at)
+
+        async def render_ndvi_raster(self, geometry, *, acquired_at):
+            await guard.reserve_processing()
+            return await super().render_ndvi_raster(geometry, acquired_at=acquired_at)
+
+    provider = ReservingProvider()
+    client.app.state.cdse_process_provider = provider
+    first_path = f"/api/v1/fields/{field['id']}/observations/{first_id}/ndvi-summary"
+    second_path = f"/api/v1/fields/{field['id']}/observations/{second_id}/ndvi-summary"
+
+    assert client.get(first_path).status_code == 200
+    assert _processing_count() == 2
+
+    # The third request fits, the fourth does not: the analysis fails part-way and the
+    # reservation it already made is not refunded.
+    exhausted = client.get(second_path)
+    assert exhausted.status_code == 503, exhausted.text
+    assert exhausted.json()["error"]["code"] == "provider_quota_exhausted"
+    assert _processing_count() == 3
+    with _connect() as conn:
+        cached = conn.execute(
+            "SELECT count(*) FROM field_observation_analyses WHERE observation_id = %s", (second_id,)
+        ).fetchone()[0]
+    assert cached == 0
+
+    # Cached results stay readable at the cap and spend nothing.
+    calls_before = len(provider.summary_calls)
+    cached_read = client.get(first_path)
+    assert cached_read.status_code == 200
+    assert len(provider.summary_calls) == calls_before
+    again = client.get(second_path)
+    assert again.status_code == 503
+    assert again.json()["error"]["code"] == "provider_quota_exhausted"
+    assert _processing_count() == 3
+
+
+def test_concurrent_reservations_never_pass_the_hard_limit():
+    import asyncio
+    from dataclasses import replace
+
+    from apps.api.agriscope_api.core.config import load_settings
+    from apps.api.agriscope_api.db.session import create_engine, create_session_factory
+    from apps.api.agriscope_api.providers.cdse_process import CdseProcessQuotaExhausted
+    from apps.api.agriscope_api.services.provider_usage import ProviderUsageGuard
+
+    async def run() -> list[object]:
+        settings = replace(load_settings(), cdse_daily_hard_limit_requests=5)
+        engine = create_engine(settings)
+        try:
+            guard = ProviderUsageGuard(create_session_factory(engine), settings)
+            await guard.record_catalog()
+            return await asyncio.gather(*(guard.reserve_processing() for _ in range(25)), return_exceptions=True)
+        finally:
+            await engine.dispose()
+
+    results = asyncio.run(run())
+    assert sum(result is None for result in results) == 5
+    assert all(isinstance(result, CdseProcessQuotaExhausted) for result in results if result is not None)
+    assert _processing_count() == 5
+    with _connect() as conn:
+        catalog = conn.execute(
+            "SELECT request_count FROM provider_usage_daily WHERE provider = 'cdse' AND kind = 'catalog'"
+        ).fetchone()[0]
+    assert catalog == 1
+
+
+# --- ADR-0016 scheduled refresh -------------------------------------------------------
+
+class _JobStac:
+    """A catalog that returns one fixed item (or none), counting searches."""
+
+    def __init__(self, item_id: str | None = "S2B_MSIL2A_20260820T034541_JOB",
+        acquired_at: datetime = datetime(2026, 8, 20, 3, 45, 41, tzinfo=UTC)) -> None:
+        self.item_id = item_id
+        self.acquired_at = acquired_at
+        self.calls = 0
+
+    async def search_latest(self, geometry, *, now=None):
+        self.calls += 1
+        searched_at = now or datetime.now(UTC)
+        if self.item_id is None:
+            return CdseStacSearchResult(item=None, searched_at=searched_at)
+        return CdseStacSearchResult(item=CdseStacItem(provider=CDSE_STAC_PROVIDER,
+            collection=SENTINEL_2_L2A_COLLECTION, item_id=self.item_id,
+            acquired_at=self.acquired_at, cloud_cover_percent=5.0), searched_at=searched_at)
+
+
+class _RateLimitedStac:
+    async def search_latest(self, geometry, *, now=None):
+        from apps.api.agriscope_api.providers.cdse_stac import CdseStacRateLimited
+
+        raise CdseStacRateLimited("fixture rate limited")
+
+
+class _UnmeasurableProcess(FakeProcessProvider):
+    async def summarize_ndvi(self, geometry, *, acquired_at, exact_observation=False):
+        self.summary_calls.append((geometry, acquired_at))
+        return CdseNdviSummary(mean=0.5, minimum=0.1, maximum=0.9, standard_deviation=0.05,
+            sample_count=100, valid_sample_count=10, valid_pixel_ratio=0.1)
+
+
+class _QuotaProcess(FakeProcessProvider):
+    async def summarize_ndvi(self, geometry, *, acquired_at, exact_observation=False):
+        from apps.api.agriscope_api.providers.cdse_process import CdseProcessQuotaExhausted
+
+        self.summary_calls.append((geometry, acquired_at))
+        raise CdseProcessQuotaExhausted("daily cdse processing cap reached")
+
+
+class _OutageProcess(FakeProcessProvider):
+    async def summarize_ndvi(self, geometry, *, acquired_at, exact_observation=False):
+        self.summary_calls.append((geometry, acquired_at))
+        raise CdseProcessUnavailable("fixture outage")
+
+
+def _run_refresh(stac, process, **overrides):
+    import asyncio
+    from dataclasses import replace
+
+    from apps.api.agriscope_api.core.config import load_settings
+    from apps.api.agriscope_api.db.session import create_engine, create_session_factory
+    from apps.api.agriscope_api.jobs.refresh_fields import RefreshJob
+    from apps.api.agriscope_api.services.provider_usage import ProviderUsageGuard
+
+    async def run():
+        settings = replace(load_settings(), **{"cdse_client_id": "fixture-id",
+            "cdse_client_secret": "fixture-secret", "refresh_field_delay_seconds": 0, **overrides})
+        engine = create_engine(settings)
+        try:
+            factory = create_session_factory(engine)
+            job = RefreshJob(engine=engine, session_factory=factory, settings=settings,
+                stac_provider=stac, process_provider=process, guard=ProviderUsageGuard(factory, settings))
+            return await job.run()
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
+
+
+def _refresh_state(field_id: str):
+    with _connect() as conn:
+        return conn.execute(
+            "SELECT last_outcome, consecutive_failures, warm_failures FROM field_refresh_state WHERE field_id = %s",
+            (field_id,),
+        ).fetchone()
+
+
+def _count(sql: str, *params) -> int:
+    with _connect() as conn:
+        return conn.execute(sql, params).fetchone()[0]
+
+
+def test_scheduled_refresh_discovers_warms_and_converges(client: TestClient):
+    registered = _register(client, "refresh-owner@example.com")
+    field = _create_field(client, _create_farm(client, registered["organization"]["id"])["id"], "R01")
+    stac, process = _JobStac(), FakeProcessProvider()
+
+    first = _run_refresh(stac, process)
+    assert (first.status, first.fields_checked, first.warmed) == ("completed", 1, 1)
+    assert (first.outcomes, first.discovered) == ({"new_image": 1}, 1)
+    assert _refresh_state(field["id"]) == ("new_image", 0, {})
+    assert _count("SELECT count(*) FROM field_acquisitions WHERE field_id = %s", field["id"]) == 1
+    assert _count("SELECT count(*) FROM field_observation_analyses WHERE field_id = %s", field["id"]) == 1
+    # The cached analysis now feeds the farm overview without anyone opening the field.
+    overview = client.get(f"/api/v1/farms/{field['farm_id']}/inspection-overview")
+    assert overview.status_code == 200, overview.text
+
+    second = _run_refresh(stac, process)
+    assert (second.outcomes, second.warmed) == ({"no_new_image": 1}, 0)
+    assert _count("SELECT count(*) FROM field_acquisitions WHERE field_id = %s", field["id"]) == 1
+    assert _count("SELECT count(*) FROM field_observation_analyses WHERE field_id = %s", field["id"]) == 1
+    assert len(process.summary_calls) == 1
+    assert _count("SELECT request_count FROM provider_usage_daily WHERE kind = 'catalog'") == 2
+
+
+def test_scheduled_refresh_warms_an_image_left_by_a_failed_run(client: TestClient):
+    registered = _register(client, "refresh-retry@example.com")
+    field = _create_field(client, _create_farm(client, registered["organization"]["id"])["id"], "R02")
+    stac = _JobStac()
+
+    failed = _run_refresh(stac, _OutageProcess())
+    assert failed.outcomes == {"provider_unavailable": 1}
+    assert _refresh_state(field["id"])[:2] == ("provider_unavailable", 1)
+    assert _count("SELECT count(*) FROM field_observation_analyses WHERE field_id = %s", field["id"]) == 0
+
+    recovered = _run_refresh(stac, FakeProcessProvider())
+    assert (recovered.outcomes, recovered.warmed) == ({"no_new_image": 1}, 1)
+    assert _refresh_state(field["id"])[:2] == ("no_new_image", 0)
+
+
+def test_scheduled_refresh_caps_unmeasurable_warm_attempts_and_caches_nothing(client: TestClient):
+    registered = _register(client, "refresh-cloudy@example.com")
+    field = _create_field(client, _create_farm(client, registered["organization"]["id"])["id"], "R03")
+    stac, process = _JobStac(), _UnmeasurableProcess()
+
+    for _ in range(4):
+        summary = _run_refresh(stac, process, refresh_max_warm_attempts=3)
+        assert summary.warmed == 0
+    assert len(process.summary_calls) == 3
+    assert list(_refresh_state(field["id"])[2].values()) == [3]
+    assert _count("SELECT count(*) FROM field_observation_analyses WHERE field_id = %s", field["id"]) == 0
+    # Never presented as measured or normal: the observation is not analysis-ready.
+    history = client.get(f"/api/v1/fields/{field['id']}/observations").json()
+    assert [item["analysis_ready"] for item in history] == [False]
+
+
+def test_scheduled_refresh_caps_each_unmeasurable_image_separately(client: TestClient):
+    registered = _register(client, "refresh-two-cloudy@example.com")
+    field = _create_field(client, _create_farm(client, registered["organization"]["id"])["id"], "R05")
+    older_id, newer_id = _seed_two_observations(field)
+    process = _UnmeasurableProcess()
+
+    # Both images fail every run; each is tried exactly the cap, not reset by the other.
+    for _ in range(5):
+        _run_refresh(_JobStac(item_id=None), process, refresh_max_warm_attempts=3)
+    tried = [acquired_at for _, acquired_at in process.summary_calls]
+    assert len(tried) == 6
+    assert len(set(tried)) == 2 and all(tried.count(day) == 3 for day in set(tried))
+    assert _refresh_state(field["id"])[2] == {older_id: 3, newer_id: 3}
+
+    # A newer image that also fails pushes the oldest out of the latest two; the capped
+    # image still in the window stays capped and is not retried.
+    calls_before = len(process.summary_calls)
+    _run_refresh(_JobStac(acquired_at=datetime(2026, 8, 27, 3, tzinfo=UTC)), process, refresh_max_warm_attempts=3)
+    new_calls = process.summary_calls[calls_before:]
+    assert [acquired_at.day for _, acquired_at in new_calls] == [27]
+    state = _refresh_state(field["id"])[2]
+    assert state[newer_id] == 3 and older_id not in state and sorted(state.values()) == [1, 3]
+    assert _count("SELECT count(*) FROM field_observation_analyses WHERE field_id = %s", field["id"]) == 0
+
+
+def test_scheduled_refresh_never_warms_a_geometry_mismatch(client: TestClient):
+    registered = _register(client, "refresh-geometry@example.com")
+    field = _create_field(client, _create_farm(client, registered["organization"]["id"])["id"], "R04")
+    with _connect() as conn:
+        conn.execute("""
+            INSERT INTO field_acquisitions (field_id, organization_id, provider, collection, provider_item_id,
+              acquired_at, cloud_cover_percent, search_status, searched_at, provider_metadata)
+            VALUES (%s,%s,%s,%s,'S2_OLD_SHAPE',%s,5.0,'available',now(),%s::jsonb)
+        """, (field["id"], field["organization_id"], CDSE_STAC_PROVIDER, SENTINEL_2_L2A_COLLECTION,
+            datetime(2026, 8, 10, 3, tzinfo=UTC), json.dumps({"geometry_hash": "0" * 64})))
+    process = FakeProcessProvider()
+
+    summary = _run_refresh(_JobStac(item_id=None), process)
+    assert (summary.outcomes, summary.warmed) == ({"no_data": 1}, 0)
+    assert process.summary_calls == []
+
+
+def test_scheduled_refresh_selects_only_active_non_demo_fields_in_scope(client: TestClient):
+    owners, fields = [], []
+    for index in range(4):
+        # Registering signs the client in as that owner, so each farm is made right after.
+        owner = _register(client, f"refresh-scope-{index}@example.com")
+        owners.append(owner)
+        fields.append(_create_field(client, _create_farm(client, owner["organization"]["id"])["id"], f"S{index}"))
+    with _connect() as conn:
+        conn.execute("UPDATE organizations SET slug = 'agriscope-demo' WHERE id = %s", (owners[1]["organization"]["id"],))
+        conn.execute("UPDATE organizations SET status = 'suspended' WHERE id = %s", (owners[2]["organization"]["id"],))
+        conn.execute("UPDATE fields SET status = 'archived' WHERE id = %s", (fields[3]["id"],))
+    process = FakeProcessProvider()
+
+    summary = _run_refresh(_JobStac(), process)
+    assert summary.fields_checked == 1
+    assert _refresh_state(fields[0]["id"])[0] == "new_image"
+    for skipped in fields[1:]:
+        assert _refresh_state(skipped["id"]) is None
+        assert _count("SELECT count(*) FROM field_acquisitions WHERE field_id = %s", skipped["id"]) == 0
+    # Each written row stays in its own organization.
+    assert _count("""
+        SELECT count(*) FROM field_acquisitions a JOIN fields f ON f.id = a.field_id
+        WHERE a.organization_id <> f.organization_id
+    """) == 0
+
+
+def test_scheduled_refresh_stops_on_quota_rate_limit_and_repeated_outages(client: TestClient):
+    owner = _register(client, "refresh-stop@example.com")
+    farm = _create_farm(client, owner["organization"]["id"])
+    for name in ("T1", "T2", "T3"):
+        _create_field(client, farm["id"], name)
+
+    quota = _run_refresh(_JobStac(), _QuotaProcess())
+    assert (quota.fields_checked, quota.stopped_reason) == (1, "quota_stopped")
+    assert quota.outcomes == {"quota_stopped": 1}
+
+    limited = _run_refresh(_RateLimitedStac(), FakeProcessProvider())
+    assert (limited.fields_checked, limited.stopped_reason) == (1, "provider_rate_limited")
+
+    outages = _run_refresh(FakeUnavailableProvider(), FakeProcessProvider(),
+        refresh_max_consecutive_provider_failures=2)
+    assert (outages.fields_checked, outages.stopped_reason) == (2, "consecutive_provider_failures")
+
+
+def test_scheduled_refresh_without_credentials_discovers_but_does_not_process(client: TestClient):
+    owner = _register(client, "refresh-nocreds@example.com")
+    field = _create_field(client, _create_farm(client, owner["organization"]["id"])["id"], "U1")
+    process = FakeProcessProvider()
+
+    summary = _run_refresh(_JobStac(), process, cdse_client_id="", cdse_client_secret="")
+    assert summary.outcomes == {"processing_unconfigured": 1}
+    assert _count("SELECT count(*) FROM field_acquisitions WHERE field_id = %s", field["id"]) == 1
+    assert process.summary_calls == []
+
+
+def test_scheduled_refresh_lock_blocks_a_second_concurrent_run(client: TestClient):
+    owner = _register(client, "refresh-lock@example.com")
+    _create_field(client, _create_farm(client, owner["organization"]["id"])["id"], "L1")
+    stac = _JobStac()
+    with _connect() as holder:
+        holder.execute("SELECT pg_advisory_lock(hashtext('agriscope.scheduled_field_refresh'))")
+        blocked = _run_refresh(stac, FakeProcessProvider())
+        holder.execute("SELECT pg_advisory_unlock(hashtext('agriscope.scheduled_field_refresh'))")
+    assert (blocked.status, blocked.fields_checked, stac.calls) == ("skipped_locked", 0, 0)
+    assert _run_refresh(stac, FakeProcessProvider()).status == "completed"

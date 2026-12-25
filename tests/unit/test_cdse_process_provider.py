@@ -16,6 +16,7 @@ from apps.api.agriscope_api.providers.cdse_process import (
     CdseProcessClient,
     CdseProcessMalformedResponse,
     CdseProcessNoData,
+    CdseProcessQuotaExhausted,
     CdseProcessRateLimited,
     CdseProcessRequestTooLarge,
     CdseProcessUnavailable,
@@ -203,6 +204,69 @@ class CdseProcessClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(process_tokens, ["private-token", "private-token"])
         self.assertEqual(first.valid_pixel_ratio, 1.0)
         self.assertEqual(second.image_png, first.image_png)
+
+    async def test_every_processing_request_is_reserved_first_including_the_token_retry(self):
+        events: list[str] = []
+
+        async def reserve():
+            events.append("reserve")
+
+        async def send_token(_url, _form, _timeout):
+            return 200, {"access_token": f"token-{len(events)}", "expires_in": 3600}
+
+        async def send_process(_url, _payload, _token, _timeout):
+            events.append("process")
+            return (401, "application/json", b"{}") if events.count("process") == 1 else (200, "image/png", png_with_valid_pixels(4))
+
+        async def send_statistics(_url, _payload, _token, _timeout):
+            events.append("statistics")
+            return 200, ndvi_response()
+
+        client = CdseProcessClient(
+            client_id="client-id", client_secret="client-secret",
+            token_url="https://identity.example.test/token",
+            process_url="https://process.example.test/process/v1",
+            timeout_seconds=15, max_cloud_cover_percent=80.0,
+            send_token=send_token, send_process=send_process, send_statistics=send_statistics,
+            clock=lambda: 100.0, reserve_request=reserve,
+        )
+        await client.render_true_color(GEOMETRY, acquired_at=ACQUIRED_AT)
+        await client.summarize_ndvi(GEOMETRY, acquired_at=ACQUIRED_AT)
+
+        self.assertEqual(events, ["reserve", "process", "reserve", "process", "reserve", "statistics"])
+
+    async def test_reached_quota_stops_before_any_provider_request(self):
+        sent: list[str] = []
+
+        async def reserve():
+            raise CdseProcessQuotaExhausted("daily cdse processing cap reached")
+
+        async def send_token(_url, _form, _timeout):
+            return 200, {"access_token": "token", "expires_in": 3600}
+
+        async def send_process(_url, _payload, _token, _timeout):
+            sent.append("process")
+            return 200, "image/png", png_with_valid_pixels(4)
+
+        async def send_statistics(_url, _payload, _token, _timeout):
+            sent.append("statistics")
+            return 200, ndvi_response()
+
+        client = CdseProcessClient(
+            client_id="client-id", client_secret="client-secret",
+            token_url="https://identity.example.test/token",
+            process_url="https://process.example.test/process/v1",
+            timeout_seconds=15, max_cloud_cover_percent=80.0,
+            send_token=send_token, send_process=send_process, send_statistics=send_statistics,
+            clock=lambda: 100.0, reserve_request=reserve,
+        )
+        with self.assertRaises(CdseProcessQuotaExhausted):
+            await client.render_true_color(GEOMETRY, acquired_at=ACQUIRED_AT)
+        with self.assertRaises(CdseProcessQuotaExhausted):
+            await client.summarize_ndvi(GEOMETRY, acquired_at=ACQUIRED_AT)
+        self.assertEqual(sent, [])
+        # A cap is not a provider outage, so it never reads as "temporarily unavailable".
+        self.assertFalse(issubclass(CdseProcessQuotaExhausted, CdseProcessUnavailable))
 
     async def test_process_401_gets_exactly_one_fresh_token_attempt(self):
         token_calls = 0

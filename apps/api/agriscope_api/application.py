@@ -67,17 +67,6 @@ def create_app():
         window_seconds=settings.rate_limit_window_seconds,
         max_entries=settings.rate_limit_max_entries,
     )
-    from apps.api.agriscope_api.providers.cdse_process import CdseProcessClient
-
-    app.state.cdse_process_provider = CdseProcessClient(
-        client_id=settings.cdse_client_id,
-        client_secret=settings.cdse_client_secret,
-        token_url=settings.cdse_token_url,
-        process_url=settings.cdse_process_url,
-        statistics_url=settings.cdse_statistical_url,
-        timeout_seconds=settings.satellite_search_timeout_seconds,
-        max_cloud_cover_percent=settings.satellite_max_cloud_cover_percent,
-    )
 
     from fastapi.middleware.cors import CORSMiddleware
 
@@ -94,6 +83,22 @@ def create_app():
 
     app.state.db_engine = create_engine(settings)
     app.state.session_factory = create_session_factory(app.state.db_engine)
+
+    from apps.api.agriscope_api.providers.cdse_process import CdseProcessClient, CdseProcessQuotaExhausted
+    from apps.api.agriscope_api.services.provider_usage import ProviderUsageGuard
+
+    # Every processing request from any route is reserved against the daily cap (ADR-0016).
+    app.state.provider_usage_guard = ProviderUsageGuard(app.state.session_factory, settings)
+    app.state.cdse_process_provider = CdseProcessClient(
+        client_id=settings.cdse_client_id,
+        client_secret=settings.cdse_client_secret,
+        token_url=settings.cdse_token_url,
+        process_url=settings.cdse_process_url,
+        statistics_url=settings.cdse_statistical_url,
+        timeout_seconds=settings.satellite_search_timeout_seconds,
+        max_cloud_cover_percent=settings.satellite_max_cloud_cover_percent,
+        reserve_request=app.state.provider_usage_guard.reserve_processing,
+    )
 
     @app.on_event("shutdown")
     async def shutdown_database() -> None:
@@ -119,6 +124,13 @@ def create_app():
         return JSONResponse(
             status_code=exc.status_code, content=error.to_response(), headers=headers
         )
+
+    @app.exception_handler(CdseProcessQuotaExhausted)
+    async def quota_exhausted_handler(request: Request, exc: CdseProcessQuotaExhausted):
+        # Cached results stay readable; only new processing stops until the next UTC day.
+        request_id = getattr(request.state, "request_id", get_or_create_request_id({}))
+        error = ApiError("provider_quota_exhausted", "Daily satellite processing quota is used up", request_id)
+        return JSONResponse(status_code=503, content=error.to_response())
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
