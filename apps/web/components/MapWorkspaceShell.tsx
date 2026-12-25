@@ -26,7 +26,7 @@ export function MapWorkspaceShell({
         </nav>
         <div className={styles.account}>
           <span role="status" aria-label={`บัญชีที่กำลังใช้งาน ${accountLabel}`}>{accountLabel}</span>
-          {showAccountSwitch ? <Link href="/login" aria-label="เปลี่ยนบัญชี">เปลี่ยนบัญชี</Link> : null}
+          {showAccountSwitch ? <Link href="/login?mode=login" aria-label="เปลี่ยนบัญชี">เปลี่ยนบัญชี</Link> : null}
         </div>
       </header>
       <main id="main-content" className={styles.main} tabIndex={-1}>{children}</main>

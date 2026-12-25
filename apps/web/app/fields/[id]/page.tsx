@@ -33,7 +33,7 @@ export default function FieldWorkspacePage() {
     queryClient.removeQueries({ predicate: (query) => PROTECTED_QUERY_ROOTS.has(String(query.queryKey[0])) });
   }, [queryClient, terminal]);
 
-  if (terminal) return <MapWorkspaceShell><div className="p-8 text-center" role="alert"><h1>เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง</h1><p>ระบบซ่อนข้อมูลแปลงไว้จนกว่าจะเข้าสู่ระบบด้วยบัญชีที่มีสิทธิ์อีกครั้ง</p><Link href="/login">ไปหน้าเข้าสู่ระบบ</Link></div></MapWorkspaceShell>;
+  if (terminal) return <MapWorkspaceShell><div className="p-8 text-center" role="alert"><h1>เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง</h1><p>ระบบซ่อนข้อมูลแปลงไว้จนกว่าจะเข้าสู่ระบบด้วยบัญชีที่มีสิทธิ์อีกครั้ง</p><Link href="/login?mode=login">ไปหน้าเข้าสู่ระบบ</Link></div></MapWorkspaceShell>;
   if (identity.isPending || identity.isFetching) return <MapWorkspaceShell><div className="p-8" role="status" aria-busy="true">กำลังตรวจสอบบัญชี…</div></MapWorkspaceShell>;
   if (identity.isError) return <MapWorkspaceShell><div className="p-8" role="alert">ตรวจสอบบัญชีไม่สำเร็จ กรุณาลองใหม่อีกครั้ง</div></MapWorkspaceShell>;
   if (field.isPending || history.isPending) return <MapWorkspaceShell><div className="p-8" role="status" aria-busy="true">กำลังโหลดพื้นที่ทำงานแปลง…</div></MapWorkspaceShell>;

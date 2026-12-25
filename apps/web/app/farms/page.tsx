@@ -179,7 +179,7 @@ export default function FarmsPage() {
             role="alert"
             title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง"
             description="ข้อมูลพื้นที่ทำงานถูกซ่อนแล้วเพื่อป้องกันการแสดงข้อมูลจากบัญชีก่อนหน้า"
-            action={<Link href="/login" className={buttonClassName()}>ไปหน้าเข้าสู่ระบบ</Link>}
+            action={<Link href="/login?mode=login" className={buttonClassName()}>ไปหน้าเข้าสู่ระบบ</Link>}
           />
         ) : null}
 
