@@ -439,7 +439,7 @@ for (const target of pages) {
   }
 }
 
-test("[visual-audit] the scan itself reports a planted overlap, covered credit, fake back link and overflow", async ({ page }) => {
+test("[visual-audit] the scan itself reports every planted defect kind", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 768 });
   await mockApi(page, true);
   await page.goto(`/farms/${farm.id}`);
@@ -452,10 +452,27 @@ test("[visual-audit] the scan itself reports a planted overlap, covered credit, 
       document.body.append(el);
       return el;
     };
-    // Plant the fake back link first: it shifts layout, and the credit cover must use final positions.
+    // Plant in-flow elements first: they shift layout, and the covers below must use final positions.
+    const main = document.querySelector("main")!;
     const fake = document.createElement("p");
     fake.textContent = "← กลับแบบกดไม่ได้";
-    document.querySelector("main")!.prepend(fake);
+    // A real back link on its own top layer (the map would otherwise cover it), with a cover laid
+    // over it inside the same wrapper, so only the planted cover can hide it.
+    const backWrap = document.createElement("div");
+    backWrap.style.cssText = "position:fixed;left:20px;top:300px;z-index:2147483647;background:#fff";
+    const back = document.createElement("a");
+    back.href = "#";
+    back.textContent = "← กลับแบบโดนบัง";
+    back.style.cssText = "display:inline-block;padding:8px";
+    const backCover = document.createElement("span");
+    backCover.textContent = "บังลิงก์";
+    backCover.style.cssText = "position:absolute;inset:0;z-index:1;background:#fff";
+    backWrap.append(back, backCover);
+    const clipped = document.createElement("span");
+    clipped.textContent = "ชื่อแปลงที่ยาวมากจนถูกตัดโดยไม่มีจุดไข่ปลาบอก";
+    clipped.style.cssText = "display:block;width:80px;overflow:hidden;white-space:nowrap";
+    main.prepend(fake, clipped);
+    document.body.append(backWrap);
     plant("left:20px;top:200px;width:200px;height:40px", "ป้ายแรก");
     plant("left:60px;top:210px;width:200px;height:40px", "ป้ายที่ทับ");
     plant("left:0;top:400px;width:1600px;height:10px", "กว้างเกินจอ");
@@ -465,5 +482,12 @@ test("[visual-audit] the scan itself reports a planted overlap, covered credit, 
     plant(`position:fixed;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`, "บังเครดิต");
   });
   const kinds = (await page.evaluate(scanPage)).map((issue) => issue.kind);
-  expect(kinds).toEqual(expect.arrayContaining(["overlay-overlap", "attribution-covered", "fake-back-link", "h-overflow"]));
+  expect(kinds).toEqual(expect.arrayContaining([
+    "overlay-overlap",
+    "attribution-covered",
+    "fake-back-link",
+    "h-overflow",
+    "clipped-text",
+    "back-link-covered"
+  ]));
 });
