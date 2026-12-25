@@ -58,6 +58,8 @@ type WorkspaceMock = {
   delayFarms?: Promise<void>;
   membershipFailure?: boolean;
   memberStatus?: string;
+  overviews?: Record<string, unknown[] | "error">;
+  delayOverview?: Promise<void>;
 };
 
 async function mockWorkspace(page: Page, options: WorkspaceMock = {}) {
@@ -91,6 +93,14 @@ async function mockWorkspace(page: Page, options: WorkspaceMock = {}) {
         options.farmResponse ?? farms,
         options.farmStatus ?? 200
       );
+    }
+    const overview = path.match(/^\/api\/v1\/farms\/([^/]+)\/inspection-overview$/);
+    if (overview) {
+      await options.delayOverview;
+      const response = options.overviews?.[overview[1]] ?? [];
+      return response === "error"
+        ? json(route, { error: { code: "unavailable", message: "Overview unavailable" } }, 503)
+        : json(route, response);
     }
     return json(route, { error: { code: "unexpected", message: "Unexpected request" } }, 500);
   });
@@ -441,4 +451,75 @@ test("terminal authentication failure hides tenant content and offers login", as
   await expect(page.getByRole("link", { name: "ไปหน้าเข้าสู่ระบบ" })).toHaveAttribute("href", "/login");
   await expect(page.getByText(/สวนลำไยแม่ริม|สหกรณ์แม่ริม/)).toHaveCount(0);
   expect(paths).toEqual(["/api/v1/auth/me", "/api/v1/auth/csrf", "/api/v1/auth/refresh"]);
+});
+
+function overviewItem(fieldId: string, status: string, acquiredAt: string | null) {
+  return {
+    field_id: fieldId,
+    status,
+    needs_inspection: status === "NEEDS_INSPECTION",
+    latest_observation_id: acquiredAt ? `obs-${fieldId}` : null,
+    latest_acquired_at: acquiredAt,
+    latest_ndvi_mean: null,
+    previous_observation_id: null,
+    previous_acquired_at: null,
+    previous_ndvi_mean: null,
+    ndvi_delta: null,
+    direction: null,
+    changed_area_rai: null,
+    common_support_ratio: null,
+    level_guidance: null,
+    change_guidance: null
+  };
+}
+
+test("farm cards say how many fields need a visit and the latest satellite date", async ({ page }) => {
+  let releaseOverview: (() => void) | undefined;
+  const overviewGate = new Promise<void>((resolve) => { releaseOverview = resolve; });
+  await mockWorkspace(page, {
+    delayOverview: overviewGate,
+    overviews: {
+      [farms[0].id]: [
+        overviewItem("f1", "NEEDS_INSPECTION", "2026-08-22T03:50:00Z"),
+        overviewItem("f2", "NEEDS_INSPECTION", "2026-08-17T03:50:00Z"),
+        overviewItem("f3", "MEASURED", "2026-08-22T03:50:00Z")
+      ],
+      [farms[1].id]: [
+        overviewItem("f4", "MEASURED", "2026-08-12T03:50:00Z"),
+        overviewItem("f5", "NOT_ASSESSABLE", "2026-08-12T03:50:00Z")
+      ]
+    }
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/farms");
+  const cards = page.getByRole("list", { name: "รายการฟาร์ม" });
+  await expect(cards.locator("[aria-busy=true]")).toHaveCount(2);
+  releaseOverview?.();
+  const first = cards.getByRole("listitem").nth(0);
+  const second = cards.getByRole("listitem").nth(1);
+  await expect(first).toContainText("ควรไปดู 2 แปลง");
+  await expect(first).toContainText("ภาพดาวเทียมล่าสุด");
+  await expect(first).toContainText("22 ส.ค. 2569");
+  // A field that cannot be assessed never reads as "no need to visit".
+  await expect(second).toContainText("ยังบอกไม่ได้ 1 แปลง");
+  await expect(second).not.toContainText("ยังไม่ต้องไปดู");
+  await expect(cards.getByRole("link", { name: `เปิดฟาร์ม ${farms[0].name} · ควรไปดู 2 แปลง` })).toBeVisible();
+  await expect(cards).not.toContainText("อัปเดตล่าสุด");
+});
+
+test("farm cards keep clear, empty and failed field status distinct", async ({ page }) => {
+  await mockWorkspace(page, {
+    overviews: {
+      [farms[0].id]: [overviewItem("f1", "MEASURED", "2026-08-22T03:50:00Z")],
+      [farms[1].id]: "error"
+    }
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/farms");
+  const cards = page.getByRole("list", { name: "รายการฟาร์ม" });
+  await expect(cards.getByRole("listitem").nth(0)).toContainText("ยังไม่ต้องไปดู");
+  await expect(cards.getByRole("listitem").nth(1)).toContainText("ยังอ่านสถานะแปลงไม่ได้");
+  // A failed read does not claim there is no image.
+  await expect(cards.getByRole("listitem").nth(1)).not.toContainText("ยังไม่มีภาพ");
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
 });

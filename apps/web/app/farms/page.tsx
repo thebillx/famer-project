@@ -21,7 +21,8 @@ const TENANT_QUERY_ROOTS = new Set([
   "organizations",
   "organization-members",
   "satellite-latest",
-  "observations"
+  "observations",
+  "farm-inspection-overview"
 ]);
 
 function isTerminalAuthError(error: unknown): error is ApiError {
@@ -242,7 +243,7 @@ export default function FarmsPage() {
                 description="คุณเปิดดูฟาร์มและแปลงได้ แต่การสร้างฟาร์มต้องใช้สิทธิ์ผู้จัดการแปลงขึ้นไป"
               />
             ) : null}
-            <FarmCollection farms={farmData ?? []} organizationNames={permissions.organizationNames} />
+            <FarmCollection farms={farmData ?? []} organizationNames={permissions.organizationNames} userId={identity.data?.id} />
           </>
         ) : null}
 
