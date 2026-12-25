@@ -67,6 +67,27 @@ Guide frontend product implementation for assigned AgriScope vertical slices.
 - API errors render useful recovery paths.
 - No backend data or organization IDs are hardcoded.
 
+## Visual acceptance (required before calling a screen checked)
+
+Owner-found misses in 2026-12: a map toggle covered the field-name chip, the compare back
+link sat hidden under the site header, the field date timeline fell below the fold at 768px,
+the map legend covered the required map attribution, and Thai tone marks were clipped by a
+tight heading line-height. Each was visible on a real screen; none was caught by tests or a
+glance. For every page touched or reviewed:
+
+1. Run it on real local screens at about 1280px, 1000px and 375px wide, with the longest real
+   data (long field and farm names), not only the state you changed.
+2. Scan every floating overlay (absolute or fixed chips, toggles, notices, legends, map
+   controls and credits) for overlap; check bounding boxes, not just a glance.
+3. Check that primary controls (date timeline, save bars, back links) are inside the viewport
+   and not covered; every "←" back affordance must be a real link that is visible.
+4. Check Thai text for clipped tone marks and vowels (line-height at least about 1.3 for
+   headings) and for text cut off by overflow.
+5. Check that no fact is said twice on one screen and no internal jargon reaches farmers.
+6. Add or keep an e2e guard for any layout rule that broke (for example
+   `tests/e2e/field-workspace-001.spec.ts` overlay-overlap and timeline-on-screen tests).
+7. Report what was scanned and what was found; never report a screen as clean without it.
+
 ## Failure handling
 
 - If the backend contract is incomplete, stop and return to orchestrator.

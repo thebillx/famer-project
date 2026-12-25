@@ -7,7 +7,7 @@ import { ApiError, apiFetch, apiFetchBlob } from "../lib/api";
 import { ARCHIVE_NDVI_NOTE, archivedPhoto } from "../lib/archivedPhoto";
 import { NdviGuidanceNote } from "./NdviGuidanceNote";
 import type { FieldBoundary, FieldChange, GeoJsonMultiPolygon, Observation, ObservationNdviSummary, ObservationRaster, User } from "../lib/types";
-import { SpatialEvidenceMap } from "./SpatialEvidenceMap";
+import { SpatialEvidenceMap, type SpatialImageState } from "./SpatialEvidenceMap";
 import styles from "./observation-workspace.module.css";
 
 type Mode = "ndvi" | "change";
@@ -319,7 +319,7 @@ function changeLayerNotice(
     return {
       state: "zero",
       title: "ไม่พบพื้นที่ที่ NDVI ลดลงถึงเกณฑ์",
-      detail: `จุดที่วัดได้ ${(change.support.common_support_ratio * 100).toFixed(1)}% ของจุดวัดในแปลง · พื้นที่ที่ลดลง ${change.changed_area_rai.toFixed(2)} ไร่`
+      detail: ""
     };
   }
   if (!change.geometry?.coordinates.length) {
@@ -335,7 +335,7 @@ function changeLayerNotice(
 function ChangeLayerNotice({ notice, onRetry }: { notice: ChangeLayerNotice; onRetry: () => void }) {
   return <div className={styles.changeLayerNotice} data-change-state={notice.state} role={notice.state === "error" ? "alert" : "status"}>
     <strong>{notice.title}</strong>
-    <span>{notice.detail}</span>
+    {notice.detail ? <span>{notice.detail}</span> : null}
     {notice.state === "error" ? <button type="button" className={styles.primaryAction} onClick={onRetry}>ลองโหลดผลอีกครั้ง</button> : null}
   </div>;
 }
@@ -436,6 +436,7 @@ export function FieldAnalysisWorkspace({ field, observations }: { field: FieldBo
   const [mode, setMode] = useState<Mode>(initialMode);
   useEffect(() => { setMode(initialMode); }, [field.id]);
   const { assets, loading, attempt } = useObservationAssets(field.id, selected, mode, false);
+  const [imageState, setImageState] = useState<SpatialImageState>("loading");
   const changeState = useObservationChange(field, before, selected?.status === "USABLE" && selected.analysis_eligible ? selected : undefined);
   const change = changeState.change;
   if (observations.some((item) => item.field_id !== field.id)) return <WorkspaceMessage title="ข้อมูลตอบกลับไม่ตรงกับแปลงที่เลือก" body="ระบบหยุดแสดงข้อมูลเพื่อป้องกันการเชื่อมข้อมูลข้ามแปลง" />;
@@ -447,7 +448,14 @@ export function FieldAnalysisWorkspace({ field, observations }: { field: FieldBo
   const latestEligible = ordered.find((item) => item.analysis_eligible);
   const latestMeasured = ordered.find((item) => item.analysis_ready);
   const archived = archivedPhoto(field.geometry, selected.acquired_at);
+  // A quality note is the final word for its date: no loading state or NDVI legend shares the map bottom with it.
+  const qualityNote = selected.status === "POOR_QUALITY" || selected.status === "UNAVAILABLE" || (!selected.analysis_eligible && selected.status === "USABLE");
   const raster = assets.rasterMeta && assets.raster ? { url: assets.raster, bounds: assets.rasterMeta.bounds } : undefined;
+  // NDVI mode: a skeleton holds the map and legend until the image is actually drawn; the legend appears only then.
+  // A failed NDVI request wins: no image, legend or skeleton under a "cannot show" note.
+  const ndviFailed = mode === "ndvi" && !qualityNote && Boolean(assets.error);
+  const showLegend = !ndviFailed && mode === "ndvi" && Boolean(raster) && imageState === "ready" && !qualityNote && !loading;
+  const showSkeleton = mode === "ndvi" && !qualityNote && !showLegend && imageState !== "error" && !assets.error && (loading || Boolean(raster));
   const changeReady = change?.status === "USABLE" && change.geometry?.coordinates.length ? change.geometry : null;
   const selectedState = selected.status === "POOR_QUALITY" ? "คุณภาพภาพต่ำ" : selected.status === "UNAVAILABLE" ? "ไม่มีภาพใช้งาน" : !selected.analysis_eligible ? "ประเมิน NDVI ไม่ได้" : selected.analysis_ready ? "วัด NDVI แล้ว" : selected.observation_id === latestAcquired?.observation_id ? "ภาพล่าสุด · พร้อมประเมิน" : "ภาพย้อนหลัง · พร้อมประเมิน";
   const attemptLabel = !selected.analysis_eligible ? "จำกัด" : selected.analysis_ready ? "วัดสำเร็จและบันทึกแล้ว" : attempt === "measuring" ? "กำลังประเมิน" : attempt === "success" ? "วัดสำเร็จ" : attempt === "failed" ? "การประเมินครั้งล่าสุดไม่สำเร็จ" : "พร้อมประเมิน";
@@ -457,7 +465,7 @@ export function FieldAnalysisWorkspace({ field, observations }: { field: FieldBo
 
   return <div className={styles.analysis}>
     <aside className={styles.fieldRail}><h1>แปลง {field.name}</h1><p>{Number(field.area_rai).toFixed(1)} ไร่</p><div className={styles.railRule} />{latestAcquired && latestAcquired === latestEligible && latestAcquired === latestMeasured ? <small>ภาพล่าสุด<br /><strong>{thaiDate(latestAcquired.acquired_at)}</strong></small> : <><small>ภาพล่าสุดที่ได้มา<br /><strong>{latestAcquired ? thaiDate(latestAcquired.acquired_at) : "—"}</strong></small><small>ล่าสุดที่พร้อมประเมิน<br /><strong>{latestEligible ? thaiDate(latestEligible.acquired_at) : "ยังไม่มี"}</strong></small><small>ล่าสุดที่วัด NDVI สำเร็จ<br /><strong>{latestMeasured ? thaiDate(latestMeasured.acquired_at) : "ยังไม่มี"}</strong></small></>}</aside>
-    <section className={styles.canvas} data-mode={mode} aria-label="ภาพวิเคราะห์แปลง"><SpatialEvidenceMap field={field} overlayBefore={mode === "ndvi" ? raster : undefined} change={mode === "change" ? changeReady : null} fitFrame={mode === "change" && changeNotice ? "change" : "default"} label={`${mode === "ndvi" ? "NDVI" : "พื้นที่ NDVI ลดลง"} ของแปลง ${field.name}`} renderKey={`${selected.observation_id}:${mode}:${assets.rasterMeta?.bounds.join(",") ?? "pending"}`} /><div className={styles.scope}>← แปลง {field.name}<small>{Number(field.area_rai).toFixed(1)} ไร่</small></div><ModeControl mode={mode} setMode={setMode} />{mode === "ndvi" ? <div className={styles.legend}><strong>NDVI</strong><i aria-hidden="true" /><span>0.2　0.4　0.6　0.8+</span></div> : null}{loading || (changeState.loading && mode !== "change") ? <div className={styles.loading}>กำลังโหลดข้อมูลวันที่เลือก…</div> : null}{mode === "change" && changeNotice ? <ChangeLayerNotice notice={changeNotice} onRetry={changeState.retry} /> : null}{selected.status === "POOR_QUALITY" ? <div className={styles.quality}>ภาพวันที่เลือกมีเมฆปกคลุมสูง ({cloudLabel(selected.cloud_percent)}) ยังไม่ใช้คำนวณ NDVI</div> : null}{selected.status === "UNAVAILABLE" ? <div className={styles.quality}>ภาพวันที่เลือกยังไม่พร้อมใช้งาน</div> : null}{!selected.analysis_eligible && selected.status === "USABLE" ? <div className={styles.quality}>ยังยืนยันขอบเขตและแหล่งที่มาของภาพวันที่นี้ไม่ได้ จึงยังประเมิน NDVI ไม่ได้</div> : null}</section>
+    <section className={styles.canvas} data-mode={mode} aria-label="ภาพวิเคราะห์แปลง"><p className="sr-only" role="status">{showSkeleton ? "กำลังโหลดภาพ NDVI" : ""}</p><SpatialEvidenceMap onImageStateChange={setImageState} field={field} overlayBefore={mode === "ndvi" && !assets.error ? raster : undefined} change={mode === "change" ? changeReady : null} fitFrame={mode === "change" && changeNotice ? "change" : "default"} label={`${mode === "ndvi" ? "NDVI" : "พื้นที่ NDVI ลดลง"} ของแปลง ${field.name}`} renderKey={`${selected.observation_id}:${mode}:${assets.rasterMeta?.bounds.join(",") ?? "pending"}`} /><ModeControl mode={mode} setMode={setMode} />{showLegend ? <div className={styles.legend}><strong>NDVI</strong><i aria-hidden="true" /><span>0.2　0.4　0.6　0.8+</span></div> : null}{showSkeleton ? <><div className={`${styles.mapSkeleton} as-skeleton`} aria-hidden="true" /><div className={`${styles.legend} ${styles.legendSkeleton}`} aria-hidden="true"><strong>กำลังโหลดภาพ NDVI</strong><i className="as-skeleton" aria-hidden="true" /><span className="as-skeleton" aria-hidden="true" /></div></> : null}{!qualityNote && !showSkeleton && mode === "change" && loading ? <div className={styles.loading}>กำลังโหลดข้อมูลวันที่เลือก…</div> : null}{mode === "change" && changeNotice ? <ChangeLayerNotice notice={changeNotice} onRetry={changeState.retry} /> : null}{ndviFailed ? <div className={styles.quality} role="alert">ยังแสดงภาพ NDVI ของวันที่นี้ไม่ได้</div> : null}{selected.status === "POOR_QUALITY" ? <div className={styles.quality}>ภาพวันที่เลือกมีเมฆปกคลุมสูง ({cloudLabel(selected.cloud_percent)}) ยังไม่ใช้คำนวณ NDVI</div> : null}{selected.status === "UNAVAILABLE" ? <div className={styles.quality}>ภาพวันที่เลือกยังไม่พร้อมใช้งาน</div> : null}{!selected.analysis_eligible && selected.status === "USABLE" ? <div className={styles.quality}>ยังยืนยันขอบเขตและแหล่งที่มาของภาพวันที่นี้ไม่ได้ จึงยังประเมิน NDVI ไม่ได้</div> : null}</section>
     <aside className={styles.inspector}><h2>แปลง {field.name}</h2><p>{thaiDate(selected.acquired_at)} · เมฆ {cloudLabel(selected.cloud_percent)}</p><span className={selected.status === "POOR_QUALITY" ? styles.statusClay : styles.statusNeutral}>{selectedState}</span><section className={styles.trendSummary} data-trend-state={trend.state} aria-live="polite"><small>แนวโน้มล่าสุด</small><h3>{trend.title}</h3>{trend.detail ? <p>{trend.detail}</p> : null}{trend.state === "ERROR" ? <button type="button" className={styles.primaryAction} onClick={changeState.retry}>ลองโหลดแนวโน้มอีกครั้ง</button> : null}</section><NdviGuidanceNote guidance={change?.guidance} heading="ควรทำ" actionsOnly /><dl><div><dt>NDVI ของภาพนี้</dt><dd>{assets.summary?.ndvi_mean.toFixed(2) ?? "—"}</dd></div><div><dt>เทียบครั้งก่อน</dt><dd className={styles.clay}>{change?.status === "USABLE" && change.ndvi_delta !== null ? `${change.ndvi_delta > 0 ? "↑" : change.ndvi_delta < 0 ? "↓" : "→"} ${Math.abs(change.ndvi_delta).toFixed(ndviDigits(change.ndvi_delta))}` : "—"}</dd></div><div><dt>พื้นที่ NDVI ลดลง</dt><dd>{change?.status === "USABLE" ? changedAreaLabel(change) ?? "—" : "—"}</dd></div></dl><NdviGuidanceNote guidance={assets.summary?.guidance} heading="ค่า NDVI นี้" />{before && selected.comparison_eligible ? <div className={styles.comparisonContext}><h3>เปรียบเทียบกับ</h3><p>{thaiDate(before.acquired_at)} → {thaiDate(selected.acquired_at)}</p>{changeState.loading ? <p className={styles.note}>กำลังตรวจพื้นที่ร่วมที่ใช้วัดได้…</p> : supportNote && mode !== "change" ? <p className={styles.note}>{supportNote}</p> : change?.status === "USABLE" ? <Link className={styles.primaryAction} href={`/fields/${field.id}/compare?before=${before.observation_id}&after=${selected.observation_id}`}>เปรียบเทียบภาพ</Link> : <p className={styles.note}>ยังไม่มีผลเปรียบเทียบที่ประเมินได้</p>}</div> : <p className={styles.note}>ยังไม่มีข้อมูลเพียงพอสำหรับเปรียบเทียบกับภาพก่อนหน้า</p>}<div className={styles.inspectorRule} /><h3>ข้อมูลภาพ</h3><dl className={styles.meta}><div><dt>แหล่งข้อมูล</dt><dd>{selected.source}</dd></div><div><dt>สถานะ</dt><dd>{attemptLabel}</dd></div></dl>{archived ? <p className={styles.note}>{ARCHIVE_NDVI_NOTE}</p> : null}{assets.summary?.guidance ? null : <p className={styles.note}>ดาวเทียมบอกได้แค่ความเขียว ไม่บอกสาเหตุ</p>}</aside>
     <Timeline observations={ordered} selected={selected.observation_id} before={before?.observation_id} onSelect={setSelectedId} />
   </div>;
@@ -521,7 +529,7 @@ export function CompareWorkspace({ field, observations, initialBefore, initialAf
   const compareChange = useObservationChange(field, before, after);
   if (observations.some((item) => item.field_id !== field.id)) return <WorkspaceMessage title="ข้อมูลตอบกลับไม่ตรงกับแปลงที่เลือก" body="ระบบหยุดแสดงข้อมูลเพื่อป้องกันการเชื่อมข้อมูลข้ามแปลง" />;
   if (terminated || [beforeAssets.assets.error, afterAssets.assets.error].some((error) => error instanceof ApiError && TERMINAL_AUTH.has(error.code))) return <WorkspaceMessage title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" body="ระบบหยุดแสดงข้อมูลแปลงเพื่อปกป้องข้อมูลขององค์กร" login />;
-  if (!before || !after) return <div className={styles.compare}><section className={styles.insufficient}><Link className={styles.scope} href={`/fields/${field.id}`}>← {field.name}</Link><h1>ยังไม่มีภาพที่เหมาะสำหรับเปรียบเทียบ</h1><p>ต้องมีภาพอย่างน้อยสองครั้งที่ยืนยันแหล่งที่มาและผ่านเงื่อนไขการวิเคราะห์</p><Link href={`/fields/${field.id}`}>เลือกวันที่อื่น →</Link></section></div>;
+  if (!before || !after) return <div className={styles.compare}><section className={styles.insufficient}><Link className={styles.ndviBack} href={`/fields/${field.id}`}>← กลับไปแปลง {field.name}</Link><h1>ยังไม่มีภาพที่เหมาะสำหรับเปรียบเทียบ</h1><p>ต้องมีภาพอย่างน้อยสองครั้งที่ยืนยันแหล่งที่มาและผ่านเงื่อนไขการวิเคราะห์</p><Link href={`/fields/${field.id}`}>เลือกวันที่อื่น →</Link></section></div>;
 
   const panel = (label: string, day: Observation, value: Assets): { raster: SpatialImage | undefined; state: string | null } => {
     if (value.rasterMeta && value.raster) return { raster: { url: value.raster, bounds: value.rasterMeta.bounds }, state: null };
@@ -547,7 +555,7 @@ export function CompareWorkspace({ field, observations, initialBefore, initialAf
   return <div className={styles.compare}>
     <section className={styles.ndviHeader} aria-label="สรุปการเปรียบเทียบ">
       <div>
-        <Link className={styles.scope} href={`/fields/${field.id}`}>← กลับไปแปลง {field.name}</Link>
+        <Link className={styles.ndviBack} href={`/fields/${field.id}`}>← กลับไปแปลง</Link>
         <h1>เปรียบเทียบ NDVI</h1>
         <p>แปลง {field.name} · {Number(field.area_rai).toFixed(1)} ไร่</p>
       </div>

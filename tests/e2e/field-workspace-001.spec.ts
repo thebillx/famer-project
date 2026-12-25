@@ -621,8 +621,8 @@ test("[mocked-api] measured zero field change is status, not an alert", async ({
   const notice = page.locator('[data-change-state="zero"]');
   await expect(notice).toBeVisible();
   await expect(notice).toContainText("ไม่พบพื้นที่ที่ NDVI ลดลงถึงเกณฑ์");
-  await expect(notice).toContainText("90.0%");
-  await expect(notice).toContainText("0.00 ไร่");
+  // The headline says it all; no technical coverage line under it.
+  await expect(notice).not.toContainText("90.0%");
   await expect(notice).toHaveAttribute("role", "status");
 });
 
@@ -1026,4 +1026,152 @@ test("[mocked-api] field and observation response identity mismatches fail close
   await page.goto(`/fields/${field.id}`);
   await expect(page.getByText("ข้อมูลตอบกลับไม่ตรงกับแปลงที่เลือก")).toBeVisible();
   await expect(map(page)).toHaveCount(0);
+});
+
+/** Floating overlays on the field map must never sit on top of each other, at any width. */
+async function overlappingOverlays(page: import("@playwright/test").Page) {
+  return page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').evaluate((canvas) => {
+    const overlays = [...canvas.children].filter((el) => {
+      const style = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      return style.position === "absolute" && style.display !== "none" && box.width > 4 && box.height > 4
+        && (el as HTMLElement).innerText.trim().length > 0;
+    });
+    const hits: string[] = [];
+    for (let i = 0; i < overlays.length; i++) for (let j = i + 1; j < overlays.length; j++) {
+      const a = overlays[i].getBoundingClientRect(), b = overlays[j].getBoundingClientRect();
+      const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (w > 2 && h > 2) hits.push(`${(overlays[i] as HTMLElement).innerText.slice(0, 30)} × ${(overlays[j] as HTMLElement).innerText.slice(0, 30)}`);
+    }
+    return hits;
+  });
+}
+
+for (const width of [1280, 1000, 390]) {
+  test(`[mocked-api] field map overlays never overlap and the date timeline stays on screen at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await mockFieldWorkspace(page, { observations: [after, before], changeResponse: increasedNoDecreaseArea });
+    await page.goto(`/fields/${field.id}`);
+    await expect(page.locator("[data-trend-state]")).not.toHaveAttribute("data-trend-state", "PENDING");
+    for (const mode of ["พื้นที่ NDVI ลดลง", "NDVI"]) {
+      await page.getByRole("button", { name: mode, exact: true }).click();
+      await expect(page.locator(`section[data-mode="${mode === "NDVI" ? "ndvi" : "change"}"]`)).toBeVisible();
+      await expect.poll(() => overlappingOverlays(page)).toEqual([]);
+    }
+    await expect(map(page)).toHaveAttribute("data-image-ready", "true");
+    await expect(page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').getByText("0.2　0.4　0.6　0.8+")).toBeVisible();
+    expect(await overlappingOverlays(page)).toEqual([]);
+    if (width >= 1000) {
+      const timeline = await page.getByLabel("ช่วงเวลาที่ใช้วิเคราะห์").getByRole("button").first().boundingBox();
+      expect(timeline!.y + timeline!.height).toBeLessThanOrEqual(768);
+    }
+  });
+}
+
+test("[mocked-api] NDVI legend never shares the mobile map bottom with a quality note", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await mockFieldWorkspace(page, { observations: [poorQuality, legacy, after, before], changeResponse: change });
+  await page.goto(`/fields/${field.id}`);
+  await page.getByRole("button", { name: "NDVI", exact: true }).click();
+  for (const observation of [legacy, poorQuality]) {
+    await page.locator(`[data-observation-id="${observation.observation_id}"]`).click();
+    await expect(page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').getByText(/ภาพวันที่เลือก|ยังยืนยันขอบเขต/)).toBeVisible();
+    expect(await overlappingOverlays(page)).toEqual([]);
+  }
+});
+
+test("[mocked-api] NDVI legend stays hidden when the NDVI image cannot be drawn", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      if (type === "2d" && this.dataset.evidenceCanvas === "true") return null;
+      return (original as (...args: unknown[]) => unknown).call(this, type, ...rest);
+    } as typeof original;
+  });
+  const calls = await mockFieldWorkspace(page, { observations: [after, before], changeResponse: change });
+  await page.goto(`/fields/${field.id}`);
+  await page.getByRole("button", { name: "NDVI", exact: true }).click();
+  await expect.poll(() => calls.image[after.observation_id] ?? 0).toBeGreaterThan(0);
+  const canvas = page.locator('[aria-label="ภาพวิเคราะห์แปลง"]');
+  await expect(canvas.getByRole("alert")).toContainText("แสดงภาพบนแผนที่ไม่สำเร็จ");
+  await expect(map(page)).toHaveAttribute("data-image-ready", "false");
+  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toHaveCount(0);
+  await expect(canvas.getByText("กำลังโหลดภาพ NDVI")).toHaveCount(0);
+});
+
+test("[mocked-api] a failed NDVI image request shows an error, not a stuck skeleton", async ({ page }) => {
+  await mockFieldWorkspace(page, {
+    observations: [after, before],
+    changeResponse: change,
+    summaryErrors: { [after.observation_id]: { status: 503, code: "upstream_unavailable", message: "unavailable" } }
+  });
+  await page.goto(`/fields/${field.id}`);
+  await page.getByRole("button", { name: "NDVI", exact: true }).click();
+  const canvas = page.locator('[aria-label="ภาพวิเคราะห์แปลง"]');
+  await expect(canvas.getByRole("alert")).toContainText("ยังแสดงภาพ NDVI ของวันที่นี้ไม่ได้");
+  await expect(canvas.getByRole("status")).toHaveText("");
+  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toHaveCount(0);
+});
+
+test("[mocked-api] a late NDVI summary failure hides an already drawn image and its legend", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  let releaseSummary: (() => void) | undefined;
+  const summaryGate = new Promise<void>((resolve) => { releaseSummary = resolve; });
+  await mockFieldWorkspace(page, {
+    observations: [after, before],
+    changeResponse: change,
+    summaryErrors: { [after.observation_id]: { status: 503, code: "upstream_unavailable", message: "unavailable" } },
+    requestGates: new Map([[requestGateKey(after.observation_id, "ndvi-summary"), summaryGate]])
+  });
+  await page.goto(`/fields/${field.id}`);
+  await page.getByRole("button", { name: "NDVI", exact: true }).click();
+  const canvas = page.locator('[aria-label="ภาพวิเคราะห์แปลง"]');
+  await expect(map(page)).toHaveAttribute("data-image-ready", "true");
+  releaseSummary?.();
+  await expect(canvas.getByRole("alert")).toContainText("ยังแสดงภาพ NDVI ของวันที่นี้ไม่ได้");
+  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toHaveCount(0);
+  await expect(map(page)).toHaveAttribute("data-image-ready", "false");
+  await expect.poll(() => overlappingOverlays(page)).toEqual([]);
+});
+
+test("[mocked-api] NDVI skeleton gives way to the map error when the basemap never loads", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: change, styleError: () => true });
+  await page.goto(`/fields/${field.id}`);
+  await page.getByRole("button", { name: "NDVI", exact: true }).click();
+  const canvas = page.locator('[aria-label="ภาพวิเคราะห์แปลง"]');
+  await expect(canvas.getByRole("alert")).toContainText("แผนที่โหลดไม่สำเร็จ");
+  await expect(canvas.getByRole("status")).toHaveText("");
+  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toHaveCount(0);
+});
+
+test("[mocked-api] NDVI map shows a skeleton until the image is drawn, then the legend", async ({ page }) => {
+  let releaseImage: (() => void) | undefined;
+  const imageGate = new Promise<void>((resolve) => { releaseImage = resolve; });
+  await mockFieldWorkspace(page, {
+    observations: [after, before],
+    changeResponse: change,
+    requestGates: new Map([[requestGateKey(after.observation_id, "ndvi-raster/image"), imageGate]])
+  });
+  await page.goto(`/fields/${field.id}`);
+  await page.getByRole("button", { name: "NDVI", exact: true }).click();
+  const canvas = page.locator('[aria-label="ภาพวิเคราะห์แปลง"]');
+  await expect(canvas.getByRole("status")).toHaveText("กำลังโหลดภาพ NDVI");
+  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toHaveCount(0);
+  expect(await overlappingOverlays(page)).toEqual([]);
+  releaseImage?.();
+  await expect(map(page)).toHaveAttribute("data-image-ready", "true");
+  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toBeVisible();
+  await expect(canvas.getByText("กำลังโหลดภาพ NDVI")).toHaveCount(0);
+});
+
+test("[mocked-api] compare back link is a visible link below the site header", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: change });
+  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
+  const back = page.getByRole("link", { name: "← กลับไปแปลง" });
+  await expect(back).toBeVisible();
+  const box = await back.boundingBox();
+  const header = await page.locator("header").first().boundingBox();
+  expect(box!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
+  await expect(back).toHaveAttribute("href", `/fields/${field.id}`);
 });
