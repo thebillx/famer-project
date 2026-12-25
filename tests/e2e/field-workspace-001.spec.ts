@@ -246,6 +246,7 @@ type MockOptions = {
   summaryStats?: Record<string, Partial<Pick<ObservationNdviSummary, "ndvi_mean" | "ndvi_min" | "ndvi_max" | "ndvi_stddev" | "guidance">>>;
   requestGates?: Map<string, Promise<void>>;
   summaryErrors?: Record<string, ErrorResponse>;
+  previewErrors?: Record<string, ErrorResponse>;
   changeResponse?: FieldChange | ErrorResponse;
   changeGate?: Promise<void>;
   styleError?: () => boolean;
@@ -253,6 +254,9 @@ type MockOptions = {
   fieldResponse?: () => FieldBoundary | ErrorResponse;
   onLogin?: () => void;
 };
+
+// A 600 m frame around the field, in the server's six-decimal header format.
+const PREVIEW_BOUNDS = "98.982158,18.792286,98.987842,18.797714";
 
 function requestGateKey(observationId: string, operation: Operation) {
   return `${observationId}:${operation}`;
@@ -313,7 +317,16 @@ async function mockFieldWorkspace(page: Page, options: MockOptions = {}) {
       if (operation === "ndvi-raster") calls.raster[observationId] = (calls.raster[observationId] ?? 0) + 1;
       if (operation === "ndvi-raster/image") calls.image[observationId] = (calls.image[observationId] ?? 0) + 1;
       if (gate) await gate;
-      if (operation === "preview") return route.fulfill({ status: 200, contentType: "image/png", body: previewPng });
+      if (operation === "preview") {
+        const error = options.previewErrors?.[observationId];
+        if (error) return apiError(route, error);
+        return route.fulfill({
+          status: 200,
+          contentType: "image/png",
+          body: previewPng,
+          headers: { "X-Preview-Bounds": PREVIEW_BOUNDS, "Access-Control-Expose-Headers": "X-Preview-Bounds" }
+        });
+      }
       if (operation === "ndvi-raster/image") return route.fulfill({ status: 200, contentType: "image/png", body: options.rasterImages?.[observationId] ?? previewPng });
       if (operation === "ndvi-summary") {
         const error = options.summaryErrors?.[observationId];
@@ -940,6 +953,54 @@ test.describe("archived sample on a device far from Thailand", () => {
   });
 });
 
+
+test("[mocked-api] true-colour layer loads only on request, keeps its image, and explains a failed date", async ({ page }) => {
+  const calls = await mockFieldWorkspace(page, {
+    observations: [after, before],
+    previewErrors: { [before.observation_id]: { status: 422, code: "satellite_no_data", message: "no pixels" } }
+  });
+  await page.goto(`/fields/${field.id}`);
+  await expect(map(page)).toHaveAttribute("data-map-ready", "true");
+  expect(calls.preview).toEqual({});
+
+  const photo = page.getByRole("button", { name: "ภาพจริง", exact: true });
+  await photo.click();
+  await expect(photo).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("ภาพจริง 22 ส.ค. 2569 · Contains modified Copernicus Sentinel data 2026")).toBeVisible();
+  expect(calls.preview[after.observation_id]).toBe(1);
+
+  await page.getByRole("button", { name: "NDVI", exact: true }).click();
+  await photo.click();
+  await expect(page.getByText("ภาพจริง 22 ส.ค. 2569 · Contains modified Copernicus Sentinel data 2026")).toBeVisible();
+  expect(calls.preview[after.observation_id]).toBe(1);
+
+  await page.locator(`[data-observation-id="${before.observation_id}"]`).click();
+  await expect(page.getByRole("alert").filter({ hasText: "วันนั้นภาพไม่ชัดพอ เช่น มีเมฆบัง" })).toBeVisible();
+  await expect(page.getByText(/^ภาพจริง .* Copernicus Sentinel data/)).toHaveCount(0);
+});
+
+test("[mocked-api] true-colour layer uses the shipped demo photo without asking the provider", async ({ page }) => {
+  const cached = { imagery_available: false, source: "Sentinel-2 · เก็บไว้ล่วงหน้า" };
+  const sampleAfter = { ...after, ...cached, acquired_at: "2025-02-12T03:47:59.024Z" };
+  const sample = { ...field, geometry: archive.geometry } as FieldBoundary;
+  const calls = await mockFieldWorkspace(page, { fieldResponse: () => sample, observations: [sampleAfter] });
+  await page.goto(`/fields/${field.id}`);
+  await page.getByRole("button", { name: "ภาพจริง", exact: true }).click();
+  await expect(page.getByText("ภาพจริง 12 ก.พ. 2568 · Contains modified Copernicus Sentinel data 2025")).toBeVisible();
+  expect(calls.preview).toEqual({});
+});
+
+test("[mocked-api] an expired session on the true-colour request hides the field", async ({ page }) => {
+  await mockFieldWorkspace(page, {
+    observations: [after],
+    previewErrors: { [after.observation_id]: { status: 401, code: "invalid_refresh_token", message: "private auth detail" } }
+  });
+  await page.goto(`/fields/${field.id}`);
+  await page.getByRole("button", { name: "ภาพจริง", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
+  await expect(map(page)).toHaveCount(0);
+  await expect(page.getByText("private auth detail")).toHaveCount(0);
+});
 
 test("[mocked-api] map initialization errors remain visible until a real retry succeeds", async ({ page }) => {
   let styleFailed = true;

@@ -114,6 +114,7 @@
 .scope,
 .modeControl,
 .legend,
+.photoStatus,
 .loading,
 .quality,
 .changeLayerNotice,
@@ -201,6 +202,21 @@
   color: #f6f6ef;
   padding: 10px 12px;
   font-size: 12px;
+}
+
+/* Photo status lives at the top, under the layer buttons, so it never meets the bottom quality notes. */
+.photoStatus {
+  top: 92px;
+  left: 18px;
+  max-width: min(390px, calc(100% - 36px));
+  border: 1px solid rgba(246, 246, 239, 0.38);
+  border-radius: 12px;
+  background: #204a37;
+  box-shadow: var(--as-glass-shadow);
+  color: #f6f6ef;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .legend i {
@@ -943,6 +959,12 @@
     top: 116px;
   }
 
+  .photoStatus {
+    top: 116px;
+    left: 10px;
+    max-width: calc(100% - 20px);
+  }
+
   .compareViewport > .changeLayerNotice {
     top: 132px;
   }
@@ -1096,6 +1118,7 @@
   .scope,
   .modeControl,
   .legend,
+  .photoStatus,
   .loading,
   .quality,
   .changeLayerNotice,

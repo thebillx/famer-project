@@ -9,13 +9,13 @@ import maplibregl, {
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { friendlyRai, interiorPoint, lowestPoint, wholeFieldExtent, type FieldAttention } from "../lib/fieldAttention";
+import { mapStyle } from "../lib/map-style";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 
 /** Server-measured area inside a field where NDVI fell by at least the change threshold. */
 export type ChangeZone = { fieldId: string; geometry: GeoJsonMultiPolygon; areaRai: number | null };
 import styles from "./map-workspace.module.css";
 
-const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const ATTENTION_COLORS: Record<FieldAttention, string> = {
   attention: "#c0612b",
   clear: "#3f7d4e",
@@ -66,7 +66,7 @@ export function FarmOverviewMap({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const [fallbackStyleUsed, setFallbackStyleUsed] = useState(false);
-  const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? DEFAULT_STYLE_URL;
+  const styleUrl = mapStyle();
   const selected = fields.find((field) => field.id === selectedFieldId) ?? null;
   const priorityFieldCount = fields.filter((field) => fieldAttention?.[field.id] === "attention").length;
   const selectedIsPriority = selected ? fieldAttention?.[selected.id] === "attention" : false;
@@ -160,6 +160,24 @@ export function FarmOverviewMap({
       fallbackStyleUsedRef.current = false;
       cameraFitKeyRef.current = null;
     };
+  }, [styleUrl]);
+
+  // The legend sits just above the map credits, whose height depends on how they wrap.
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const credits = mapRef.current?.getContainer().querySelector<HTMLElement>(".maplibregl-ctrl-bottom-right");
+    if (!viewport || !credits) return;
+    // Distance from the viewport's bottom edge to the top of the visible credits box.
+    const update = () => {
+      const box = credits.querySelector<HTMLElement>(".maplibregl-ctrl-attrib") ?? credits;
+      const clearance = viewport.getBoundingClientRect().bottom - box.getBoundingClientRect().top;
+      if (clearance > 0) viewport.style.setProperty("--map-credits-clearance", `${Math.ceil(clearance)}px`);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(credits);
+    observer.observe(viewport);
+    return () => observer.disconnect();
   }, [styleUrl]);
 
   // Zone pins are DOM markers: rounded, readable on any basemap, and independent of map glyphs.

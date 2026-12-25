@@ -2,12 +2,13 @@
 
 import maplibregl, { LngLatBounds, type Map } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
+import { mapStyle } from "../lib/map-style";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 import { unionBounds, type SpatialBounds } from "../lib/spatial-registration";
 import styles from "./observation-workspace.module.css";
 
 type SpatialImage = { url: string; bounds: SpatialBounds };
-const STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/liberty";
+const STYLE = mapStyle();
 const DEFAULT_MAP_PADDING = 0;
 const CHANGE_MAP_PADDING = { top: 214, right: 12, bottom: 140, left: 12 };
 
@@ -147,7 +148,7 @@ export function SpatialEvidenceMap({
     canvas.dataset.evidenceCanvas = "true";
     container.appendChild(canvas); canvasRef.current = canvas;
     const map = new maplibregl.Map({
-      container, style: STYLE_URL, center: [(west + east) / 2, (south + north) / 2], zoom: 14,
+      container, style: STYLE, center: [(west + east) / 2, (south + north) / 2], zoom: 14,
       bearing: 0, pitch: 0, maxPitch: 0, dragRotate: false, touchPitch: false, attributionControl: { compact: true },
     });
     map.touchZoomRotate.disableRotation(); map.keyboard.disable(); mapRef.current = map;

@@ -586,8 +586,8 @@
 
 .mapLegend {
   position: absolute;
-  /* Sits above the map credits row so it never covers the required attribution. */
-  bottom: calc(var(--farm-gap) + 36px);
+  /* Sits above the map credits, however they wrap, so it never covers the required attribution. */
+  bottom: calc(var(--map-credits-clearance, calc(var(--farm-gap) + 34px)) + 2px);
   left: var(--farm-gap);
   z-index: 4;
   display: flex;
