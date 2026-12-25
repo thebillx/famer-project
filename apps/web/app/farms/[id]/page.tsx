@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buttonClassName } from "../../../components/Button";
-import { MaeHiaEvidence, matchesMaeHiaWindow } from "../../../components/MaeHiaEvidence";
+import { MaeHiaEvidence } from "../../../components/MaeHiaEvidence";
 import { FarmOverviewMap } from "../../../components/FarmOverviewMap";
 import { MapWorkspaceShell, mapWorkspaceStyles as styles } from "../../../components/MapWorkspaceShell";
 import { SatelliteStatusCard } from "../../../components/SatelliteStatusCard";
 import { TodayCard, type TodayImagery, type TodayTone } from "../../../components/TodayCard";
 import { ApiError, apiFetch } from "../../../lib/api";
+import { archivedPhoto, matchesMaeHiaWindow } from "../../../lib/archivedPhoto";
 import { duplicateNameFieldIds, fieldAttention, fieldAttentionLabel, fieldRai, friendlyRai, wholeFieldExtent, zonePlacement, type FieldAttention } from "../../../lib/fieldAttention";
 import { useOrganizationPermission } from "../../../lib/permissions";
 import type { ChangeZone } from "../../../components/FarmOverviewMap";
@@ -47,7 +48,7 @@ const INSPECTION_RANK: Record<FarmInspectionOverviewItem["status"], number> = {
 };
 
 const thaiDate = (value: string) =>
-  new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
+  new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
 
 function inspectionTitle(item: FarmInspectionOverviewItem | undefined) {
   if (!item) return "กำลังอ่านหลักฐานล่าสุด…";
@@ -377,13 +378,24 @@ export default function FarmDetailPage() {
       focusFieldId: null
     };
   }, [changeZones.zones, evidenceFieldCount, fields.data, inspectionByField, priorityFieldIds.length, todayField, todayItem]);
+  // The archived photo lies under the fields only while the field's latest result is of that same day.
+  const mapPhoto = useMemo(() => {
+    for (const field of fields.data ?? []) {
+      const photo = archivedPhoto(field.geometry, inspectionByField.get(field.id)?.latest_acquired_at);
+      if (photo) return { ...photo, fieldId: field.id };
+    }
+    return null;
+  }, [fields.data, inspectionByField]);
   const todayImagery = useMemo((): TodayImagery | null => {
     if (!todayField || !todayItem) return null;
     if (todayItem.status !== "NEEDS_INSPECTION" && todayItem.status !== "MEASURED") return null;
     const { previous_observation_id: before, latest_observation_id: after } = todayItem;
     const { previous_acquired_at: beforeAt, latest_acquired_at: afterAt } = todayItem;
     if (!before || !after || !beforeAt || !afterAt) return null;
+    const beforePhoto = archivedPhoto(todayField.geometry, beforeAt);
+    const afterPhoto = archivedPhoto(todayField.geometry, afterAt);
     return {
+      archive: beforePhoto && afterPhoto ? { before: beforePhoto, after: afterPhoto } : undefined,
       fieldId: todayField.id,
       fieldName: todayField.name,
       geometry: todayField.geometry,
@@ -645,6 +657,7 @@ export default function FarmDetailPage() {
                 visibleFieldIds={filteredFieldIds}
                 fieldAttention={inspectionOverview.isSuccess ? attentionByFieldId : undefined}
                 changeZones={changeZones.zones}
+                photo={mapPhoto}
                 contextLabel={selectedField ? undefined : farm.data.name}
                 contextDetail={
                   selectedField

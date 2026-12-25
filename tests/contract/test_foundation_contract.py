@@ -601,7 +601,8 @@ class FoundationContractTests(unittest.TestCase):
         self.assertIn("Refusing real demo prefetch when APP_ENV=production", prefetch)
         self.assertIn("CDSE_CLIENT_ID", real_launcher)
         self.assertIn("CDSE_CLIENT_SECRET", real_launcher)
-        self.assertIn("demo_cached_real", prefetch)
+        self.assertIn("mark_cached_real", prefetch)
+        self.assertIn('"demo_cached_real": True', demo_module)
         self.assertIn("docker compose up -d postgres", launcher)
         self.assertIn("docker compose up -d postgres", real_launcher)
         self.assertIn("pg_isready -U agriscope -d agriscope", real_launcher)
@@ -618,8 +619,7 @@ class FoundationContractTests(unittest.TestCase):
         self.assertFalse(any(line.startswith("pip install") for line in commands))
         self.assertFalse(any(line.startswith("pip3 install") for line in commands))
 
-        self.assertIn('provider=DEMO_PROVIDER', demo_module)
-        self.assertIn('DEMO_PROVIDER = "agriscope-demo"', demo_module)
+        self.assertNotIn('provider="agriscope-demo"', demo_module)
         self.assertIn(
             'REAL_DEMO_FARM_NAME = "พื้นที่สาธิตแม่เหียะ · Sentinel-2 จริง"',
             demo_module,

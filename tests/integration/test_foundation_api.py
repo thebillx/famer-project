@@ -2472,11 +2472,9 @@ def test_demo_seed_refuses_production_environment():
     assert "Refusing to seed demo data" in result.stderr
 
 
-def test_demo_seed_is_idempotent_and_demo_evidence_stays_cached(client: TestClient):
+def test_demo_seed_defaults_to_the_real_mae_hia_sample(client: TestClient):
     env = os.environ.copy()
     env["APP_ENV"] = "test"
-    env["DATABASE_URL"] = os.environ["DATABASE_URL"]
-
     for _ in range(2):
         result = subprocess.run(
             [sys.executable, "scripts/demo_seed.py", "--quiet"],
@@ -2489,125 +2487,175 @@ def test_demo_seed_is_idempotent_and_demo_evidence_stays_cached(client: TestClie
         )
         assert result.returncode == 0, result.stderr
 
-    with _connect() as conn:
-        assert conn.execute(
-            "SELECT count(*) FROM users WHERE email='demo@agriscope.local'"
-        ).fetchone()[0] == 1
-        assert conn.execute(
-            "SELECT count(*) FROM organizations WHERE slug='agriscope-demo'"
-        ).fetchone()[0] == 1
-        assert conn.execute(
-            "SELECT count(*) FROM farms WHERE name='สวนสาธิตเชียงใหม่ · ข้อมูลจำลอง'"
-        ).fetchone()[0] == 1
-        assert conn.execute(
-            """
-            SELECT count(*)
-            FROM fields field
-            JOIN farms farm ON farm.id=field.farm_id
-            WHERE farm.name='สวนสาธิตเชียงใหม่ · ข้อมูลจำลอง'
-              AND field.status='active'
-            """
-        ).fetchone()[0] == 4
-        assert conn.execute(
-            "SELECT count(*) FROM field_acquisitions WHERE provider='agriscope-demo'"
-        ).fetchone()[0] == 7
-        assert conn.execute(
-            "SELECT count(*) FROM field_observation_analyses"
-        ).fetchone()[0] == 7
-
     _prime_csrf(client)
     login = client.post(
         "/api/v1/auth/login",
         json={"email": "demo@agriscope.local", "password": "DemoPass12345"},
     )
     assert login.status_code == 204, login.text
+    farms = client.get("/api/v1/farms").json()
+    assert [farm["name"] for farm in farms] == ["พื้นที่สาธิตแม่เหียะ · Sentinel-2 จริง"]
+    (item,) = client.get(f"/api/v1/farms/{farms[0]['id']}/inspection-overview").json()
+    assert item["status"] == "MEASURED"
+    assert item["changed_area_rai"] == 0
+    # Computed from the archived pixels on the live pipeline's grid.
+    assert item["previous_ndvi_mean"] == pytest.approx(0.560763, abs=1e-5)
+    assert item["latest_ndvi_mean"] == pytest.approx(0.577832, abs=1e-5)
+    history = client.get(f"/api/v1/fields/{item['field_id']}/observations").json()
+    assert [entry["acquired_at"][:10] for entry in history] == ["2025-02-12", "2025-02-02"]
+    assert {entry["source"] for entry in history} == {"Sentinel-2 · เก็บไว้ล่วงหน้า"}
 
-    farms = client.get("/api/v1/farms")
-    assert farms.status_code == 200, farms.text
-    farm = next(
-        item
-        for item in farms.json()
-        if item["name"] == "สวนสาธิตเชียงใหม่ · ข้อมูลจำลอง"
-    )
-    fields_response = client.get(f"/api/v1/farms/{farm['id']}/fields")
-    assert fields_response.status_code == 200, fields_response.text
-    fields = fields_response.json()
-    assert len(fields) == 4
 
-    overview_response = client.get(
-        f"/api/v1/farms/{farm['id']}/inspection-overview"
+def test_demo_seed_upgrades_a_database_with_an_older_outline_or_a_found_scene(client: TestClient):
+    env = os.environ.copy()
+    env["APP_ENV"] = "test"
+    seed = [sys.executable, "scripts/demo_seed.py", "--quiet"]
+    options = {"cwd": REPOSITORY_ROOT, "env": env, "capture_output": True, "timeout": 60, "check": True}
+
+    def sample():
+        (farm,) = client.get("/api/v1/farms").json()
+        (item,) = client.get(f"/api/v1/farms/{farm['id']}/inspection-overview").json()
+        assert item["status"] == "MEASURED"
+        assert item["latest_ndvi_mean"] == pytest.approx(0.577832, abs=1e-5)
+        history = client.get(f"/api/v1/fields/{item['field_id']}/observations").json()
+        assert len(history) == 2
+        for entry in history:
+            assert entry["analysis_eligible"] and entry["analysis_ready"]
+            assert entry["source"] == "Sentinel-2 · เก็บไว้ล่วงหน้า"
+            assert entry["imagery_available"] is False
+        return item["field_id"]
+
+    subprocess.run(seed, **options)
+    _prime_csrf(client)
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "demo@agriscope.local", "password": "DemoPass12345"},
     )
-    assert overview_response.status_code == 200, overview_response.text
-    assert {item["status"] for item in overview_response.json()} == {
-        "NEEDS_INSPECTION",
-        "MEASURED",
-        "NOT_ASSESSABLE",
-        "FIRST_OBSERVATION",
+    assert login.status_code == 204, login.text
+    first = sample()
+
+    # A history search found the scenes first: same outline, not yet labelled as cached.
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE field_acquisitions SET provider_metadata = "
+            "jsonb_build_object('geometry_hash', provider_metadata->>'geometry_hash')"
+        )
+    subprocess.run(seed, **options)
+    assert sample() == first
+
+    # The same two scenes are stored for an older outline of the demo field.
+    with _connect() as conn:
+        conn.execute(
+            """
+            UPDATE fields SET geometry = ST_GeomFromText(
+              'POLYGON((98.9268 18.7648, 98.928 18.7648, 98.928 18.7659, 98.9268 18.7659, 98.9268 18.7648))', 4326)
+            """
+        )
+        conn.execute(
+            "UPDATE field_acquisitions SET provider_metadata = "
+            "provider_metadata || '{\"geometry_hash\": \"older\"}'::jsonb"
+        )
+        conn.execute("UPDATE field_observation_analyses SET geometry_hash = repeat('0', 64)")
+    subprocess.run(seed, **options)
+    second = sample()
+    assert second != first
+    subprocess.run(seed, **options)
+    assert sample() == second
+    with _connect() as conn:
+        assert conn.execute(
+            "SELECT status FROM fields WHERE id = %s", (first,)
+        ).fetchone() == ("deleted",)
+        assert conn.execute(
+            "SELECT count(*) FROM field_acquisitions WHERE field_id = %s", (first,)
+        ).fetchone() == (2,)
+
+
+def test_earlier_synthetic_demo_farm_leaves_the_list_but_keeps_its_rows(client: TestClient):
+    env = os.environ.copy()
+    env["APP_ENV"] = "test"
+    seed = [sys.executable, "scripts/demo_seed.py", "--quiet"]
+    options = {"cwd": REPOSITORY_ROOT, "env": env, "capture_output": True, "timeout": 60, "check": True}
+    subprocess.run(seed, **options)
+    name = "สวนสาธิตเชียงใหม่ · ข้อมูลจำลอง"
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO organizations (name, slug, status, default_locale, default_timezone)
+            VALUES ('Other', 'other', 'active', 'th', 'Asia/Bangkok')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO memberships (organization_id, user_id, role, status, joined_at)
+            SELECT organization.id, owner.id, 'organization_owner', 'active', now()
+            FROM organizations organization, users owner
+            WHERE organization.slug='other' AND owner.email='demo@agriscope.local'
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO farms (organization_id, owner_user_id, name, province, status)
+            SELECT organization.id, owner.id, farm.name, 'เชียงใหม่', 'active'
+            FROM organizations organization, users owner,
+                 (VALUES (%s), ('ฟาร์มที่ผู้ใช้สร้างเอง')) AS farm(name)
+            WHERE owner.email='demo@agriscope.local'
+            """,
+            (name,),
+        )
+    subprocess.run(seed, **options)
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT organization.slug, farm.name, farm.status
+            FROM farms farm JOIN organizations organization ON organization.id=farm.organization_id
+            """
+        ).fetchall()
+    assert set(rows) == {
+        ("agriscope-demo", "พื้นที่สาธิตแม่เหียะ · Sentinel-2 จริง", "active"),
+        ("agriscope-demo", "ฟาร์มที่ผู้ใช้สร้างเอง", "active"),
+        ("agriscope-demo", name, "deleted"),
+        ("other", "ฟาร์มที่ผู้ใช้สร้างเอง", "active"),
+        ("other", name, "active"),
     }
 
-    inspect_field = next(
-        item for item in fields if item["name"].startswith("แปลงเหนือ")
-    )
-    history_response = client.get(
-        f"/api/v1/fields/{inspect_field['id']}/observations"
-    )
-    assert history_response.status_code == 200, history_response.text
-    history = history_response.json()
-    assert len(history) == 2
-    assert all(item["source"] == "ข้อมูลสาธิต" for item in history)
-    assert all(item["imagery_available"] is False for item in history)
-    assert all(item["analysis_ready"] is True for item in history)
 
-    class FailOnProviderUse:
-        def __getattr__(self, name):
-            raise AssertionError(f"demo cache attempted provider method: {name}")
-
-    client.app.state.cdse_process_provider = FailOnProviderUse()
-
-    legacy_preview = client.get(
-        f"/api/v1/fields/{inspect_field['id']}/satellite/preview"
+def test_stored_synthetic_observation_never_offers_an_image(client: TestClient):
+    env = os.environ.copy()
+    env["APP_ENV"] = "test"
+    subprocess.run(
+        [sys.executable, "scripts/demo_seed.py", "--quiet"],
+        cwd=REPOSITORY_ROOT, env=env, capture_output=True, timeout=60, check=True,
     )
-    assert legacy_preview.status_code == 422
-    assert legacy_preview.json()["error"]["code"] == "demo_preview_unavailable"
-
-    legacy_summary = client.get(
-        f"/api/v1/fields/{inspect_field['id']}/satellite/ndvi-summary"
+    with _connect() as conn:
+        field_id, observation_id = conn.execute(
+            """
+            INSERT INTO field_acquisitions (
+              field_id, organization_id, provider, collection, provider_item_id,
+              acquired_at, cloud_cover_percent, search_status, searched_at, provider_metadata
+            )
+            SELECT id, organization_id, 'agriscope-demo', 'demo', 'demo-1',
+                   '2026-09-20T03:00:00Z', 10, 'available', now(), '{"demo": true}'::jsonb
+            FROM fields
+            RETURNING field_id, id
+            """
+        ).fetchone()
+    _prime_csrf(client)
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "demo@agriscope.local", "password": "DemoPass12345"},
     )
-    assert legacy_summary.status_code == 422
-    assert legacy_summary.json()["error"]["code"] == "demo_cached_analysis_only"
-
-    preview = client.get(
-        f"/api/v1/fields/{inspect_field['id']}/observations/"
-        f"{history[0]['observation_id']}/preview"
-    )
-    assert preview.status_code == 422
-    assert preview.json()["error"]["code"] == "demo_preview_unavailable"
-
-    latest, previous = history[0], history[1]
-    summary = client.get(
-        f"/api/v1/fields/{inspect_field['id']}/observations/"
-        f"{latest['observation_id']}/ndvi-summary"
-    )
-    assert summary.status_code == 200, summary.text
-    assert summary.json()["observation_id"] == latest["observation_id"]
-
-    raster = client.get(
-        f"/api/v1/fields/{inspect_field['id']}/observations/"
-        f"{latest['observation_id']}/ndvi-raster"
-    )
-    assert raster.status_code == 200, raster.text
-    assert raster.json()["observation_id"] == latest["observation_id"]
-
-    change = client.get(
-        f"/api/v1/fields/{inspect_field['id']}/change",
-        params={
-            "before": previous["observation_id"],
-            "after": latest["observation_id"],
-        },
-    )
-    assert change.status_code == 200, change.text
-    assert change.json()["status"] == "USABLE"
-    assert change.json()["changed_area_rai"] > 0
+    assert login.status_code == 204, login.text
+    latest = client.get(f"/api/v1/fields/{field_id}/observations").json()[0]
+    assert latest["source"] == "ข้อมูลสาธิต"
+    assert latest["imagery_available"] is False
+    for path, code in (
+        ("satellite/preview", "demo_preview_unavailable"),
+        ("satellite/ndvi-summary", "demo_cached_analysis_only"),
+        (f"observations/{observation_id}/preview", "demo_preview_unavailable"),
+    ):
+        response = client.get(f"/api/v1/fields/{field_id}/{path}")
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["code"] == code
 
 
 def test_real_demo_prefetch_refuses_production_and_missing_credentials():

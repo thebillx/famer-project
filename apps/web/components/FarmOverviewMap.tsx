@@ -9,10 +9,13 @@ import maplibregl, {
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { friendlyRai, interiorPoint, wholeFieldExtent, type FieldAttention } from "../lib/fieldAttention";
+import { ARCHIVE_CREDIT, type ArchivedPhoto } from "../lib/archivedPhoto";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 
 /** Server-measured area inside a field where NDVI fell by at least the change threshold. */
 export type ChangeZone = { fieldId: string; geometry: GeoJsonMultiPolygon; areaRai: number | null };
+/** A real satellite photo laid under the fields, with the field it was taken for. */
+export type MapPhoto = ArchivedPhoto & { fieldId: string };
 import styles from "./map-workspace.module.css";
 
 const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
@@ -34,6 +37,7 @@ export function FarmOverviewMap({
   visibleFieldIds = null,
   fieldAttention,
   changeZones = EMPTY_CHANGE_ZONES,
+  photo = null,
   contextLabel,
   contextDetail,
   emptyMessage,
@@ -46,6 +50,7 @@ export function FarmOverviewMap({
   visibleFieldIds?: string[] | null;
   fieldAttention?: Record<string, FieldAttention>;
   changeZones?: ChangeZone[];
+  photo?: MapPhoto | null;
   contextLabel?: string;
   contextDetail?: string;
   emptyMessage?: string;
@@ -59,6 +64,7 @@ export function FarmOverviewMap({
   const visibleFieldIdsRef = useRef(visibleFieldIds);
   const fieldAttentionRef = useRef(fieldAttention);
   const changeZonesRef = useRef(changeZones);
+  const photoRef = useRef(photo);
   const fallbackStyleUsedRef = useRef(false);
   const cameraFitKeyRef = useRef<string | null>(null);
   const cameraTargetRef = useRef(selectedFieldId);
@@ -85,6 +91,7 @@ export function FarmOverviewMap({
   visibleFieldIdsRef.current = visibleFieldIds;
   fieldAttentionRef.current = fieldAttention;
   changeZonesRef.current = changeZones;
+  photoRef.current = photo;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -103,7 +110,7 @@ export function FarmOverviewMap({
     });
     map.addControl(new FieldWorkspaceControl(() => {
       cameraTargetRef.current = null;
-      fitFields(map, fieldsRef.current, null);
+      fitFields(map, fieldsRef.current, null, photoRef.current);
     }), "top-right");
     map.on("load", () => {
       map.resize();
@@ -120,10 +127,10 @@ export function FarmOverviewMap({
       }
       setError(fallbackStyleUsedRef.current);
       setLoaded(true);
-      const cameraKey = fieldCameraKey(fieldsRef.current, selectedFieldIdRef.current);
+      const cameraKey = fieldCameraKey(fieldsRef.current, selectedFieldIdRef.current, photoRef.current);
       if (cameraFitKeyRef.current !== cameraKey) {
         cameraTargetRef.current = selectedFieldIdRef.current;
-        fitFields(map, fieldsRef.current, cameraTargetRef.current);
+        fitFields(map, fieldsRef.current, cameraTargetRef.current, photoRef.current);
         cameraFitKeyRef.current = cameraKey;
       }
       markMapSynchronized(containerRef.current, map, selectedFieldIdRef.current);
@@ -162,6 +169,15 @@ export function FarmOverviewMap({
     };
   }, [styleUrl]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded || !photo) return;
+    installPhoto(map, photo, fieldsRef.current.find((field) => field.id === photo.fieldId));
+    return () => {
+      if (mapRef.current === map) removePhoto(map);
+    };
+  }, [loaded, photo]);
+
   // Zone pins are DOM markers: rounded, readable on any basemap, and independent of map glyphs.
   useEffect(() => {
     const map = mapRef.current;
@@ -198,16 +214,16 @@ export function FarmOverviewMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.getSource("farm-fields")) return;
-    const cameraKey = fieldCameraKey(fields, selectedFieldId);
+    const cameraKey = fieldCameraKey(fields, selectedFieldId, photo);
     if (cameraFitKeyRef.current === cameraKey) return;
     const frame = window.requestAnimationFrame(() => {
       if (mapRef.current !== map || cameraFitKeyRef.current === cameraKey) return;
       cameraTargetRef.current = selectedFieldId;
-      fitFields(map, fields, selectedFieldId);
+      fitFields(map, fields, selectedFieldId, photo);
       cameraFitKeyRef.current = cameraKey;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [fields, selectedFieldId]);
+  }, [fields, photo, selectedFieldId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -220,7 +236,7 @@ export function FarmOverviewMap({
       frame = window.requestAnimationFrame(() => {
         frame = 0;
         map.resize();
-        if (map.getSource("farm-fields")) fitFields(map, fieldsRef.current, cameraTargetRef.current);
+        if (map.getSource("farm-fields")) fitFields(map, fieldsRef.current, cameraTargetRef.current, photoRef.current);
       });
     };
     // A mobile scroll changes how much map is above the fixed sheet, without resizing it.
@@ -255,6 +271,7 @@ export function FarmOverviewMap({
         data-visible-field-count={visibleFieldIds?.length ?? fields.length}
         data-priority-field-count={priorityFieldCount}
         data-change-zone-count={changeZones.length}
+        data-photo-date={photo?.date}
         data-selected-field-priority={selected ? String(selectedIsPriority) : undefined}
       />
       <div ref={viewportRef} className={styles.mapViewport}>
@@ -271,6 +288,7 @@ export function FarmOverviewMap({
               <li data-attention="attention">ควรไปดู</li>
               <li data-attention="clear">ยังไม่ต้องไปดู</li>
               <li data-attention="insufficient">ยังบอกไม่ได้</li>
+              {photo ? <li data-photo-note>ภาพดาวเทียมจริง {photoDate(photo.date)} · 1 จุด = 10 ม.</li> : null}
             </ul>
           ) : null}
         </div>
@@ -290,6 +308,40 @@ export function FarmOverviewMap({
       </div>
     </>
   );
+}
+
+const photoDate = (date: string) =>
+  new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(date));
+
+/** The photo sits above the street map and below every field layer, with a white field edge on top of it. */
+function installPhoto(map: Map, photo: MapPhoto, field: FieldBoundary | undefined) {
+  const [west, south, east, north] = photo.bounds;
+  map.addSource("farm-photo", {
+    type: "image",
+    url: photo.url,
+    coordinates: [[west, north], [east, north], [east, south], [west, south]]
+  });
+  map.addLayer({ id: "farm-photo", type: "raster", source: "farm-photo", paint: { "raster-fade-duration": 0 } }, "farm-fields-fill");
+  if (!field) return;
+  map.addSource("farm-photo-field", {
+    type: "geojson",
+    data: { type: "Feature", properties: {}, geometry: field.geometry },
+    attribution: ARCHIVE_CREDIT
+  });
+  map.addLayer({
+    id: "farm-photo-field",
+    type: "line",
+    source: "farm-photo-field",
+    layout: { "line-join": "round" },
+    paint: { "line-color": "#ffffff", "line-width": 6 }
+  }, "farm-fields-selected-outline");
+}
+
+function removePhoto(map: Map) {
+  for (const id of ["farm-photo-field", "farm-photo"]) {
+    if (map.getLayer(id)) map.removeLayer(id);
+    if (map.getSource(id)) map.removeSource(id);
+  }
 }
 
 function markMapSynchronized(
@@ -675,16 +727,16 @@ function selectedCasingOpacityExpression(selectedFieldId: string | null): Expres
   return ["case", ["get", "dimmed"], 0, selectedExpression(selectedFieldId), 0.9, 0];
 }
 
-function fieldCameraKey(fields: FieldBoundary[], selectedFieldId: string | null): string {
+function fieldCameraKey(fields: FieldBoundary[], selectedFieldId: string | null, photo: MapPhoto | null): string {
   const selected = fields.find((field) => field.id === selectedFieldId);
   const candidates = selected ? [selected] : fields;
-  return `${selectedFieldId ?? "overview"}:${candidates
+  return `${photo?.url ?? ""}:${selectedFieldId ?? "overview"}:${candidates
     .map((field) => `${field.id}:${JSON.stringify(field.geometry)}`)
     .sort()
     .join("|")}`;
 }
 
-function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | null) {
+function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | null, photo: MapPhoto | null) {
   const selected = fields.find((field) => field.id === selectedFieldId);
   const candidates = selected ? [selected] : fields;
   const container = map.getContainer();
@@ -731,5 +783,21 @@ function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | 
   if (!points.length) return;
   const bounds = new LngLatBounds([points[0][0], points[0][1]], [points[0][0], points[0][1]]);
   points.forEach(([longitude, latitude]) => bounds.extend([longitude, latitude]));
-  map.fitBounds(bounds, { padding: 0, maxZoom: selected ? 17.5 : 16, duration: 0 });
+  const onPhoto = photo !== null && candidates.length === 1 && candidates[0].id === photo.fieldId;
+  map.fitBounds(bounds, { padding: 0, maxZoom: onPhoto ? 14 : selected ? 17.5 : 16, duration: 0 });
+  // A field on its photo opens just close enough for the photo to fill the map: closer only blurs its 10 m pixels.
+  if (onPhoto) {
+    const { lng, lat } = map.getCenter();
+    const view = map.getBounds();
+    const [west, south, east, north] = photo.bounds;
+    // What the mobile sheet covers does not need photo behind it.
+    const viewSouth = map.unproject([rect.width / 2, bottom - rect.top]).lat;
+    const overflow = Math.max(
+      (lng - view.getWest()) / (lng - west),
+      (view.getEast() - lng) / (east - lng),
+      (lat - viewSouth) / (lat - south),
+      (view.getNorth() - lat) / (north - lat)
+    );
+    map.setZoom(Math.min(17.5, map.getZoom() + Math.log2(overflow)));
+  }
 }
