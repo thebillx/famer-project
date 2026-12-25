@@ -999,8 +999,8 @@ test("[mocked-api] principal switch uses one document lifecycle and rejects pend
   });
 
   await page.getByRole("link", { name: "เปลี่ยนบัญชี" }).click();
-  await expect(page).toHaveURL(/\/login$/);
-  await page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/login\?mode=login$/);
+  await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ" })).toBeVisible();
   await page.getByLabel("อีเมล").fill(userB.email);
   await page.getByLabel("รหัสผ่าน").fill("correct-horse-battery-staple");
   await page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).last().click();

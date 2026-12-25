@@ -421,7 +421,7 @@ function trendSummary(change: FieldChange | null, before: Observation | undefine
 }
 
 function WorkspaceMessage({ title, body, login = false }: { title: string; body: string; login?: boolean }) {
-  return <div className={styles.message} role="alert"><h1>{title}</h1><p>{body}</p>{login ? <Link href="/login">ไปหน้าเข้าสู่ระบบ</Link> : null}</div>;
+  return <div className={styles.message} role="alert"><h1>{title}</h1><p>{body}</p>{login ? <Link href="/login?mode=login">ไปหน้าเข้าสู่ระบบ</Link> : null}</div>;
 }
 
 export function FieldAnalysisWorkspace({ field, observations }: { field: FieldBoundary; observations: Observation[] }) {

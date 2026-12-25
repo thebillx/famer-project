@@ -421,7 +421,8 @@ test("principal A content is suppressed at terminal auth and never reappears for
 
   await page.getByRole("link", { name: "ไปหน้าเข้าสู่ระบบ" }).click();
   phase = "b";
-  await page.getByRole("button", { name: "เข้าสู่ระบบ" }).click();
+  // A returning user lands on the sign-in form, not on sign-up.
+  await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ" })).toBeVisible();
   await page.getByLabel("อีเมล").fill(userB.email);
   await page.getByLabel("รหัสผ่าน").fill("correct-horse-battery-staple");
   await page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).last().click();
@@ -448,7 +449,7 @@ test("terminal authentication failure hides tenant content and offers login", as
   await page.goto("/farms");
 
   await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "ไปหน้าเข้าสู่ระบบ" })).toHaveAttribute("href", "/login");
+  await expect(page.getByRole("link", { name: "ไปหน้าเข้าสู่ระบบ" })).toHaveAttribute("href", "/login?mode=login");
   await expect(page.getByText(/สวนลำไยแม่ริม|สหกรณ์แม่ริม/)).toHaveCount(0);
   expect(paths).toEqual(["/api/v1/auth/me", "/api/v1/auth/csrf", "/api/v1/auth/refresh"]);
 });

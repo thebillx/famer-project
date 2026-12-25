@@ -136,12 +136,17 @@ button:disabled {
     transform var(--as-duration-state) var(--as-ease-out);
 }
 
-.as-button:active:not(:disabled) {
+.as-button:active:not(:disabled):not([aria-disabled="true"]) {
   transform: translateY(1px);
 }
 
-.as-button:disabled {
+.as-button:disabled,
+.as-button[aria-disabled="true"] {
   opacity: 0.5;
+}
+
+.as-button[aria-disabled="true"] {
+  cursor: not-allowed;
 }
 
 .as-button-label {
