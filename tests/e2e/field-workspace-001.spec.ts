@@ -907,7 +907,8 @@ test("[mocked-api] known raster and vector landmarks remain registered after pan
   await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.58, { steps: 8 });
   await page.mouse.up();
   await mapCanvas.hover();
-  await page.mouse.wheel(0, -650);
+  // Gentle enough to keep both landmarks whole inside the canvas: a clipped one has a shifted centre.
+  await page.mouse.wheel(0, -200);
   await page.waitForTimeout(250);
 
   const moved = await renderedLandmarks(page);
@@ -984,7 +985,11 @@ test("[mocked-api] genuine raster extent changes refit the camera and keep landm
 
   releaseRaster?.();
   await expect(compareMap).toHaveAttribute("data-spatial-extent", expandedBounds.join(","));
-  await expect.poll(async () => (await renderedLandmarks(page)).clayCount).toBeGreaterThan(10);
+  // The two dates' rasters arrive separately, so wait until both are placed.
+  await expect.poll(async () => {
+    const { cyan, clay } = await renderedLandmarks(page);
+    return cyan && clay ? distance(cyan, clay) : Infinity;
+  }).toBeLessThanOrEqual(10);
   const refit = await renderedLandmarks(page);
   expect(refit.cyan).not.toBeNull();
   expect(refit.clay).not.toBeNull();
