@@ -21,6 +21,7 @@ from apps.api.agriscope_api.providers.cdse_process import (
     CdseProcessUnavailable,
     TRUE_COLOR_EVALSCRIPT,
     TRUE_COLOR_EVALSCRIPT_VERSION,
+    _response_media_type,
 )
 
 
@@ -142,6 +143,36 @@ class CdseProcessClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["output"]["height"], 768)
         self.assertEqual(payload["evalscript"], TRUE_COLOR_EVALSCRIPT)
         self.assertEqual(TRUE_COLOR_EVALSCRIPT_VERSION, "agriscope-true-color-v1")
+
+    def test_exact_observation_window_covers_the_pass_after_the_datatake_start(self):
+        # CDSE STAC reports the datatake start (here 03:45:41); Sentinel Hub indexes
+        # the tile at its later sensing time, e.g. 03:57. A one-second window missed it.
+        client = self.client()
+        expected = {"from": "2026-07-30T03:45:40Z", "to": "2026-07-30T04:45:41Z"}
+        process = client.build_process_payload(GEOMETRY, acquired_at=ACQUIRED_AT, exact_observation=True)
+        raster = client.build_ndvi_raster_payload(GEOMETRY, acquired_at=ACQUIRED_AT)
+        self.assertEqual(process["input"]["data"][0]["dataFilter"]["timeRange"], expected)
+        self.assertEqual(raster["input"]["data"][0]["dataFilter"]["timeRange"], expected)
+
+    def test_exact_statistics_use_the_whole_utc_day(self):
+        # The Statistical API only aggregates whole days and ignores dataFilter.timeRange.
+        payload = self.client().build_statistics_payload(
+            GEOMETRY, acquired_at=ACQUIRED_AT, exact_observation=True
+        )
+        self.assertEqual(
+            payload["aggregation"]["timeRange"],
+            {"from": "2026-07-30T00:00:00Z", "to": "2026-07-31T00:00:00Z"},
+        )
+        self.assertEqual(payload["aggregation"]["aggregationInterval"], {"of": "P1D"})
+        self.assertNotIn("timeRange", payload["input"]["data"][0]["dataFilter"])
+
+    def test_process_accept_header_matches_requested_output_format(self):
+        client = self.client()
+        raster = client.build_ndvi_raster_payload(GEOMETRY, acquired_at=ACQUIRED_AT)
+        preview = client.build_process_payload(GEOMETRY, acquired_at=ACQUIRED_AT)
+        self.assertEqual(_response_media_type(raster), "image/tiff")
+        self.assertEqual(_response_media_type(preview), "image/png")
+        self.assertEqual(_response_media_type({}), "image/png")
 
     async def test_token_is_server_side_and_reused_until_expiry(self):
         token_calls: list[dict[str, str]] = []
@@ -512,6 +543,37 @@ class CdseProcessClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(summary.mean, 0.42)
         self.assertEqual(token_calls, 2)
         self.assertEqual(observed_tokens, ["Bearer token-1", "Bearer token-2"])
+
+    async def test_process_request_sends_accept_matching_output_format(self):
+        async def send_token(_url, _form, _timeout):
+            return 200, {"access_token": "token", "expires_in": 3600}
+
+        observed_accept: list[str] = []
+
+        class FakeResponse:
+            status_code = 400
+            headers = {"content-type": "application/json"}
+            content = b"{}"
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return None
+
+            async def post(self, _url, *, headers, **_kwargs):
+                observed_accept.append(headers["Accept"])
+                return FakeResponse()
+
+        client = self.client(send_token=send_token)
+        with patch("httpx.AsyncClient", return_value=FakeClient()):
+            with self.assertRaises(CdseProcessUnavailable):
+                await client.render_ndvi_raster(GEOMETRY, acquired_at=ACQUIRED_AT)
+            with self.assertRaises(CdseProcessUnavailable):
+                await client.render_true_color(GEOMETRY, acquired_at=ACQUIRED_AT)
+
+        self.assertEqual(observed_accept, ["image/tiff", "image/png"])
 
     async def test_ndvi_provider_statuses_are_typed_and_bounded(self):
         async def send_token(_url, _form, _timeout):

@@ -75,6 +75,12 @@ _MAX_STATISTICS_GRID_CELLS = 512 * 512
 _MAX_PREVIEW_BYTES = 5 * 1024 * 1024
 _MAX_RASTER_BYTES = 8 * 1024 * 1024
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# CDSE STAC `datetime` is the datatake sensing start (it matches the product name),
+# while Sentinel Hub indexes each tile at its own, later sensing time (observed:
+# minutes later). The window runs from that start to one hour after it. At low and
+# mid latitudes this stays inside one pass; at high latitudes a later same-day pass
+# (another orbit or constellation satellite) could still be mosaicked by mostRecent.
+_OBSERVATION_WINDOW_AFTER_START = timedelta(hours=1)
 _METRES_PER_DEGREE_LONGITUDE_AT_EQUATOR = 111_320
 _METRES_PER_DEGREE_LATITUDE = 110_540
 # Context previews show the field inside a square of its surroundings.
@@ -279,7 +285,7 @@ class CdseProcessClient:
     ) -> dict[str, Any]:
         frame = frame or context_frame(geometry)
         acquired_utc = acquired_at.astimezone(UTC)
-        start, end = acquired_utc - timedelta(seconds=1), acquired_utc + timedelta(seconds=1)
+        start, end = _observation_window(acquired_utc)
         return {
             "input": {
                 "bounds": {
@@ -334,7 +340,7 @@ class CdseProcessClient:
         acquired_at: datetime,
     ) -> dict[str, Any]:
         acquired_utc = acquired_at.astimezone(UTC)
-        start, end = acquired_utc - timedelta(seconds=1), acquired_utc + timedelta(seconds=1)
+        start, end = _observation_window(acquired_utc)
         width, height = _raster_dimensions(geometry)
         return {
             "input": {
@@ -365,7 +371,7 @@ class CdseProcessClient:
     ) -> dict[str, Any]:
         acquired_utc = acquired_at.astimezone(UTC)
         if exact_observation:
-            start, end = acquired_utc - timedelta(seconds=1), acquired_utc + timedelta(seconds=1)
+            start, end = _observation_window(acquired_utc)
         else:
             start = acquired_utc.replace(hour=0, minute=0, second=0, microsecond=0)
             end = start + timedelta(days=1)
@@ -437,12 +443,15 @@ class CdseProcessClient:
     ) -> dict[str, Any]:
         if _statistics_grid_cells(geometry) > _MAX_STATISTICS_GRID_CELLS:
             raise CdseProcessRequestTooLarge("cdse statistical grid exceeds request budget")
+        # The Statistical API accepts only whole-day aggregation intervals and
+        # ignores dataFilter.timeRange, so it cannot isolate one pass. It is bound
+        # to the observation's UTC day in both modes; `exact_observation` is kept
+        # for a uniform provider signature. Where a second same-day pass exists
+        # (high latitudes), the summary can describe a different pass than the raster.
+        del exact_observation
         acquired_utc = acquired_at.astimezone(UTC)
-        if exact_observation:
-            start, end = acquired_utc - timedelta(seconds=1), acquired_utc + timedelta(seconds=1)
-        else:
-            start = acquired_utc.replace(hour=0, minute=0, second=0, microsecond=0)
-            end = start + timedelta(days=1)
+        start = acquired_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=1)
         return {
             "input": {
                 "bounds": {
@@ -555,7 +564,7 @@ class CdseProcessClient:
                     json=payload,
                     headers={
                         "Authorization": f"Bearer {access_token}",
-                        "Accept": "image/png",
+                        "Accept": _response_media_type(payload),
                     },
                 )
         except httpx.TimeoutException as exc:
@@ -685,6 +694,18 @@ def _validate_ndvi_geotiff(
         raise
     except Exception as exc:
         raise CdseProcessMalformedResponse("cdse ndvi raster is unreadable") from exc
+
+
+def _response_media_type(payload: dict[str, Any]) -> str:
+    try:
+        media_type = payload["output"]["responses"][0]["format"]["type"]
+    except (KeyError, IndexError, TypeError):
+        return "image/png"
+    return media_type if isinstance(media_type, str) and media_type else "image/png"
+
+
+def _observation_window(acquired_utc: datetime) -> tuple[datetime, datetime]:
+    return acquired_utc - timedelta(seconds=1), acquired_utc + _OBSERVATION_WINDOW_AFTER_START
 
 
 def _parse_ndvi_summary(
