@@ -596,10 +596,9 @@ function NdviPanel({ label, date, value, field, raster, state, decrease }: {
   const outline = ringsPath(field.geometry.coordinates, x, y);
   return <figure className={styles.ndviPanel} aria-label={`${label} ${thaiDate(date)} NDVI ${value}`}>
     <figcaption>
-      <small>{label}</small>
-      <strong>{thaiDate(date)}</strong>
+      <span><small>{label}</small> <strong>{thaiDate(date)}</strong></span>
+      <output className={styles.ndviValue}>{value}</output>
     </figcaption>
-    <output className={styles.ndviValue}>{value}</output>
     <div className={styles.ndviFrame}>
       <svg viewBox={`0 0 ${(east - west) * scale} ${north - south}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`ค่า NDVI ของแปลง ${field.name} วัน${label} ${thaiDate(date)}`}>
         <defs><clipPath id={clipId}><path clipRule="evenodd" d={outline} /></clipPath></defs>
@@ -640,36 +639,54 @@ export function CompareWorkspace({ field, observations, initialBefore, initialAf
   const usableChange = compareChange.change?.status === "USABLE" && compareChange.change.ndvi_delta !== null ? compareChange.change : null;
   const delta = usableChange?.ndvi_delta ?? null;
   const decrease = usableChange && (usableChange.changed_area_sqm ?? 0) > 0 && usableChange.geometry?.coordinates.length ? usableChange.geometry : null;
-  const deltaNote = usableChange ? null : compareChange.loading ? "กำลังเปรียบเทียบ…" : compareChange.change?.status === "NOT_ASSESSABLE" ? "เปรียบเทียบไม่ได้" : null;
+  // The verdict already says so when there is one; this covers an unassessable answer without guidance.
+  const deltaNote = compareChange.change?.status === "NOT_ASSESSABLE" && !compareChange.change.guidance ? "เปรียบเทียบไม่ได้" : null;
   // A change that rounds to zero is shown unsigned: "0.000", never "−0.000".
   const deltaShown = delta == null ? null : Math.abs(delta).toFixed(ndviDigits(delta));
   const deltaSign = delta == null || Number(deltaShown) === 0 ? "" : delta > 0 ? "+" : "−";
   const deltaText = deltaShown == null ? "—" : `${deltaSign}${deltaShown}`;
   const archiveNote = [before, after].some((day) => archivedPhoto(field.geometry, day.acquired_at));
 
+  const guidance = compareChange.change?.guidance;
+  const level = afterAssets.assets.summary?.guidance;
+  // The first next step is the coloured chip; any further steps follow as plain text.
+  const [firstAction, ...otherActions] = guidance?.actions ?? [];
+  const caution = level?.caution ?? guidance?.caution;
+
   return <div className={styles.compare}>
-    <section className={styles.ndviHeader} aria-label="สรุปการเปรียบเทียบ">
-      <div>
-        <Link className={styles.ndviBack} href={`/fields/${field.id}`}>← กลับไปแปลง</Link>
-        <h1>เปรียบเทียบ NDVI</h1>
-        <p>{fieldTitle(field.name)} · {Number(field.area_rai).toFixed(1)} ไร่</p>
+    <div className={styles.comparePage}>
+      <Link className={styles.ndviBack} href={`/fields/${field.id}`}>← กลับไปแปลง</Link>
+      <h1>เทียบสองวัน</h1>
+      <p className={styles.compareField}>{fieldTitle(field.name)} · {Number(field.area_rai).toFixed(1)} ไร่</p>
+      <div className={styles.compareCard}>
+        <div className={styles.compareAnswer}>
+          <div>
+            {guidance ? <section className={styles.compareVerdict} data-tone={guidance.tone} data-guidance-code={guidance.code} aria-label={`เทียบสองครั้ง: ${guidance.title}`}>
+              {firstAction ? <span className={styles.compareChip}>{firstAction}</span> : null}
+              <h2>{guidance.title}</h2>
+              <p>{guidance.meaning}</p>
+              {otherActions.map((action) => <p key={action}>{action}</p>)}
+            </section> : null}
+            {compareChange.loading ? <p role="status">กำลังสรุปคำแนะนำจากการเปรียบเทียบ…</p> : null}
+            {compareChange.error ? <p role="status">โหลดคำแนะนำจากการเปรียบเทียบไม่สำเร็จ <button type="button" className={styles.linkButton} onClick={compareChange.retry}>ลองอีกครั้ง</button></p> : null}
+            {level ? <section aria-label={`ค่า NDVI ล่าสุด: ${level.title}`}>
+              <p>ตอนนี้<strong>{level.title}</strong> · {level.meaning}</p>
+              {level.tone === "watch" ? level.actions.map((action) => <p key={action}>{action}</p>) : null}
+            </section> : null}
+          </div>
+          <div className={styles.ndviDelta} role="group" aria-label="ผลต่าง NDVI"><span>ค่าความเขียว (NDVI) เปลี่ยนไป</span><strong>{deltaText}</strong>{deltaNote ? <small>{deltaNote}</small> : null}</div>
+        </div>
+        <div className={styles.ndviPanels}>
+          <NdviPanel label="ก่อน" date={before.acquired_at} value={beforeMean != null ? beforeMean.toFixed(2) : "—"} field={field} raster={beforePanel.raster} state={beforePanel.state} />
+          <NdviPanel label="ล่าสุด" date={after.acquired_at} value={afterMean != null ? afterMean.toFixed(2) : "—"} field={field} raster={afterPanel.raster} state={afterPanel.state} decrease={decrease} />
+        </div>
+        <footer className={styles.ndviFooter}>
+          <div className={styles.ndviLegend}><span>เขียวน้อย</span><i aria-hidden="true" /><span>เขียวมาก</span></div>
+          {decrease ? <p className={styles.ndviDecreaseKey}><b aria-hidden="true" />กรอบสีส้ม = จุดที่ควรไปดู</p> : null}
+          {caution ? <p>{caution}</p> : null}
+        </footer>
       </div>
-    </section>
-    <div className={styles.ndviPanels}>
-      <NdviPanel label="ก่อน" date={before.acquired_at} value={beforeMean != null ? beforeMean.toFixed(2) : "—"} field={field} raster={beforePanel.raster} state={beforePanel.state} />
-      <div className={styles.ndviDelta} aria-label="ผลต่าง NDVI"><span>เปลี่ยนไป</span><strong>{deltaText}</strong>{deltaNote ? <small>{deltaNote}</small> : null}</div>
-      <NdviPanel label="ล่าสุด" date={after.acquired_at} value={afterMean != null ? afterMean.toFixed(2) : "—"} field={field} raster={afterPanel.raster} state={afterPanel.state} decrease={decrease} />
+      {archiveNote ? <p className={styles.compareSource}>{ARCHIVE_NDVI_NOTE}</p> : null}
     </div>
-    <section className={styles.ndviGuidance} aria-label="คำแนะนำ">
-      {compareChange.loading ? <p className={styles.note}>กำลังสรุปคำแนะนำจากการเปรียบเทียบ…</p> : null}
-      {compareChange.error ? <p className={styles.note} role="status">โหลดคำแนะนำจากการเปรียบเทียบไม่สำเร็จ <button type="button" className={styles.linkButton} onClick={compareChange.retry}>ลองอีกครั้ง</button></p> : null}
-      <NdviGuidanceNote guidance={compareChange.change?.guidance} heading="เทียบสองครั้ง" showCaution={!afterAssets.assets.summary?.guidance} />
-      <NdviGuidanceNote guidance={afterAssets.assets.summary?.guidance} heading="ค่า NDVI ล่าสุด" />
-    </section>
-    <footer className={styles.ndviFooter}>
-      <div className={styles.ndviLegend}><span>0.2</span><i aria-hidden="true" /><span>0.8+</span></div>
-      {decrease ? <p className={styles.ndviDecreaseKey}><b aria-hidden="true" />กรอบสีส้ม = จุดที่ควรไปดู</p> : null}
-      {archiveNote ? <p>{ARCHIVE_NDVI_NOTE}</p> : null}
-    </footer>
   </div>;
 }
