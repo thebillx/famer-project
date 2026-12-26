@@ -198,6 +198,20 @@ function FarmCard({
   );
 }
 
+/** The licence needs the credit to stay reachable; like the map, it opens from an ⓘ on the picture. */
+function PictureCredit() {
+  return (
+    <details className={styles.credit}>
+      <summary aria-label="ที่มาของภาพพื้นหลัง"><span aria-hidden="true">i</span></summary>
+      <p>
+        <a href="https://cloudless.eox.at" target="_blank" rel="noopener noreferrer">EOxCloudless 2025</a>
+        {" "}by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025) ·{" "}
+        <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a>
+      </p>
+    </details>
+  );
+}
+
 export function FarmCollection({
   farms,
   organizationNames,
@@ -213,7 +227,7 @@ export function FarmCollection({
   /** Shown as a last, dashed card for accounts that may create farms. */
   createHref?: string;
 }) {
-  // Farms whose card shows the basemap picture; the licence credit appears once any does.
+  // Farms whose card shows the basemap picture; those cards carry the licence credit.
   const [pictured, setPictured] = useState<ReadonlySet<string>>(new Set());
   const onPicture = useCallback((farmId: string, shown: boolean) => {
     setPictured((current) => {
@@ -239,6 +253,7 @@ export function FarmCollection({
                 แก้ไข
               </Link>
             ) : null}
+            {pictured.has(farm.id) ? <PictureCredit /> : null}
           </li>
         ))}
         {createHref ? (
@@ -251,15 +266,6 @@ export function FarmCollection({
           </li>
         ) : null}
       </ul>
-      {farms.some((farm) => pictured.has(farm.id)) ? (
-        <p className={styles.credit}>
-          ภาพพื้นหลังบนการ์ด:{" "}
-          <a href="https://cloudless.eox.at" target="_blank" rel="noopener noreferrer">EOxCloudless 2025</a>
-          {" "}โดย EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025) ·{" "}
-          <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a>
-          {" "}· ภาพรายปี ไม่ใช่ภาพล่าสุดของแปลง
-        </p>
-      ) : null}
     </section>
   );
 }

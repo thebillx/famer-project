@@ -84,18 +84,46 @@
   stroke-linejoin: round;
 }
 
-.credit {
-  margin: 0;
-  color: var(--as-ink-muted);
-  font-size: 0.75rem;
-  line-height: 1.6;
+.credit summary {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  cursor: pointer;
+  list-style: none;
 }
 
-.credit a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+.credit summary::-webkit-details-marker { display: none; }
+
+.credit summary span {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(255 255 255 / .88);
+  color: var(--as-ink);
+  font: italic 700 13px/1 Georgia, serif;
 }
+
+.credit p {
+  position: absolute;
+  top: 46px;
+  right: 10px;
+  left: 10px;
+  margin: 0;
+  border-radius: 10px;
+  background: rgb(255 255 255 / .96);
+  padding: 8px 11px;
+  color: var(--as-ink);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.credit a { text-decoration: underline; }
 
 .body {
   display: flex;
@@ -113,7 +141,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - 64px);
   margin: 0;
   border-radius: 999px;
   background: rgb(255 255 255 / .94);
@@ -130,14 +158,15 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--as-ink-subtle);
+  background: currentColor;
   content: "";
 }
 
-.status[data-tone="attention"] { color: #8f4318; }
-.status[data-tone="attention"]::before { background: #c0612b; }
-.status[data-tone="clear"] { color: #2d5a3c; }
-.status[data-tone="clear"]::before { background: #3f7d4e; }
+/* The fill says what to do: orange = go and look, green = no need, grey = cannot tell yet. */
+.status[data-tone] { color: #fff; }
+.status[data-tone="attention"] { background: #b4501c; }
+.status[data-tone="clear"] { background: #2f7a45; }
+.status[data-tone="unknown"] { background: #56645b; }
 
 .statusSkeleton {
   display: block;

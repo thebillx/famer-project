@@ -83,6 +83,31 @@ function StatePanel({
   );
 }
 
+/** A field belongs to a farm: one farm goes straight to drawing, several ask which farm first. */
+function AddFieldAction({ farms }: { farms: Farm[] }) {
+  const label = <><span aria-hidden="true">+</span> เพิ่มแปลง</>;
+  if (farms.length === 1) {
+    return <Link href={`/farms/${farms[0].id}/fields/new`} className={buttonClassName({ size: "lg" })}>{label}</Link>;
+  }
+  return (
+    <details className="relative">
+      <summary className={buttonClassName({ size: "lg", className: "cursor-pointer list-none" })}>{label}</summary>
+      <div className="absolute left-0 z-10 mt-2 max-h-80 w-72 max-w-[calc(100vw-2.5rem)] overflow-auto rounded-2xl bg-white p-2 shadow-[var(--as-shadow-lg)] ring-1 ring-[var(--as-border)] sm:left-auto sm:right-0">
+        <p className="px-3 py-2 text-sm text-[var(--as-ink-muted)]">เพิ่มแปลงในฟาร์มไหน</p>
+        <ul aria-label="เลือกฟาร์มที่จะเพิ่มแปลง">
+          {farms.map((farm) => (
+            <li key={farm.id}>
+              <Link href={`/farms/${farm.id}/fields/new`} className="flex min-h-11 items-center break-words rounded-xl px-3 py-2 font-semibold text-[var(--as-ink)] hover:bg-[var(--as-surface-soft)]">
+                {farm.name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
+
 export default function FarmsPage() {
   const queryClient = useQueryClient();
   const identity = useQuery({
@@ -103,6 +128,8 @@ export default function FarmsPage() {
   const canCreateFarm = identitySettled && permissions.manageableOrganizations.length > 0;
   const farmData = identitySettled ? farms.data : undefined;
   const hasFarms = Boolean(farmData?.length);
+  const manageableFarms = (farmData ?? []).filter((farm) =>
+    permissions.manageableOrganizations.some((organization) => organization.id === farm.organization_id));
   const hasResolvedFarmData = farmData !== undefined;
 
   useEffect(() => {
@@ -124,21 +151,19 @@ export default function FarmsPage() {
       <div className="mx-auto max-w-[1080px] space-y-6 px-5 py-8 sm:px-7">
         <section className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-[2rem] font-bold leading-tight text-[var(--as-ink)]">ฟาร์มของคุณ</h1>
+            <h1 className="text-[2rem] font-bold leading-tight text-[var(--as-ink)]">แปลงของคุณ</h1>
             <p className="mt-1.5 text-sm text-[var(--as-ink-muted)]" aria-live="polite">
               {farmData && farmData.length > 0 ? (
                 <>
-                  <span className="font-semibold text-[var(--as-ink)]">{farmData.length} แห่ง</span>
+                  <span className="font-semibold text-[var(--as-ink)]">{farmData.length} ฟาร์ม</span>
                   {" · "}
                 </>
               ) : null}
               เลือกฟาร์มเพื่อดูแปลงและภาพดาวเทียมล่าสุด
             </p>
           </div>
-          {identitySettled && !terminalAuth && canCreateFarm && hasFarms ? (
-            <Link href="/farms/new" className={buttonClassName({ size: "lg" })}>
-              <span aria-hidden="true">+</span> สร้างฟาร์ม
-            </Link>
+          {!terminalAuth && manageableFarms.length > 0 ? (
+            <AddFieldAction farms={manageableFarms} />
           ) : null}
         </section>
 

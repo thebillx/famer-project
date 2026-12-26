@@ -316,6 +316,13 @@ test("phone top bar keeps farms, account switch and sign-out reachable without a
     expect(size.width).toBeGreaterThanOrEqual(44);
     expect(size.height).toBeGreaterThanOrEqual(44);
   }
+  // The page clips sideways overflow, so check the last action itself ends inside the screen.
+  for (const width of [390, 375, 361, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const right = await page.getByRole("button", { name: "ออกจากระบบ", exact: true })
+      .evaluate((element) => element.getBoundingClientRect().right);
+    expect(right, `sign-out at ${width}px`).toBeLessThanOrEqual(width);
+  }
   // The account name leaves the narrow bar visually but is still announced.
   await expect(page.getByRole("status", { name: `บัญชีที่กำลังใช้งาน ${user.display_name}` })).toHaveCount(1);
   await expectNoHorizontalOverflow(page);

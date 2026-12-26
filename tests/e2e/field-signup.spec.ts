@@ -91,7 +91,7 @@ test("registration submits the four-field auth contract, retries safely, and rea
 
   await submit.click();
   await expect(page).toHaveURL(/\/farms$/);
-  await expect(page.getByRole("heading", { name: "ฟาร์มของคุณ", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "แปลงของคุณ", exact: true })).toBeVisible();
   expect(state.csrfCalls).toBe(1);
   expect(state.registerCalls).toBe(2);
   expect(state.payloads).toEqual([registrationValues, registrationValues]);

@@ -363,7 +363,7 @@ const pages: AuditPage[] = [
     name: "farms list",
     path: "/farms",
     signedIn: true,
-    ready: async (page) => { await expect(page.getByText(farm.name).first()).toBeVisible(); }
+    ready: async (page) => { await expect(page.getByRole("heading", { name: farm.name })).toBeVisible(); }
   },
   {
     name: "new farm",
