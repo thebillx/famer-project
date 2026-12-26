@@ -11,16 +11,7 @@
   font-family: "IBM Plex Sans Thai", var(--as-font-ui);
 }
 
-.fieldRail {
-  min-width: 0;
-  padding: 26px 20px;
-  border-right: 1px solid var(--as-glass-edge);
-  background: #f6f6ef;
-  box-shadow: var(--as-glass-shadow);
-}
-
-.fieldRail h1,
-.inspector h2 {
+.fieldHeader h1 {
   margin: 0;
   color: var(--agri-ink-strong, #202a24);
   font-size: 18px;
@@ -29,27 +20,13 @@
   text-wrap: balance;
 }
 
-.fieldRail p,
+.fieldHeader p,
 .inspector p {
   color: var(--agri-ink-muted, #68736c);
   font-size: 13px;
   line-height: 20px;
 }
 
-.fieldRail small {
-  display: block;
-  margin-top: 20px;
-  color: var(--agri-ink-muted, #68736c);
-  font-size: 12px;
-  line-height: 1.65;
-}
-
-.fieldRail small strong {
-  color: var(--agri-ink-strong, #202a24);
-  font-weight: 600;
-}
-
-.railRule,
 .inspectorRule {
   height: 1px;
   margin: 22px 0;
@@ -853,32 +830,6 @@
     grid-template-rows: auto minmax(420px, 58vh) auto auto;
   }
 
-  .fieldRail {
-    display: flex;
-    min-height: 64px;
-    align-items: center;
-    gap: 14px;
-    padding: 12px 16px;
-    border-right: 0;
-    border-bottom: 1px solid var(--agri-line-subtle, #c9cec5);
-    box-shadow: none;
-  }
-
-  .fieldRail .railRule,
-  .fieldRail small {
-    display: none;
-  }
-
-  .fieldRail h1 {
-    font-size: 15px;
-    line-height: 22px;
-  }
-
-  .fieldRail p {
-    margin: 0 0 0 auto;
-    white-space: nowrap;
-  }
-
   .canvas,
   .analysis .canvas {
     min-height: 420px;
@@ -1119,7 +1070,6 @@
 
 /* Liquid Glass treatment: map overlays stay opaque so live imagery never competes with data. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .fieldRail,
   .inspector,
   .timeline {
     background: var(--as-glass-panel);
@@ -1137,7 +1087,7 @@
 @media (forced-colors: active) {
   .analysis,
   .compare,
-  .fieldRail,
+  .fieldHeader,
   .inspector,
   .timeline,
   .compareSummary,
@@ -1235,4 +1185,225 @@
   .ndviDelta { grid-template-columns: auto auto; justify-content: start; gap: 8px; place-content: normal; align-items: baseline; }
   .ndviDelta strong { font-size: 22px; }
   .ndviFrame { min-height: 260px; }
+}
+
+/* Field page: the map on the left, one calm result panel on the right that wide screens can
+   fold away. The workspace's own box is dissolved (display: contents) so the page's history
+   search, which lives outside it, can sit in the panel between the dates and the result. */
+main:has(> .analysis) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: calc(100dvh - 64px);
+  min-height: 560px;
+}
+
+.analysis { display: contents; }
+
+.analysis .canvas {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  min-height: 0;
+}
+
+.analysis .fieldHeader,
+.analysis .inspector,
+main:has(> .analysis) > details {
+  grid-column: 2;
+  min-width: 0;
+  border-left: 1px solid rgb(25 45 36 / .08);
+  background: #fbfbf7;
+}
+
+main:has(> .analysis) > details { grid-row: 2; }
+
+.analysis .fieldHeader { grid-row: 1; padding: 20px 22px 6px; }
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.analysis .head h1 { margin: 0; font-size: 21px; line-height: 1.35; }
+.analysis .head p { margin: 0; flex: none; color: var(--agri-ink-muted, #5b6a61); font-size: 13px; }
+
+/* Dates as pills right under the name. */
+.analysis .timeline {
+  margin-top: 12px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+}
+.analysis .timeline > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.analysis .timelineDates { gap: 6px; padding-bottom: 0; scrollbar-width: none; }
+.analysis .timelineDates::-webkit-scrollbar { display: none; }
+.analysis .timelineDates button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #eef1ea;
+  padding: 0 14px;
+}
+.analysis .timelineDates button:hover,
+.analysis .timelineDates button:focus-visible { background: #e3e9de; }
+.analysis .timelineDates button strong { font-size: 13px; }
+.analysis .timelineDates button small { margin: 0; font-size: 11px; color: var(--agri-ink-muted, #5b6a61); }
+.analysis .timelineDates button[data-current="true"] { background: var(--agri-brand-olive, #173829); color: #f6f6ef; }
+.analysis .timelineDates button[data-current="true"] small { color: rgb(246 246 239 / .78); }
+.analysis .timelineDates button[data-current="true"] i { background: #d8c868; }
+
+.fieldDates { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 10px; }
+.fieldDates small { color: var(--agri-ink-muted, #5b6a61); font-size: 11.5px; line-height: 1.5; }
+.fieldDates small br { display: none; }
+.fieldDates small strong { margin-left: 4px; color: var(--agri-ink-strong, #192d24); font-weight: 600; }
+
+.analysis .inspector {
+  grid-row: 3;
+  overflow: auto;
+  border-top: 0;
+  padding: 14px 22px 22px;
+  box-shadow: inset 0 1px 0 rgb(25 45 36 / .08);
+  scrollbar-width: thin;
+}
+
+.selectedLine { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.analysis .selectedLine p { margin: 0; }
+.analysis .selectedLine .statusNeutral,
+.analysis .selectedLine .statusClay { margin: 0; border-radius: 999px; }
+
+/* The answer first: one soft card for the trend, then three small numbers. */
+.analysis .trendSummary {
+  margin: 14px 0 10px;
+  border: 0;
+  border-radius: 16px;
+  background: #f1f5ed;
+  padding: 14px 16px 14px 20px;
+}
+.analysis .trendSummary::before { top: 15px; bottom: 15px; left: 9px; border-radius: 3px; }
+.analysis .trendSummary[data-trend-state="INSPECT"],
+.analysis .trendSummary[data-trend-state="DECREASED"] { background: #fbf1e6; }
+.analysis .trendSummary h3 { font-size: 19px; line-height: 26px; }
+
+.analysis .inspector dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.analysis .inspector dl > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 3px;
+  border: 0;
+  border-radius: 12px;
+  background: #f3f4ef;
+  padding: 10px 10px 11px;
+}
+.analysis .inspector dt { font-size: 11px; line-height: 15px; }
+.analysis .inspector dd {
+  font: 650 18px/1.2 "IBM Plex Sans Thai", var(--as-font-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.analysis .comparisonContext { margin-top: 14px; padding-top: 0; border-top: 0; }
+.analysis .comparisonContext .primaryAction { width: 100%; justify-content: center; border-radius: 14px; }
+.analysis .primaryAction { background: var(--agri-brand-olive, #173829); }
+
+/* On the map: the layer switch with whatever it needs to say directly under it, the scale,
+   and the button that folds the panel. Solid light cards so imagery never hurts reading. */
+.analysis .mapStack > *,
+.analysis .legend,
+.panelToggle {
+  border: 0;
+  background: rgb(255 255 255 / .93);
+  box-shadow: 0 6px 20px -8px rgb(0 0 0 / .45);
+  color: var(--agri-ink-strong, #192d24);
+}
+
+.mapStack {
+  position: absolute;
+  z-index: 5;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: min(380px, calc(100% - 220px));
+  pointer-events: none;
+}
+.analysis .mapStack > * { position: static; max-width: 100%; width: auto; pointer-events: auto; }
+.analysis .mapStack > .modeControl { border-radius: 16px; padding: 4px; }
+.analysis .modeControl button { border-radius: 12px; color: #3a4c42; }
+.analysis .modeControl button:hover,
+.analysis .modeControl button:focus-visible { background: #eef1ea; color: var(--agri-ink-strong, #192d24); }
+.analysis .modeControl button[aria-pressed="true"] { background: var(--agri-brand-olive, #173829); color: #f6f6ef; }
+.analysis .mapStack > .photoStatus,
+.analysis .mapStack > .loading,
+.analysis .mapStack > .quality,
+.analysis .mapStack > .changeLayerNotice { border-radius: 12px; padding: 8px 12px; font-size: 13px; line-height: 19px; }
+.analysis .mapStack > .quality,
+.analysis .mapStack > .changeLayerNotice { border-left: 3px solid #b89c3c; }
+.analysis .mapStack > .changeLayerNotice[data-change-state="zero"] { border-left-color: var(--agri-clear, #3f7d4e); }
+.analysis .mapStack > .changeLayerNotice[data-change-state="insufficient"],
+.analysis .mapStack > .changeLayerNotice[data-change-state="incomplete"] { border-left-color: var(--agri-neutral-field, #5a6a60); }
+.analysis .mapStack > .changeLayerNotice[data-change-state="error"] { border-left-color: var(--agri-semantic-clay, #a7653e); }
+.analysis .changeLayerNotice strong { font-size: 13px; }
+.analysis .changeLayerNotice span { color: var(--agri-ink-muted, #4a5a50); }
+
+.analysis .legend { right: 14px; bottom: max(14px, calc(var(--map-credits-clearance, 0px) + 8px)); border-radius: 14px; }
+.analysis .legend span { color: var(--agri-ink-muted, #5b6a61); }
+
+.panelToggle {
+  position: absolute;
+  z-index: 6;
+  top: 14px;
+  right: 14px;
+  min-height: 44px;
+  border-radius: 14px;
+  padding: 0 16px;
+  font: 650 13px/1 "IBM Plex Sans Thai", var(--as-font-ui);
+  cursor: pointer;
+}
+.panelToggle:hover,
+.panelToggle:focus-visible { background: #fff; }
+
+@media (min-width: 901px) {
+  main:has(> .analysis[data-panel="closed"]) { grid-template-columns: minmax(0, 1fr); }
+  .analysis[data-panel="closed"] .fieldHeader,
+  .analysis[data-panel="closed"] .inspector,
+  main:has(> .analysis[data-panel="closed"]) > details { display: none; }
+}
+
+/* Phones: name, map, dates, then the result, one after another; the panel never folds. */
+@media (max-width: 900px) {
+  main:has(> .analysis) { display: block; height: auto; min-height: 0; }
+  main:has(> .analysis) > details { border-left: 0; }
+  .analysis { display: flex; flex-direction: column; }
+  .analysis .fieldHeader { display: contents; }
+  .analysis .head { order: 1; padding: 12px 16px; background: #fbfbf7; }
+  .analysis .head h1 { font-size: 16px; line-height: 22px; }
+  .analysis .canvas { order: 2; min-height: 440px; height: 62vh; }
+  .analysis .timeline { order: 3; margin: 0; padding: 10px 16px; background: #fbfbf7; }
+  .analysis .fieldDates { display: none; }
+  .analysis .inspector { order: 4; overflow: visible; border-left: 0; padding: 14px 16px 20px; }
+  .mapStack { right: 14px; max-width: none; align-items: stretch; }
+  .analysis .mapStack > .modeControl { display: flex; }
+  .analysis .modeControl button { flex: 1 1 0; min-width: 0; }
+  .panelToggle { display: none; }
+}
+
+@media (forced-colors: active) {
+  .panelToggle,
+  .fieldHeader { background: Canvas; color: CanvasText; border: 1px solid ButtonText; }
 }

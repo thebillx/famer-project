@@ -54,7 +54,8 @@
 .nav a, .account { font-size: 14px; font-weight: 650; }
 .nav a[aria-current] { color: var(--agri-brand-olive); }
 .account { gap: 8px; min-width: 0; padding-left: 16px; border-left: 1px solid var(--agri-line-subtle); }
-.account > span { min-width: 0; overflow-wrap: anywhere; }
+/* Break the name between words (Thai included), not inside one: "ผู้ใช้ / สาธิต", never "สา / ธิต". */
+.account > span { min-width: 0; overflow-wrap: break-word; }
 
 .main {
   min-width: 0;

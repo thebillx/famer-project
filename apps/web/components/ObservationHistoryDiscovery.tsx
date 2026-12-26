@@ -20,10 +20,12 @@ function failureMessage(error: unknown) {
   return "ค้นหาภาพย้อนหลังไม่สำเร็จ กรุณาลองอีกครั้ง ข้อมูลที่บันทึกไว้ก่อนหน้ายังอยู่";
 }
 
-export function ObservationHistoryDiscovery({ field, identityId, onTerminalAuth }: {
+export function ObservationHistoryDiscovery({ field, identityId, onTerminalAuth, inPanel = false }: {
   field: FieldBoundary;
   identityId: string;
   onTerminalAuth: () => void;
+  /** Shown as a row of the field page's result panel instead of a bar across the page. */
+  inPanel?: boolean;
 }) {
   const client = useQueryClient();
   const [startDate, setStartDate] = useState("");
@@ -76,7 +78,7 @@ export function ObservationHistoryDiscovery({ field, identityId, onTerminalAuth 
     }
   }
 
-  return <details className={styles.discovery}>
+  return <details className={inPanel ? `${styles.discovery} ${styles.inPanel}` : styles.discovery}>
     <summary>ค้นหาภาพย้อนหลัง</summary>
     <div className={styles.content}>
       <p>เลือกช่วงวันที่ไม่เกิน 730 วัน ค้นหาช่วงเดิมจะแสดงผลที่เคยบันทึกไว้ ภาพที่พบยังต้องผ่านการประเมินก่อนสรุป NDVI</p>

@@ -9,8 +9,40 @@ import styles from "./observation-workspace.module.css";
 
 type SpatialImage = { url: string; bounds: SpatialBounds };
 const STYLE = mapStyle();
-const DEFAULT_MAP_PADDING = 0;
-const CHANGE_MAP_PADDING = { top: 214, right: 12, bottom: 140, left: 12 };
+const FIT_MARGIN = 16;
+// The background imagery is about 10 m per pixel (EOX tiles stop at z16, which MapLibre draws
+// natively near map zoom 15); past this the fitted view only gets blurrier.
+const FIT_MAX_ZOOM = 16.5;
+
+/** Room to leave on each side for glass cards floating over the map (marked data-map-avoid). */
+function avoidInsets(container: HTMLElement) {
+  const box = container.getBoundingClientRect();
+  const inset = { top: 0, right: 0, bottom: 0, left: 0 };
+  container.closest("[data-map-surface]")?.querySelectorAll<HTMLElement>("[data-map-avoid]").forEach((element) => {
+    const card = element.getBoundingClientRect();
+    if (!card.width || !card.height || card.right <= box.left || card.left >= box.right || card.bottom <= box.top || card.top >= box.bottom) return;
+    if (element.dataset.mapAvoid === "right") inset.right = Math.max(inset.right, box.right - card.left);
+    if (element.dataset.mapAvoid === "top") inset.top = Math.max(inset.top, card.bottom - box.top);
+    if (element.dataset.mapAvoid === "bottom") inset.bottom = Math.max(inset.bottom, box.bottom - card.top);
+  });
+  return inset;
+}
+
+/** Fit padding that clears the cards but always leaves the field at least a third of the map. */
+function fitPadding(container: HTMLElement) {
+  const inset = avoidInsets(container);
+  const width = container.clientWidth;
+  const height = container.clientHeight;
+  const horizontal = Math.min(inset.left + inset.right, width * 0.66);
+  const vertical = Math.min(inset.top + inset.bottom, height * 0.66);
+  const share = (value: number, total: number, room: number) => (total ? value * room / total : 0);
+  return {
+    top: FIT_MARGIN + share(inset.top, inset.top + inset.bottom, vertical),
+    bottom: FIT_MARGIN + share(inset.bottom, inset.top + inset.bottom, vertical),
+    left: FIT_MARGIN + share(inset.left, inset.left + inset.right, horizontal),
+    right: FIT_MARGIN + share(inset.right, inset.left + inset.right, horizontal),
+  };
+}
 
 function fieldBounds(field: FieldBoundary): SpatialBounds {
   const ring = field.geometry.coordinates[0] ?? [];
@@ -120,7 +152,8 @@ export function SpatialEvidenceMap({
   split?: number;
   label: string;
   renderKey: string;
-  fitFrame?: "default" | "change";
+  /** Names which cards float over the map; the view refits (until the user moves it) when it changes. */
+  fitFrame?: string;
   /** Extra credit for the imagery drawn on the map, shown behind the map's ⓘ button. */
   credit?: string;
   /** Reports the image layers' state on the current canvas: still loading, drawn, or failed to load or draw. */
@@ -188,11 +221,7 @@ export function SpatialEvidenceMap({
     const map = mapRef.current;
     if (!map || !mapReady || userInteractedRef.current) return;
     map.resize();
-    const height = map.getContainer().clientHeight;
-    const padding = fitFrame === "change"
-      ? { ...CHANGE_MAP_PADDING, top: Math.min(CHANGE_MAP_PADDING.top, height * 0.48), bottom: Math.min(CHANGE_MAP_PADDING.bottom, height * 0.32) }
-      : DEFAULT_MAP_PADDING;
-    map.fitBounds(new LngLatBounds([west, south], [east, north]), { padding, duration: 0 });
+    map.fitBounds(new LngLatBounds([west, south], [east, north]), { padding: fitPadding(map.getContainer()), maxZoom: FIT_MAX_ZOOM, duration: 0 });
   }, [east, fitFrame, mapReady, north, south, west]);
 
   const beforeUrl = before?.url;

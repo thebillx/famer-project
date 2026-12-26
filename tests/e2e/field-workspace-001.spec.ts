@@ -1145,11 +1145,12 @@ test("[mocked-api] NDVI legend never shares the mobile map bottom with a quality
     await page.locator(`[data-observation-id="${observation.observation_id}"]`).click();
     await expect(page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').getByText(/ภาพวันที่เลือก|ยังยืนยันขอบเขต/)).toBeVisible();
     expect(await overlappingOverlays(page)).toEqual([]);
-    // The note stays in the lower half of the map, above any open credits, never pushed off it.
+    // The note sits directly under the layer switch, inside the map, never pushed off it.
     const mapBox = (await map(page).boundingBox())!;
+    const switchBox = (await page.getByRole("group", { name: "ชั้นข้อมูล" }).boundingBox())!;
     const noteBox = (await page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').getByText(/ภาพวันที่เลือก|ยังยืนยันขอบเขต/).boundingBox())!;
-    expect(noteBox.y).toBeGreaterThan(mapBox.y + mapBox.height / 2);
-    expect(noteBox.y + noteBox.height).toBeLessThanOrEqual(mapBox.y + mapBox.height);
+    expect(noteBox.y).toBeGreaterThanOrEqual(switchBox.y + switchBox.height);
+    expect(noteBox.y + noteBox.height).toBeLessThanOrEqual(mapBox.y + mapBox.height / 2);
   }
 });
 
@@ -1246,4 +1247,32 @@ test("[mocked-api] compare back link is a visible link below the site header", a
   const header = await page.locator("header").first().boundingBox();
   expect(box!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
   await expect(back).toHaveAttribute("href", `/fields/${field.id}`);
+});
+
+test("[mocked-api] the result panel folds away to give the map the full width, and comes back", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: change });
+  await page.goto(`/fields/${field.id}`);
+  const panel = page.getByRole("complementary", { name: "ผลของภาพที่เลือก" });
+  await expect(panel).toBeVisible();
+  const narrow = (await map(page).boundingBox())!.width;
+
+  await page.getByRole("button", { name: "ขยายแผนที่ ›" }).click();
+  await expect(panel).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1, name: `แปลง ${field.name}` })).toBeHidden();
+  await expect.poll(async () => (await map(page).boundingBox())!.width).toBeGreaterThan(narrow + 300);
+  const reopen = page.getByRole("button", { name: "‹ แสดงผลวิเคราะห์" });
+  await expect(reopen).toHaveAttribute("aria-expanded", "false");
+
+  await reopen.click();
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole("button", { name: "ขยายแผนที่ ›" })).toHaveAttribute("aria-expanded", "true");
+});
+
+test("[mocked-api] phones keep the result panel open and show no fold button", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: change });
+  await page.goto(`/fields/${field.id}`);
+  await expect(page.getByRole("complementary", { name: "ผลของภาพที่เลือก" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "ขยายแผนที่ ›" })).toBeHidden();
 });
