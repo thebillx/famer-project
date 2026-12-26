@@ -104,8 +104,8 @@ export function RecordSettings({
     body = <EmptyState title="บัญชีนี้ดูได้อย่างเดียว" description={`ต้องมีสิทธิ์ผู้จัดการแปลงขึ้นไปจึงจะแก้ไขหรือลบ${kind}ได้`} />;
   } else {
     body = (
-      <div className="space-y-5">
-        <Card className="p-5">
+      <div className="space-y-4">
+        <Card className="p-6 sm:px-7">
           <form
             className="space-y-4"
             onSubmit={(event) => {
@@ -130,7 +130,7 @@ export function RecordSettings({
                 maxLength={120}
               />
             ) : null}
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-row-reverse flex-wrap items-center justify-start gap-3 pt-1">
               {/* aria-disabled, not disabled: a natively disabled button drops keyboard focus after saving. */}
               <Button type="submit" aria-disabled={!name.trim() || unchanged || busy || saveRecord.isSuccess}>
                 {saveRecord.isPending ? "กำลังบันทึก…" : "บันทึก"}
@@ -143,42 +143,47 @@ export function RecordSettings({
           </form>
         </Card>
 
-        <Card className="p-5">
-          <h2 className="text-base font-bold text-[var(--as-ink)]">ลบ{kind}</h2>
-          <p className="mt-1 text-sm text-[var(--as-ink-muted)]">
-            {kind === "ฟาร์ม" ? "แปลงทั้งหมดในฟาร์มนี้จะหายไปจากรายการด้วย " : ""}ลบแล้วกู้คืนในแอปไม่ได้
-          </p>
-          <div className="mt-4 flex flex-wrap gap-3">
+        <section
+          aria-labelledby="record-delete-heading"
+          className="flex flex-col gap-4 rounded-[20px] border border-[#ecd6c8] bg-[#fdf8f4] px-6 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-7"
+        >
+          <div className="min-w-0">
+            <h2 id="record-delete-heading" className="text-[0.9375rem] font-bold text-[#7a3f22]">ลบ{kind}</h2>
+            <p className="mt-0.5 text-[0.8125rem] leading-5 text-[#7a5a48]">
+              {kind === "ฟาร์ม" ? "แปลงทั้งหมดในฟาร์มนี้จะหายไปด้วย " : ""}ลบแล้วกู้คืนในแอปไม่ได้
+            </p>
+            {deleteRecord.isError ? <p role="alert" className="mt-2 text-sm font-semibold text-[var(--as-danger)]">ลบไม่สำเร็จ ลองอีกครั้ง</p> : null}
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
             {confirming ? (
               <>
-                <Button variant="danger" onClick={() => deleteRecord.mutate()} disabled={busy}>
-                  {deleteRecord.isPending ? "กำลังลบ…" : `ยืนยันลบ${kind}`}
-                </Button>
                 <Button variant="ghost" onClick={() => { setConfirming(false); deleteRecord.reset(); }} disabled={deleteRecord.isPending}>
                   ไม่ลบ
                 </Button>
+                <Button variant="danger" onClick={() => deleteRecord.mutate()} disabled={busy}>
+                  {deleteRecord.isPending ? "กำลังลบ…" : `ยืนยันลบ${kind}`}
+                </Button>
               </>
             ) : (
-              <Button variant="secondary" onClick={() => setConfirming(true)} disabled={busy}>
+              <Button variant="secondary" className="!border-[#e3c3b0] !bg-white !text-[#9a4a26]" onClick={() => setConfirming(true)} disabled={busy}>
                 ลบ{kind}นี้
               </Button>
             )}
           </div>
-          {deleteRecord.isError ? <p role="alert" className="mt-3 text-sm font-semibold text-[var(--as-danger)]">ลบไม่สำเร็จ ลองอีกครั้ง</p> : null}
-        </Card>
+        </section>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
-      <section className="flex flex-col gap-3 border-b border-[var(--as-border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="as-heading">แก้ไข{kind}</h1>
-          {record ? <p className="mt-2 break-words text-[var(--as-ink-muted)]">{record.name}</p> : null}
-        </div>
-        <Link href={backHref} className={buttonClassName({ variant: "ghost" })}>{backLabel}</Link>
-      </section>
+    <div className="mx-auto w-full max-w-[640px] space-y-5 px-5 py-8">
+      <div className="min-w-0">
+        <Link href={backHref} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--as-primary)] hover:underline">
+          <span aria-hidden="true">←</span>{backLabel}
+        </Link>
+        <h1 className="mt-1 text-[2rem] font-bold leading-tight text-[var(--as-ink)]">แก้ไข{kind}</h1>
+        {record ? <p className="mt-1.5 break-words text-sm text-[var(--as-ink-muted)]">{record.name}</p> : null}
+      </div>
       {body}
     </div>
   );

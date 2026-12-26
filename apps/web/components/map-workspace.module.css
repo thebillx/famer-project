@@ -1222,3 +1222,68 @@
 @media (forced-colors: active) {
   .plainNote, .moreDetails { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
 }
+
+/* Signed-in pages outside the map (farm list, forms, settings) share this top bar. */
+.logout {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--agri-ink-muted);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.logout:hover { color: var(--agri-ink-strong); text-decoration: underline; }
+.logout:disabled { cursor: progress; opacity: .7; text-decoration: none; }
+.account a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; color: var(--agri-ink-muted); }
+.account a:hover { color: var(--agri-ink-strong); }
+.account[data-with-logout="true"] { gap: 16px; }
+.logoutError {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: clamp(18px, 3vw, 48px);
+  max-width: min(360px, calc(100vw - 36px));
+  margin: 0;
+  border-radius: 12px;
+  background: #fff4ef;
+  box-shadow: 0 0 0 1px #ecd6c8, 0 8px 20px -12px rgb(0 0 0 / .35);
+  padding: 10px 14px;
+  color: var(--agri-attention-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+.nav a[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--agri-brand-olive); }
+/* Short labels such as "ฟาร์ม" still get a full 44px touch target. */
+.nav a { min-width: 44px; justify-content: center; }
+
+.appContent {
+  --as-bg: var(--agri-surface-page);
+  min-height: calc(100dvh - 64px);
+  background: #f3f4ee;
+}
+
+@media (max-width: 720px) {
+  .account[data-with-logout="true"] { gap: 12px; max-width: none; }
+  .appContent { min-height: calc(100dvh - 53px); }
+}
+/* Narrow phones: the account name moves off screen (still read out) so the three actions fit. */
+@media (max-width: 480px) {
+  .account[data-with-logout="true"] > span[role="status"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .account[data-with-logout="true"] { padding-left: 10px; }
+  .account[data-with-logout="true"] .logout { font-size: 13px; white-space: nowrap; }
+}
+
+@media (forced-colors: active) {
+  .logout { color: LinkText; }
+  .nav a[aria-current="page"] { box-shadow: none; text-decoration: underline; }
+}

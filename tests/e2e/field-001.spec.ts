@@ -23,7 +23,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();
   await page.getByLabel("ชื่อฟาร์ม").fill("North Farm");
   await page.getByLabel("จังหวัด").fill("Chiang Mai");
-  await page.getByRole("button", { name: "บันทึกและเพิ่มแปลง" }).click();
+  await page.getByRole("button", { name: "บันทึกและวาดแปลง" }).click();
   await expect(page).toHaveURL(/\/farms\/[^/]+\/fields\/new/);
   const farmId = new URL(page.url()).pathname.split("/")[2];
   expect(farmId).toBeTruthy();
@@ -60,7 +60,8 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   }, farmId);
   expect(bypassResult).toEqual({ status: 422, errorCode: "invalid_geometry", fieldCount: 0 });
 
-  await expect(page.getByRole("heading", { name: "เพิ่มแปลงใน North Farm" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "เพิ่มแปลง", exact: true })).toBeVisible();
+  await expect(page.getByText("ในฟาร์ม North Farm", { exact: true })).toBeVisible();
   const map = page.locator(".maplibregl-canvas");
   const mapContainer = page.getByLabel("Field map");
   const mapSurface = page.locator("[data-entry-mode]");
@@ -251,7 +252,7 @@ test("field draft stays recoverable when the base map is unavailable", async ({ 
   await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();
   await page.getByLabel("ชื่อฟาร์ม").fill("Fallback Farm");
   await page.getByLabel("จังหวัด").fill("เชียงใหม่");
-  await page.getByRole("button", { name: "บันทึกและเพิ่มแปลง" }).click();
+  await page.getByRole("button", { name: "บันทึกและวาดแปลง" }).click();
   await expect(page).toHaveURL(/\/farms\/[^/]+\/fields\/new/);
 
   const mapContainer = page.getByLabel("Field map");
@@ -313,7 +314,7 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
   await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();
   await page.getByLabel("ชื่อฟาร์ม").fill("Mobile Farm");
   await page.getByLabel("จังหวัด").fill("เชียงใหม่");
-  await page.getByRole("button", { name: "บันทึกและเพิ่มแปลง" }).click();
+  await page.getByRole("button", { name: "บันทึกและวาดแปลง" }).click();
   await expect(page).toHaveURL(/\/farms\/[^/]+\/fields\/new/);
 
   await page.getByLabel("ชื่อแปลง").fill("แปลงแผนที่");

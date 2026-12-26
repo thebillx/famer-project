@@ -122,7 +122,8 @@ test("manager sees truthful Thai farm data in response order without fabricated 
 
   await expect(page.getByRole("heading", { level: 1, name: "ฟาร์มของคุณ" })).toBeVisible();
   await expect(page.getByText("2 แห่ง", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "สร้างฟาร์ม" })).toHaveAttribute("href", "/farms/new");
+  await expect(page.getByRole("link", { name: "สร้างฟาร์ม", exact: true })).toHaveAttribute("href", "/farms/new");
+  await expect(page.getByRole("link", { name: /^สร้างฟาร์มใหม่/ })).toHaveAttribute("href", "/farms/new");
   const cards = page.getByRole("list", { name: "รายการฟาร์ม" });
   await expect(cards).toBeVisible();
   const cardNames = await cards.locator("h3").allTextContents();
@@ -198,7 +199,7 @@ test("farm data stays readable while permission is pending and create stays hidd
   await expect(page.getByRole("status").filter({ hasText: "กำลังตรวจสอบสิทธิ์การสร้างฟาร์ม…" })).toBeVisible();
   await expect(page.getByRole("link", { name: "สร้างฟาร์ม" })).toHaveCount(0);
   releaseMembership?.();
-  await expect(page.getByRole("link", { name: "สร้างฟาร์ม" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "สร้างฟาร์ม", exact: true })).toBeVisible();
 });
 
 test("permission failure keeps farms readable and fails closed", async ({ page }) => {
@@ -523,4 +524,34 @@ test("farm cards keep clear, empty and failed field status distinct", async ({ p
   // A failed read does not claim there is no image.
   await expect(cards.getByRole("listitem").nth(1)).not.toContainText("ยังไม่มีภาพ");
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
+});
+
+test("a farm with saved fields shows its outline over the basemap with the full licence credit", async ({ page }) => {
+  await mockWorkspace(page, {
+    overviews: { [farms[0].id]: [overviewItem("f1", "MEASURED", "2026-08-22T03:50:00Z")] }
+  });
+  // Later routes win: real boundaries for the first farm only, and stand-in tiles (no network in tests).
+  await page.route(`http://localhost:8000/api/v1/farms/${farms[0].id}/fields`, (route) => json(route, [{
+    id: "f1",
+    farm_id: farms[0].id,
+    organization_id: farms[0].organization_id,
+    name: "แปลงเหนือ",
+    geometry: { type: "Polygon", coordinates: [[[98.98, 18.79], [98.99, 18.79], [98.99, 18.8], [98.98, 18.79]]] },
+    area_sqm: "1200",
+    area_rai: "0.75",
+    status: "active",
+    created_at: "2026-08-01T00:00:00Z",
+    updated_at: "2026-08-01T00:00:00Z"
+  }]));
+  const tile = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+  await page.route("https://tiles.maps.eox.at/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: tile }));
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/farms");
+  const cards = page.getByRole("list", { name: "รายการฟาร์ม" });
+  await expect(cards.getByRole("listitem").nth(0).locator("polygon")).toHaveCount(1);
+  await expect(cards.getByRole("listitem").nth(1).locator("img")).toHaveCount(0);
+  const credit = page.getByText(/EOX IT Services GmbH \(Contains modified Copernicus Sentinel data 2025\)/);
+  await expect(credit).toBeVisible();
+  await expect(page.getByRole("link", { name: "CC BY-NC-SA 4.0" })).toHaveAttribute("href", "https://creativecommons.org/licenses/by-nc-sa/4.0/");
 });

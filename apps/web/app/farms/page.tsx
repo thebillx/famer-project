@@ -1,12 +1,12 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect } from "react";
 import type React from "react";
 import { buttonClassName } from "../../components/Button";
 import { FarmCollection } from "../../components/farms/FarmCollection";
-import { PageShell } from "../../components/PageShell";
+import { AppShell } from "../../components/MapWorkspaceShell";
 import { LoadingBlock } from "../../components/Primitives";
 import { ApiError, apiFetch } from "../../lib/api";
 import { useFarmListPermissions } from "../../lib/permissions";
@@ -85,14 +85,6 @@ function StatePanel({
 
 export default function FarmsPage() {
   const queryClient = useQueryClient();
-  const logout = useMutation({
-    mutationFn: () => apiFetch<void>("/api/v1/auth/logout", { method: "POST" }),
-    onSuccess: () => {
-      queryClient.clear();
-      window.location.replace("/login?mode=login");
-    }
-  });
-  const loggingOut = logout.isPending || logout.isSuccess;
   const identity = useQuery({
     queryKey: ["current-user"],
     queryFn: ({ signal }) => apiFetch<User>("/api/v1/auth/me", { signal }),
@@ -128,45 +120,25 @@ export default function FarmsPage() {
   const retryPermissions = () => void permissions.retry();
 
   return (
-    <PageShell>
-      <div className="space-y-6">
-        <section className="flex flex-col gap-5 rounded-[var(--as-radius-xl)] border border-[var(--as-border)] bg-[var(--as-bg-elevated)] p-6 shadow-[var(--as-shadow-md)] md:flex-row md:items-end md:justify-between">
-          <div className="max-w-3xl">
-            <p className="as-kicker">พื้นที่ทำงานฟาร์ม</p>
-            <h1 className="as-heading mt-3">ฟาร์มของคุณ</h1>
-            <p className="mt-4 text-[var(--as-ink-muted)]">
-              เลือกฟาร์มที่บัญชีนี้เปิดดูได้เพื่อดูแปลงที่บันทึกไว้
-            </p>
-            {farmData && farmData.length > 0 ? (
-              <p className="mt-4 font-bold text-[var(--as-primary)]" aria-live="polite">
-                {farmData.length} แห่ง
-              </p>
-            ) : null}
-          </div>
-          {identitySettled && !terminalAuth ? (
-            <div className="flex shrink-0 flex-col items-start gap-2 md:items-end">
-              <div className="flex flex-wrap gap-2">
-                {canCreateFarm && hasFarms ? (
-                  <Link href="/farms/new" className={buttonClassName({ size: "lg" })}>
-                    สร้างฟาร์ม
-                  </Link>
-                ) : null}
-                <button
-                  type="button"
-                  className={buttonClassName({ variant: "secondary", size: "lg" })}
-                  disabled={loggingOut}
-                  aria-busy={loggingOut || undefined}
-                  onClick={() => logout.mutate()}
-                >
-                  {loggingOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}
-                </button>
-              </div>
-              {logout.isError ? (
-                <p role="alert" className="text-sm font-semibold text-[var(--as-danger)]">
-                  ยังยืนยันการออกจากระบบไม่ได้ กรุณาลองอีกครั้ง
-                </p>
+    <AppShell>
+      <div className="mx-auto max-w-[1080px] space-y-6 px-5 py-8 sm:px-7">
+        <section className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-[2rem] font-bold leading-tight text-[var(--as-ink)]">ฟาร์มของคุณ</h1>
+            <p className="mt-1.5 text-sm text-[var(--as-ink-muted)]" aria-live="polite">
+              {farmData && farmData.length > 0 ? (
+                <>
+                  <span className="font-semibold text-[var(--as-ink)]">{farmData.length} แห่ง</span>
+                  {" · "}
+                </>
               ) : null}
-            </div>
+              เลือกฟาร์มเพื่อดูแปลงและภาพดาวเทียมล่าสุด
+            </p>
+          </div>
+          {identitySettled && !terminalAuth && canCreateFarm && hasFarms ? (
+            <Link href="/farms/new" className={buttonClassName({ size: "lg" })}>
+              <span aria-hidden="true">+</span> สร้างฟาร์ม
+            </Link>
           ) : null}
         </section>
 
@@ -243,7 +215,7 @@ export default function FarmsPage() {
                 description="คุณเปิดดูฟาร์มและแปลงได้ แต่การสร้างฟาร์มต้องใช้สิทธิ์ผู้จัดการแปลงขึ้นไป"
               />
             ) : null}
-            <FarmCollection farms={farmData ?? []} organizationNames={permissions.organizationNames} userId={identity.data?.id} manageableOrganizationIds={permissions.manageableOrganizations.map((organization) => organization.id)} />
+            <FarmCollection farms={farmData ?? []} organizationNames={permissions.organizationNames} userId={identity.data?.id} manageableOrganizationIds={permissions.manageableOrganizations.map((organization) => organization.id)} createHref={canCreateFarm ? "/farms/new" : undefined} />
           </>
         ) : null}
 
@@ -282,6 +254,6 @@ export default function FarmsPage() {
           )
         ) : null}
       </div>
-    </PageShell>
+    </AppShell>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
-import { PageShell } from "../../../../components/PageShell";
+import { AppShell } from "../../../../components/MapWorkspaceShell";
 import { RecordSettings, type RecordValues } from "../../../../components/RecordSettings";
 import { apiFetch } from "../../../../lib/api";
 import type { Farm } from "../../../../lib/types";
@@ -15,7 +15,7 @@ export default function FarmSettingsPage() {
     retry: false
   });
   return (
-    <PageShell>
+    <AppShell>
       <RecordSettings
         kind="ฟาร์ม"
         record={farm.data}
@@ -28,6 +28,6 @@ export default function FarmSettingsPage() {
         remove={() => apiFetch<void>(`/api/v1/farms/${id}`, { method: "DELETE" })}
         afterDeleteHref="/farms"
       />
-    </PageShell>
+    </AppShell>
   );
 }
