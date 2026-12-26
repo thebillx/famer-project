@@ -364,7 +364,7 @@ test("farm inspection overview prioritizes cached evidence across list map and i
   await expect(trend).not.toContainText("สุขภาพดี");
   await expect(trend).not.toContainText("โรค");
   await expect(trend).not.toContainText("สาเหตุคือ");
-  const comparison = page.getByRole("link", { name: "ดูผลเทียบสองวัน" });
+  const comparison = page.getByRole("link", { name: "ดูภาพก่อน–หลัง" });
   await expect(comparison).toBeVisible();
   await expect(comparison).toHaveAttribute(
     "href",

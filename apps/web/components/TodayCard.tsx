@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ApiError, apiFetchContextPreview, type PreviewBounds } from "../lib/api";
+import { ApiError, apiFetchContextPreview, isQuotaExhausted, QUOTA_EXHAUSTED_MESSAGE, type PreviewBounds } from "../lib/api";
 import { ARCHIVE_NOTE, contextFrame, type ArchivedPhoto } from "../lib/archivedPhoto";
 import type { GeoJsonPolygon } from "../lib/types";
 import { mapWorkspaceStyles as styles } from "./MapWorkspaceShell";
@@ -34,6 +34,7 @@ function imageryProblem(error: unknown): string {
   if (hasNoImagery(error)) return "ข้อมูลตัวอย่างนี้ไม่มีภาพสีจริง";
   if (code === "satellite_no_data" || code === "satellite_insufficient_quality") return "วันนั้นภาพไม่ชัดพอ เช่น มีเมฆบัง";
   if (code === "rate_limited") return "ขอภาพบ่อยเกินไป ลองใหม่อีกสักครู่";
+  if (isQuotaExhausted(error)) return QUOTA_EXHAUSTED_MESSAGE;
   return "โหลดภาพไม่สำเร็จ";
 }
 

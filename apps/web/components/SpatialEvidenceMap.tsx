@@ -2,12 +2,13 @@
 
 import maplibregl, { LngLatBounds, type Map } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
+import { mapStyle, startWithCreditsClosed } from "../lib/map-style";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 import { unionBounds, type SpatialBounds } from "../lib/spatial-registration";
 import styles from "./observation-workspace.module.css";
 
 type SpatialImage = { url: string; bounds: SpatialBounds };
-const STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/liberty";
+const STYLE = mapStyle();
 const DEFAULT_MAP_PADDING = 0;
 const CHANGE_MAP_PADDING = { top: 214, right: 12, bottom: 140, left: 12 };
 
@@ -108,7 +109,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 export type SpatialImageState = "loading" | "ready" | "error";
 
 export function SpatialEvidenceMap({
-  field, before, after, overlayBefore, overlayAfter, change, split = 50, label, renderKey, fitFrame = "default", onImageStateChange,
+  field, before, after, overlayBefore, overlayAfter, change, split = 50, label, renderKey, fitFrame = "default", onImageStateChange, credit,
 }: {
   field: FieldBoundary;
   before?: SpatialImage;
@@ -120,6 +121,8 @@ export function SpatialEvidenceMap({
   label: string;
   renderKey: string;
   fitFrame?: "default" | "change";
+  /** Extra credit for the imagery drawn on the map, shown behind the map's ⓘ button. */
+  credit?: string;
   /** Reports the image layers' state on the current canvas: still loading, drawn, or failed to load or draw. */
   onImageStateChange?: (state: SpatialImageState) => void;
 }) {
@@ -147,9 +150,10 @@ export function SpatialEvidenceMap({
     canvas.dataset.evidenceCanvas = "true";
     container.appendChild(canvas); canvasRef.current = canvas;
     const map = new maplibregl.Map({
-      container, style: STYLE_URL, center: [(west + east) / 2, (south + north) / 2], zoom: 14,
-      bearing: 0, pitch: 0, maxPitch: 0, dragRotate: false, touchPitch: false, attributionControl: { compact: true },
+      container, style: STYLE, center: [(west + east) / 2, (south + north) / 2], zoom: 14,
+      bearing: 0, pitch: 0, maxPitch: 0, dragRotate: false, touchPitch: false, attributionControl: credit ? { compact: true, customAttribution: credit } : { compact: true },
     });
+    startWithCreditsClosed(map);
     map.touchZoomRotate.disableRotation(); map.keyboard.disable(); mapRef.current = map;
     userInteractedRef.current = false;
     const onLoad = () => { map.resize(); setMapError(false); setMapReady(true); };
@@ -158,7 +162,27 @@ export function SpatialEvidenceMap({
     map.on("load", onLoad); map.on("error", onError); map.on("dragstart", onInteraction); map.on("zoomstart", onInteraction);
     const resize = new ResizeObserver(() => map.resize()); resize.observe(container);
     return () => { resize.disconnect(); map.off("load", onLoad); map.off("error", onError); map.off("dragstart", onInteraction); map.off("zoomstart", onInteraction); map.remove(); if (mapRef.current === map) mapRef.current = null; canvas.remove(); canvasRef.current = null; setMapReady(false); };
-  }, [west, south, east, north, retryToken]);
+  }, [west, south, east, north, retryToken, credit]);
+
+  // Notes along the bottom stay above the map credits while they are open, however they wrap.
+  useEffect(() => {
+    const container = containerRef.current;
+    const host = container?.parentElement;
+    const credits = container?.querySelector<HTMLElement>(".maplibregl-ctrl-bottom-right");
+    if (!container || !host || !credits) return;
+    const update = () => {
+      const box = (credits.querySelector<HTMLElement>(".maplibregl-ctrl-attrib") ?? credits).getBoundingClientRect();
+      // No credits drawn (none yet, or a style without any): nothing to clear.
+      if (!box.height) { host.style.removeProperty("--map-credits-clearance"); return; }
+      const clearance = Math.min(container.clientHeight / 2, container.getBoundingClientRect().bottom - box.top);
+      host.style.setProperty("--map-credits-clearance", `${Math.max(0, Math.ceil(clearance))}px`);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(credits);
+    observer.observe(container);
+    return () => { observer.disconnect(); host.style.removeProperty("--map-credits-clearance"); };
+  }, [west, south, east, north, retryToken, credit]);
 
   useEffect(() => {
     const map = mapRef.current;

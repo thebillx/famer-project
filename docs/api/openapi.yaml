@@ -3164,7 +3164,7 @@
             "$ref": "#/components/responses/RateLimitedError"
           },
           "503": {
-            "description": "OAuth or Process API is temporarily unavailable.",
+            "description": "OAuth or Process API is temporarily unavailable. Also returned with code `provider_quota_exhausted` when the deployment's daily CDSE processing quota is used up (ADR-0016); CDSE is not called and cached results stay readable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3500,7 +3500,7 @@
             "$ref": "#/components/responses/RateLimitedError"
           },
           "503": {
-            "description": "Provider temporarily unavailable.",
+            "description": "Provider temporarily unavailable. Also returned with code `provider_quota_exhausted` when the deployment's daily CDSE processing quota is used up (ADR-0016); CDSE is not called and cached results stay readable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3594,7 +3594,7 @@
             "$ref": "#/components/responses/RateLimitedError"
           },
           "503": {
-            "description": "Provider temporarily unavailable.",
+            "description": "Provider temporarily unavailable. Also returned with code `provider_quota_exhausted` when the deployment's daily CDSE processing quota is used up (ADR-0016); CDSE is not called and cached results stay readable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3666,7 +3666,7 @@
             "$ref": "#/components/responses/RateLimitedError"
           },
           "503": {
-            "description": "Provider temporarily unavailable.",
+            "description": "Provider temporarily unavailable. Also returned with code `provider_quota_exhausted` when the deployment's daily CDSE processing quota is used up (ADR-0016); CDSE is not called and cached results stay readable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3739,7 +3739,7 @@
             "$ref": "#/components/responses/RateLimitedError"
           },
           "503": {
-            "description": "Provider temporarily unavailable.",
+            "description": "Provider temporarily unavailable. Also returned with code `provider_quota_exhausted` when the deployment's daily CDSE processing quota is used up (ADR-0016); CDSE is not called and cached results stay readable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3820,7 +3820,7 @@
             "$ref": "#/components/responses/RateLimitedError"
           },
           "503": {
-            "description": "Provider temporarily unavailable.",
+            "description": "Provider temporarily unavailable. Also returned with code `provider_quota_exhausted` when the deployment's daily CDSE processing quota is used up (ADR-0016); CDSE is not called and cached results stay readable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3929,7 +3929,7 @@
             "$ref": "#/components/responses/RateLimitedError"
           },
           "503": {
-            "description": "OAuth or Statistical API is temporarily unavailable.",
+            "description": "OAuth or Statistical API is temporarily unavailable. Also returned with code `provider_quota_exhausted` when the deployment's daily CDSE processing quota is used up (ADR-0016); CDSE is not called and cached results stay readable.",
             "content": {
               "application/json": {
                 "schema": {

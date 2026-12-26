@@ -132,7 +132,7 @@ class ContextPayloadTests(unittest.TestCase):
         self.assertEqual(bounds["properties"]["crs"], "http://www.opengis.net/def/crs/OGC/1.3/CRS84")
         self.assertEqual(
             payload["input"]["data"][0]["dataFilter"]["timeRange"],
-            {"from": "2026-12-11T03:45:40Z", "to": "2026-12-11T03:45:42Z"},
+            {"from": "2026-12-11T03:45:40Z", "to": "2026-12-11T04:45:41Z"},
         )
         self.assertEqual((payload["output"]["width"], payload["output"]["height"]), (60, 60))
 

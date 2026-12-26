@@ -81,6 +81,64 @@ class SettingsFoundationTests(unittest.TestCase):
         self.assertIn("SATELLITE_PREVIEW_MIN_VALID_RATIO", fields)
         self.assertIn("SATELLITE_ANALYSIS_MIN_VALID_RATIO", fields)
 
+    def test_daily_cdse_limits_are_unset_by_default_and_validated(self):
+        defaults = settings_from_env({"APP_ENV": "development"})
+        self.assertIsNone(defaults.cdse_daily_soft_limit_requests)
+        self.assertIsNone(defaults.cdse_daily_hard_limit_requests)
+
+        configured = settings_from_env({
+            "APP_ENV": "development",
+            "CDSE_DAILY_SOFT_LIMIT_REQUESTS": "600",
+            "CDSE_DAILY_HARD_LIMIT_REQUESTS": "800",
+        })
+        self.assertEqual((configured.cdse_daily_soft_limit_requests, configured.cdse_daily_hard_limit_requests), (600, 800))
+        self.assertEqual(validate_settings(configured), [])
+
+        blank = settings_from_env({"APP_ENV": "development", "CDSE_DAILY_HARD_LIMIT_REQUESTS": " "})
+        self.assertIsNone(blank.cdse_daily_hard_limit_requests)
+
+        invalid = settings_from_env({
+            "APP_ENV": "development",
+            "CDSE_DAILY_SOFT_LIMIT_REQUESTS": "900",
+            "CDSE_DAILY_HARD_LIMIT_REQUESTS": "0",
+        })
+        fields = {issue.field for issue in validate_settings(invalid)}
+        self.assertIn("CDSE_DAILY_HARD_LIMIT_REQUESTS", fields)
+        self.assertIn("CDSE_DAILY_SOFT_LIMIT_REQUESTS", fields)
+
+    def test_soft_limit_must_be_below_hard_and_non_numbers_are_reported(self):
+        equal = settings_from_env({
+            "APP_ENV": "development",
+            "CDSE_DAILY_SOFT_LIMIT_REQUESTS": "800",
+            "CDSE_DAILY_HARD_LIMIT_REQUESTS": "800",
+        })
+        self.assertIn("CDSE_DAILY_SOFT_LIMIT_REQUESTS", {issue.field for issue in validate_settings(equal)})
+        typo = settings_from_env({"APP_ENV": "development", "CDSE_DAILY_HARD_LIMIT_REQUESTS": "8oo"})
+        self.assertIn("CDSE_DAILY_HARD_LIMIT_REQUESTS", {issue.field for issue in validate_settings(typo)})
+
+    def test_scheduled_refresh_bounds_have_defaults_and_are_validated(self):
+        defaults = settings_from_env({"APP_ENV": "development"})
+        self.assertEqual(
+            (defaults.refresh_max_fields_per_run, defaults.refresh_max_warm_attempts,
+             defaults.refresh_max_consecutive_provider_failures, defaults.refresh_field_delay_seconds,
+             defaults.demo_organization_slug),
+            (100, 3, 3, 2.0, "agriscope-demo"),
+        )
+        invalid = settings_from_env({
+            "APP_ENV": "development",
+            "REFRESH_MAX_FIELDS_PER_RUN": "0",
+            "REFRESH_MAX_WARM_ATTEMPTS": "-1",
+            "REFRESH_MAX_CONSECUTIVE_PROVIDER_FAILURES": "0",
+            "REFRESH_FIELD_DELAY_SECONDS": "-0.5",
+        })
+        self.assertEqual(
+            {issue.field for issue in validate_settings(invalid)} & {
+                "REFRESH_MAX_FIELDS_PER_RUN", "REFRESH_MAX_WARM_ATTEMPTS",
+                "REFRESH_MAX_CONSECUTIVE_PROVIDER_FAILURES", "REFRESH_FIELD_DELAY_SECONDS"},
+            {"REFRESH_MAX_FIELDS_PER_RUN", "REFRESH_MAX_WARM_ATTEMPTS",
+             "REFRESH_MAX_CONSECUTIVE_PROVIDER_FAILURES", "REFRESH_FIELD_DELAY_SECONDS"},
+        )
+
     def test_production_requires_server_side_cdse_process_credentials_and_https(self):
         settings = settings_from_env(
             {

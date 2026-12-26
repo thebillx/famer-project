@@ -125,8 +125,8 @@ function FieldVerdict({
           ? `พืชเขียวน้อยลงกว่าครั้งก่อน${extent} ${friendlyRai(areaRai)}`
           : `พืชบางส่วนเขียวน้อยลงกว่าครั้งก่อน ${friendlyRai(areaRai)} (ทั้งแปลง ${fieldRai(field.area_rai)})`
     },
-    clear: { title: "ยังไม่ต้องไปดู", body: "ไม่พบส่วนที่เขียวน้อยลงจนต้องไปดู เมื่อเทียบกับครั้งก่อน" },
-    insufficient: { title: "ยังบอกไม่ได้", body: "ผลเทียบล่าสุดยังใช้ตัดสินไม่ได้ จึงยังบอกไม่ได้ว่าควรไปดูไหม" },
+    clear: { title: "ยังไม่ต้องไปดู", body: "เทียบกับครั้งก่อน ไม่มีส่วนไหนเขียวน้อยลงจนน่าห่วง" },
+    insufficient: { title: "ยังบอกไม่ได้", body: "ข้อมูลล่าสุดยังไม่พอ จึงยังบอกไม่ได้ว่าควรไปดูไหม" },
     awaiting: notMeasured,
     pending: notMeasured
   }[attention];
@@ -708,10 +708,10 @@ export default function FarmDetailPage() {
                 href={selectedComparisonHref ?? `/fields/${selectedField.id}`}
                 className={styles.inspectorAction}
               >
-                {selectedComparisonHref ? "ดูผลเทียบสองวัน" : "ดูรายละเอียดแปลง"} <span aria-hidden="true">→</span>
+                {selectedComparisonHref ? "ดูภาพก่อน–หลัง" : "ดูรายละเอียดแปลง"} <span aria-hidden="true">→</span>
               </Link>
               <p className={styles.plainNote}>
-                ดาวเทียมบอกได้ว่าพืชเขียวมากหรือน้อย แต่บอกสาเหตุไม่ได้ ต้องไปดูที่แปลงเอง
+                ดาวเทียมเห็นแค่ว่าพืชเขียวแค่ไหน ไม่รู้สาเหตุ ต้องไปดูที่แปลงเอง
               </p>
               {/* Numbers, dates and imagery stay one tap away for people who want them. */}
               <details
@@ -721,7 +721,7 @@ export default function FarmDetailPage() {
                 // Demo imagery is never folded away: its demo label must stay in view.
                 open={latestIsDemoSource || undefined}
               >
-                <summary>ดูตัวเลขและภาพดาวเทียม</summary>
+                <summary>ดูรายละเอียดเพิ่ม</summary>
                 {matchesMaeHiaWindow(selectedField.geometry) && (
                   <details className={styles.archivedEvidence}>
                     <summary>ดูภาพ Sentinel-2 สองวันจากพื้นที่นี้</summary>

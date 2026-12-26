@@ -2,6 +2,7 @@
 
 import maplibregl, { LngLatBounds, Map, Marker } from "maplibre-gl";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { mapStyle, startWithCreditsClosed } from "../lib/map-style";
 import type { GeoJsonPolygon } from "../lib/types";
 import { Button } from "./Button";
 import { FormInput } from "./Primitives";
@@ -10,7 +11,6 @@ type LngLat = [number, number];
 type EntryMode = "map" | "coordinates";
 type MapStatus = "loading" | "ready" | "error";
 
-const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const THAILAND_CENTER: LngLat = [100.5232, 13.7367];
 const THAILAND_ZOOM = 5.4;
 const THAILAND_BOUNDS: [LngLat, LngLat] = [
@@ -171,7 +171,7 @@ export function FieldMap({
   const [points, setPoints] = useState<LngLat[]>(() =>
     initialGeometry ? (initialGeometry.coordinates[0].slice(0, -1) as LngLat[]) : []
   );
-  const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? DEFAULT_STYLE_URL;
+  const styleUrl = mapStyle();
   const draftHasSelfIntersection = points.length >= 4 && hasSelfIntersection(points);
   const fallbackPoints = mapError && !mapLoaded ? fallbackPreviewPoints(points) : [];
 
@@ -201,6 +201,7 @@ export function FieldMap({
       return;
     }
     mapReadyRef.current = false;
+    startWithCreditsClosed(map);
     mapRef.current = map;
     const canvas = map.getCanvas();
     const handleContextLost = () => {
@@ -470,7 +471,7 @@ export function FieldMap({
           className="bg-[var(--as-surface-map)]"
           style={{ height: "62vh", minHeight: 420 }}
           aria-label="Field map"
-          data-map-style-url={styleUrl}
+          data-map-style-url={typeof styleUrl === "string" ? styleUrl : "satellite-basemap-style"}
           data-vertex-count={points.length}
           data-map-ready={mapLoaded ? "true" : "false"}
           data-map-status={mapError && !mapLoaded ? "error" : mapLoaded ? "ready" : "loading"}

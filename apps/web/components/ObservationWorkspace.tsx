@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ApiError, apiFetch, apiFetchBlob } from "../lib/api";
+import { ApiError, apiFetch, apiFetchBlob, apiFetchContextPreview, isQuotaExhausted, QUOTA_EXHAUSTED_MESSAGE, type PreviewBounds } from "../lib/api";
 import { ARCHIVE_NDVI_NOTE, archivedPhoto } from "../lib/archivedPhoto";
 import { NdviGuidanceNote } from "./NdviGuidanceNote";
 import type { FieldBoundary, FieldChange, GeoJsonMultiPolygon, Observation, ObservationNdviSummary, ObservationRaster, User } from "../lib/types";
 import { SpatialEvidenceMap, type SpatialImageState } from "./SpatialEvidenceMap";
 import styles from "./observation-workspace.module.css";
 
-type Mode = "ndvi" | "change";
+type Mode = "ndvi" | "change" | "photo";
 type SpatialImage = { url: string; bounds: [number, number, number, number] };
 type AnalysisAttempt = "idle" | "measuring" | "success" | "failed";
 type Assets = {
@@ -94,6 +94,86 @@ function useProtectedWorkspaceTermination() {
     return () => window.removeEventListener(TERMINATED_EVENT, stop);
   }, [client]);
   return terminated;
+}
+
+type PhotoImage = { url: string; bounds: PreviewBounds };
+type FieldPhoto = { state: "idle" | "loading" | "ready" | "error"; image?: PhotoImage; message?: string; error?: unknown };
+type FetchedPhoto = { key: string; state: "loading" | "ready" | "error"; image?: PhotoImage; message?: string; error?: unknown };
+
+const IDLE_PHOTO: FieldPhoto = { state: "idle" };
+const LOADING_PHOTO: FieldPhoto = { state: "loading" };
+
+function photoProblem(error: unknown): string {
+  const code = error instanceof ApiError ? error.code : "";
+  if (error instanceof ApiError && (error.status === 403 || code === "forbidden")) return "บัญชีนี้ไม่มีสิทธิ์ดูภาพจริง";
+  if (code === "demo_preview_unavailable" || code === "demo_cached_preview_unavailable") return "ข้อมูลตัวอย่างนี้ไม่มีภาพจริง";
+  if (code === "satellite_no_data" || code === "satellite_insufficient_quality") return "วันนั้นภาพไม่ชัดพอ เช่น มีเมฆบัง";
+  if (code === "rate_limited") return "ขอภาพบ่อยเกินไป ลองใหม่อีกสักครู่";
+  if (isQuotaExhausted(error)) return QUOTA_EXHAUSTED_MESSAGE;
+  return "โหลดภาพจริงไม่สำเร็จ";
+}
+
+/**
+ * The field's own true-colour Sentinel-2 image for the selected date. It is requested
+ * only after the person picks "ภาพจริง" (the preview contract allows no automatic
+ * provider request), shared while in flight, and kept for the page's lifetime so
+ * toggling back costs nothing. The returned image object is stable per date.
+ */
+function useFieldPhoto(field: FieldBoundary, observation: Observation | undefined, active: boolean): FieldPhoto {
+  const fieldId = field.id;
+  const observationId = observation?.observation_id;
+  const acquiredAt = observation?.acquired_at;
+  const imageryAvailable = observation?.imagery_available ?? false;
+  const key = observation ? `${fieldId}:${observation.observation_id}:${observation.geometry_hash ?? "no-geometry"}` : "";
+  // The demo window ships its real photos with the app: showing one asks no provider.
+  const archivedImage = useMemo<PhotoImage | undefined>(() => {
+    const archived = acquiredAt ? archivedPhoto(field.geometry, acquiredAt) : null;
+    return archived ? { url: archived.url, bounds: archived.bounds } : undefined;
+  }, [acquiredAt, field.geometry]);
+  const [fetched, setFetched] = useState<FetchedPhoto>({ key: "", state: "loading" });
+  const cacheRef = useRef(new globalThis.Map<string, PhotoImage>());
+  const inflightRef = useRef(new globalThis.Map<string, Promise<PhotoImage>>());
+  const disposedRef = useRef(false);
+  useEffect(() => {
+    disposedRef.current = false;
+    const cache = cacheRef.current;
+    const inflight = inflightRef.current;
+    return () => {
+      disposedRef.current = true;
+      cache.forEach((item) => revoke(item.url));
+      cache.clear();
+      inflight.clear();
+    };
+  }, []);
+  const hasArchive = archivedImage !== undefined;
+  useEffect(() => {
+    if (!active || !observationId || hasArchive) return;
+    const cached = cacheRef.current.get(key);
+    if (cached) { setFetched({ key, state: "ready", image: cached }); return; }
+    if (!imageryAvailable) { setFetched({ key, state: "error", message: "วันที่นี้ไม่มีภาพจริงให้ดู" }); return; }
+    let live = true;
+    setFetched({ key, state: "loading" });
+    let request = inflightRef.current.get(key);
+    if (!request) {
+      request = apiFetchContextPreview(`/api/v1/fields/${fieldId}/observations/${observationId}/preview?view=context`)
+        .then(({ blob, bounds }) => {
+          const url = URL.createObjectURL(blob);
+          if (disposedRef.current) { revoke(url); throw new Error("disposed"); }
+          const image = { url, bounds };
+          cacheRef.current.set(key, image);
+          return image;
+        })
+        .finally(() => { inflightRef.current.delete(key); });
+      inflightRef.current.set(key, request);
+    }
+    request
+      .then((image) => { if (live) setFetched({ key, state: "ready", image }); })
+      .catch((error: unknown) => { if (live && !disposedRef.current) setFetched({ key, state: "error", message: photoProblem(error), error }); });
+    return () => { live = false; };
+  }, [active, fieldId, hasArchive, imageryAvailable, key, observationId]);
+  if (!active) return IDLE_PHOTO;
+  if (archivedImage) return { state: "ready", image: archivedImage };
+  return fetched.key === key ? fetched : LOADING_PHOTO;
 }
 
 function useObservationAssets(fieldId: string, observation: Observation | undefined, mode: Mode, withPreview = true) {
@@ -249,8 +329,10 @@ function useObservationChange(field: FieldBoundary, before: Observation | undefi
   return { change: state.value ?? null, error: state.error, loading: state.loading, retry };
 }
 
+const MODE_LABEL: Record<Mode, string> = { ndvi: "NDVI", change: "พื้นที่ NDVI ลดลง", photo: "ภาพจริง" };
+
 function ModeControl({ mode, setMode }: { mode: Mode; setMode: (mode: Mode) => void }) {
-  return <div className={styles.modeControl} role="group" aria-label="ชั้นข้อมูล">{(["ndvi", "change"] as Mode[]).map((item) => <button key={item} type="button" aria-pressed={mode === item} onClick={() => setMode(item)}>{item === "ndvi" ? "NDVI" : "พื้นที่ NDVI ลดลง"}</button>)}</div>;
+  return <div className={styles.modeControl} role="group" aria-label="ชั้นข้อมูล">{(["ndvi", "change", "photo"] as Mode[]).map((item) => <button key={item} type="button" aria-pressed={mode === item} onClick={() => setMode(item)}>{MODE_LABEL[item]}</button>)}</div>;
 }
 
 function Timeline({ observations, selected, before, onSelect }: { observations: Observation[]; selected: string; before?: string; onSelect: (id: string) => void }) {
@@ -284,7 +366,7 @@ function changeLayerNotice(
     return {
       state: "error",
       title: "โหลดผลเปรียบเทียบไม่สำเร็จ",
-      detail: "ยังไม่แสดงชั้นการเปลี่ยนแปลงจนกว่าจะโหลดผลวัดได้ กรุณาลองอีกครั้ง"
+      detail: isQuotaExhausted(error) ? QUOTA_EXHAUSTED_MESSAGE : "ยังไม่แสดงชั้นการเปลี่ยนแปลงจนกว่าจะโหลดผลวัดได้ กรุณาลองอีกครั้ง"
     };
   }
   if (loading && !change) {
@@ -352,7 +434,7 @@ function trendSummary(change: FieldChange | null, before: Observation | undefine
     return {
       state: "ERROR",
       title: "โหลดแนวโน้มไม่สำเร็จ",
-      detail: "ลองอีกครั้ง"
+      detail: isQuotaExhausted(error) ? QUOTA_EXHAUSTED_MESSAGE : "ลองอีกครั้ง"
     };
   }
   if (loading && !change) {
@@ -427,6 +509,13 @@ function WorkspaceMessage({ title, body, login = false }: { title: string; body:
 export function FieldAnalysisWorkspace({ field, observations }: { field: FieldBoundary; observations: Observation[] }) {
   const terminated = useProtectedWorkspaceTermination();
   const ordered = useMemo(() => [...observations].sort((a, b) => new Date(b.acquired_at).getTime() - new Date(a.acquired_at).getTime()), [observations]);
+  // One credit for every year in the timeline, so picking a date never rebuilds the map.
+  const imageryCredit = useMemo(() => {
+    const years = ordered.map((item) => new Date(item.acquired_at).getUTCFullYear());
+    if (!years.length) return undefined;
+    const first = Math.min(...years), last = Math.max(...years);
+    return `Contains modified Copernicus Sentinel data ${first === last ? first : `${first}–${last}`}`;
+  }, [ordered]);
   const comparisonEligible = ordered.filter((item) => item.status === "USABLE" && item.comparison_eligible);
   const [selectedId, setSelectedId] = useState(ordered[0]?.observation_id ?? "");
   useEffect(() => { if (!ordered.some((item) => item.observation_id === selectedId)) setSelectedId(ordered[0]?.observation_id ?? ""); }, [ordered, selectedId]);
@@ -436,12 +525,13 @@ export function FieldAnalysisWorkspace({ field, observations }: { field: FieldBo
   const [mode, setMode] = useState<Mode>(initialMode);
   useEffect(() => { setMode(initialMode); }, [field.id]);
   const { assets, loading, attempt } = useObservationAssets(field.id, selected, mode, false);
+  const photo = useFieldPhoto(field, selected, mode === "photo");
   const [imageState, setImageState] = useState<SpatialImageState>("loading");
   const changeState = useObservationChange(field, before, selected?.status === "USABLE" && selected.analysis_eligible ? selected : undefined);
   const change = changeState.change;
   if (observations.some((item) => item.field_id !== field.id)) return <WorkspaceMessage title="ข้อมูลตอบกลับไม่ตรงกับแปลงที่เลือก" body="ระบบหยุดแสดงข้อมูลเพื่อป้องกันการเชื่อมข้อมูลข้ามแปลง" />;
   if (!observations.length) return <WorkspaceMessage title="ยังไม่มีประวัติภาพสำหรับแปลงนี้" body="เมื่อมีภาพที่ผ่านการตรวจคุณภาพ ประวัติการสังเกตจะแสดงที่นี่" />;
-  if (terminated || [assets.error, changeState.error].some((error) => error instanceof ApiError && TERMINAL_AUTH.has(error.code))) return <WorkspaceMessage title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" body="ระบบหยุดแสดงข้อมูลแปลงเพื่อปกป้องข้อมูลขององค์กร" login />;
+  if (terminated || [assets.error, changeState.error, photo.error].some((error) => error instanceof ApiError && TERMINAL_AUTH.has(error.code))) return <WorkspaceMessage title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" body="ระบบหยุดแสดงข้อมูลแปลงเพื่อปกป้องข้อมูลขององค์กร" login />;
   if (!selected) return <WorkspaceMessage title="ยังไม่มีภาพสำหรับแปลงนี้" body="ลองค้นหาข้อมูลดาวเทียมอีกครั้งเมื่อมีข้อมูลพร้อมใช้งาน" />;
 
   const latestAcquired = ordered[0];
@@ -456,6 +546,8 @@ export function FieldAnalysisWorkspace({ field, observations }: { field: FieldBo
   const ndviFailed = mode === "ndvi" && !qualityNote && Boolean(assets.error);
   const showLegend = !ndviFailed && mode === "ndvi" && Boolean(raster) && imageState === "ready" && !qualityNote && !loading;
   const showSkeleton = mode === "ndvi" && !qualityNote && !showLegend && imageState !== "error" && !assets.error && (loading || Boolean(raster));
+  const photoImage = mode === "photo" ? photo.image : undefined;
+  const photoReady = Boolean(photoImage) && imageState === "ready";
   const changeReady = change?.status === "USABLE" && change.geometry?.coordinates.length ? change.geometry : null;
   const selectedState = selected.status === "POOR_QUALITY" ? "คุณภาพภาพต่ำ" : selected.status === "UNAVAILABLE" ? "ไม่มีภาพใช้งาน" : !selected.analysis_eligible ? "ประเมิน NDVI ไม่ได้" : selected.analysis_ready ? "วัด NDVI แล้ว" : selected.observation_id === latestAcquired?.observation_id ? "ภาพล่าสุด · พร้อมประเมิน" : "ภาพย้อนหลัง · พร้อมประเมิน";
   const attemptLabel = !selected.analysis_eligible ? "จำกัด" : selected.analysis_ready ? "วัดสำเร็จและบันทึกแล้ว" : attempt === "measuring" ? "กำลังประเมิน" : attempt === "success" ? "วัดสำเร็จ" : attempt === "failed" ? "การประเมินครั้งล่าสุดไม่สำเร็จ" : "พร้อมประเมิน";
@@ -465,7 +557,7 @@ export function FieldAnalysisWorkspace({ field, observations }: { field: FieldBo
 
   return <div className={styles.analysis}>
     <aside className={styles.fieldRail}><h1>แปลง {field.name}</h1><p>{Number(field.area_rai).toFixed(1)} ไร่</p><div className={styles.railRule} />{latestAcquired && latestAcquired === latestEligible && latestAcquired === latestMeasured ? <small>ภาพล่าสุด<br /><strong>{thaiDate(latestAcquired.acquired_at)}</strong></small> : <><small>ภาพล่าสุดที่ได้มา<br /><strong>{latestAcquired ? thaiDate(latestAcquired.acquired_at) : "—"}</strong></small><small>ล่าสุดที่พร้อมประเมิน<br /><strong>{latestEligible ? thaiDate(latestEligible.acquired_at) : "ยังไม่มี"}</strong></small><small>ล่าสุดที่วัด NDVI สำเร็จ<br /><strong>{latestMeasured ? thaiDate(latestMeasured.acquired_at) : "ยังไม่มี"}</strong></small></>}</aside>
-    <section className={styles.canvas} data-mode={mode} aria-label="ภาพวิเคราะห์แปลง"><p className="sr-only" role="status">{showSkeleton ? "กำลังโหลดภาพ NDVI" : ""}</p><SpatialEvidenceMap onImageStateChange={setImageState} field={field} overlayBefore={mode === "ndvi" && !assets.error ? raster : undefined} change={mode === "change" ? changeReady : null} fitFrame={mode === "change" && changeNotice ? "change" : "default"} label={`${mode === "ndvi" ? "NDVI" : "พื้นที่ NDVI ลดลง"} ของแปลง ${field.name}`} renderKey={`${selected.observation_id}:${mode}:${assets.rasterMeta?.bounds.join(",") ?? "pending"}`} /><ModeControl mode={mode} setMode={setMode} />{showLegend ? <div className={styles.legend}><strong>NDVI</strong><i aria-hidden="true" /><span>0.2　0.4　0.6　0.8+</span></div> : null}{showSkeleton ? <><div className={`${styles.mapSkeleton} as-skeleton`} aria-hidden="true" /><div className={`${styles.legend} ${styles.legendSkeleton}`} aria-hidden="true"><strong>กำลังโหลดภาพ NDVI</strong><i className="as-skeleton" aria-hidden="true" /><span className="as-skeleton" aria-hidden="true" /></div></> : null}{!qualityNote && !showSkeleton && mode === "change" && loading ? <div className={styles.loading}>กำลังโหลดข้อมูลวันที่เลือก…</div> : null}{mode === "change" && changeNotice ? <ChangeLayerNotice notice={changeNotice} onRetry={changeState.retry} /> : null}{ndviFailed ? <div className={styles.quality} role="alert">ยังแสดงภาพ NDVI ของวันที่นี้ไม่ได้</div> : null}{selected.status === "POOR_QUALITY" ? <div className={styles.quality}>ภาพวันที่เลือกมีเมฆปกคลุมสูง ({cloudLabel(selected.cloud_percent)}) ยังไม่ใช้คำนวณ NDVI</div> : null}{selected.status === "UNAVAILABLE" ? <div className={styles.quality}>ภาพวันที่เลือกยังไม่พร้อมใช้งาน</div> : null}{!selected.analysis_eligible && selected.status === "USABLE" ? <div className={styles.quality}>ยังยืนยันขอบเขตและแหล่งที่มาของภาพวันที่นี้ไม่ได้ จึงยังประเมิน NDVI ไม่ได้</div> : null}</section>
+    <section className={styles.canvas} data-mode={mode} aria-label="ภาพวิเคราะห์แปลง"><p className="sr-only" role="status">{showSkeleton ? "กำลังโหลดภาพ NDVI" : ""}</p><SpatialEvidenceMap onImageStateChange={setImageState} field={field} credit={imageryCredit} overlayBefore={mode === "photo" ? photoImage : mode === "ndvi" && !assets.error ? raster : undefined} change={mode === "change" ? changeReady : null} fitFrame={mode === "change" && changeNotice ? "change" : "default"} label={`${MODE_LABEL[mode]} ของแปลง ${field.name}`} renderKey={`${selected.observation_id}:${mode}:${(mode === "photo" ? photoImage?.bounds : assets.rasterMeta?.bounds)?.join(",") ?? "pending"}`} /><ModeControl mode={mode} setMode={setMode} />{showLegend ? <div className={styles.legend}><strong>NDVI</strong><i aria-hidden="true" /><span>0.2　0.4　0.6　0.8+</span></div> : null}{showSkeleton ? <><div className={`${styles.mapSkeleton} as-skeleton`} aria-hidden="true" /><div className={`${styles.legend} ${styles.legendSkeleton}`} aria-hidden="true"><strong>กำลังโหลดภาพ NDVI</strong><i className="as-skeleton" aria-hidden="true" /><span className="as-skeleton" aria-hidden="true" /></div></> : null}{!qualityNote && !showSkeleton && mode === "change" && loading ? <div className={styles.loading}>กำลังโหลดข้อมูลวันที่เลือก…</div> : null}{mode === "change" && changeNotice ? <ChangeLayerNotice notice={changeNotice} onRetry={changeState.retry} /> : null}{ndviFailed ? <div className={styles.quality} role="alert">{isQuotaExhausted(assets.error) ? QUOTA_EXHAUSTED_MESSAGE : "ยังแสดงภาพ NDVI ของวันที่นี้ไม่ได้"}</div> : null}{mode === "photo" ? <div className={styles.photoStatus} role={photo.state === "error" || (photoImage && imageState === "error") ? "alert" : "status"}>{photo.state === "error" ? photo.message : photoReady ? `ภาพจริง ${thaiDate(selected.acquired_at)}` : photoImage && imageState === "error" ? "แสดงภาพจริงไม่สำเร็จ" : "กำลังโหลดภาพจริง…"}</div> : null}{selected.status === "POOR_QUALITY" ? <div className={styles.quality}>ภาพวันที่เลือกมีเมฆปกคลุมสูง ({cloudLabel(selected.cloud_percent)}) ยังไม่ใช้คำนวณ NDVI</div> : null}{selected.status === "UNAVAILABLE" ? <div className={styles.quality}>ภาพวันที่เลือกยังไม่พร้อมใช้งาน</div> : null}{!selected.analysis_eligible && selected.status === "USABLE" ? <div className={styles.quality}>ยังยืนยันขอบเขตและแหล่งที่มาของภาพวันที่นี้ไม่ได้ จึงยังประเมิน NDVI ไม่ได้</div> : null}</section>
     <aside className={styles.inspector}><h2>แปลง {field.name}</h2><p>{thaiDate(selected.acquired_at)} · เมฆ {cloudLabel(selected.cloud_percent)}</p><span className={selected.status === "POOR_QUALITY" ? styles.statusClay : styles.statusNeutral}>{selectedState}</span><section className={styles.trendSummary} data-trend-state={trend.state} aria-live="polite"><small>แนวโน้มล่าสุด</small><h3>{trend.title}</h3>{trend.detail ? <p>{trend.detail}</p> : null}{trend.state === "ERROR" ? <button type="button" className={styles.primaryAction} onClick={changeState.retry}>ลองโหลดแนวโน้มอีกครั้ง</button> : null}</section><NdviGuidanceNote guidance={change?.guidance} heading="ควรทำ" actionsOnly /><dl><div><dt>NDVI ของภาพนี้</dt><dd>{assets.summary?.ndvi_mean.toFixed(2) ?? "—"}</dd></div><div><dt>เทียบครั้งก่อน</dt><dd className={styles.clay}>{change?.status === "USABLE" && change.ndvi_delta !== null ? `${change.ndvi_delta > 0 ? "↑" : change.ndvi_delta < 0 ? "↓" : "→"} ${Math.abs(change.ndvi_delta).toFixed(ndviDigits(change.ndvi_delta))}` : "—"}</dd></div><div><dt>พื้นที่ NDVI ลดลง</dt><dd>{change?.status === "USABLE" ? changedAreaLabel(change) ?? "—" : "—"}</dd></div></dl><NdviGuidanceNote guidance={assets.summary?.guidance} heading="ค่า NDVI นี้" />{before && selected.comparison_eligible ? <div className={styles.comparisonContext}><h3>เปรียบเทียบกับ</h3><p>{thaiDate(before.acquired_at)} → {thaiDate(selected.acquired_at)}</p>{changeState.loading ? <p className={styles.note}>กำลังตรวจพื้นที่ร่วมที่ใช้วัดได้…</p> : supportNote && mode !== "change" ? <p className={styles.note}>{supportNote}</p> : change?.status === "USABLE" ? <Link className={styles.primaryAction} href={`/fields/${field.id}/compare?before=${before.observation_id}&after=${selected.observation_id}`}>เปรียบเทียบภาพ</Link> : <p className={styles.note}>ยังไม่มีผลเปรียบเทียบที่ประเมินได้</p>}</div> : <p className={styles.note}>ยังไม่มีข้อมูลเพียงพอสำหรับเปรียบเทียบกับภาพก่อนหน้า</p>}<div className={styles.inspectorRule} /><h3>ข้อมูลภาพ</h3><dl className={styles.meta}><div><dt>แหล่งข้อมูล</dt><dd>{selected.source}</dd></div><div><dt>สถานะ</dt><dd>{attemptLabel}</dd></div></dl>{archived ? <p className={styles.note}>{ARCHIVE_NDVI_NOTE}</p> : null}{assets.summary?.guidance ? null : <p className={styles.note}>ดาวเทียมบอกได้แค่ความเขียว ไม่บอกสาเหตุ</p>}</aside>
     <Timeline observations={ordered} selected={selected.observation_id} before={before?.observation_id} onSelect={setSelectedId} />
   </div>;

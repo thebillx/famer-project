@@ -9,13 +9,13 @@ import maplibregl, {
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { friendlyRai, interiorPoint, lowestPoint, wholeFieldExtent, type FieldAttention } from "../lib/fieldAttention";
+import { mapStyle, startWithCreditsClosed } from "../lib/map-style";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 
 /** Server-measured area inside a field where NDVI fell by at least the change threshold. */
 export type ChangeZone = { fieldId: string; geometry: GeoJsonMultiPolygon; areaRai: number | null };
 import styles from "./map-workspace.module.css";
 
-const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const ATTENTION_COLORS: Record<FieldAttention, string> = {
   attention: "#c0612b",
   clear: "#3f7d4e",
@@ -66,7 +66,7 @@ export function FarmOverviewMap({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const [fallbackStyleUsed, setFallbackStyleUsed] = useState(false);
-  const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? DEFAULT_STYLE_URL;
+  const styleUrl = mapStyle();
   const selected = fields.find((field) => field.id === selectedFieldId) ?? null;
   const priorityFieldCount = fields.filter((field) => fieldAttention?.[field.id] === "attention").length;
   const selectedIsPriority = selected ? fieldAttention?.[selected.id] === "attention" : false;
@@ -153,6 +153,7 @@ export function FarmOverviewMap({
         }
       }
     });
+    startWithCreditsClosed(map);
     mapRef.current = map;
     return () => {
       map.remove();
@@ -160,6 +161,26 @@ export function FarmOverviewMap({
       fallbackStyleUsedRef.current = false;
       cameraFitKeyRef.current = null;
     };
+  }, [styleUrl]);
+
+  // The legend sits just above the map credits, whose height depends on how they wrap.
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const credits = mapRef.current?.getContainer().querySelector<HTMLElement>(".maplibregl-ctrl-bottom-right");
+    if (!viewport || !credits) return;
+    // Distance from the viewport's bottom edge to the top of the visible credits box.
+    const update = () => {
+      const box = (credits.querySelector<HTMLElement>(".maplibregl-ctrl-attrib") ?? credits).getBoundingClientRect();
+      // No credits drawn (none yet, or a style without any): keep the legend's own place.
+      if (!box.height) { viewport.style.removeProperty("--map-credits-clearance"); return; }
+      const clearance = Math.min(viewport.clientHeight / 2, viewport.getBoundingClientRect().bottom - box.top);
+      if (clearance > 0) viewport.style.setProperty("--map-credits-clearance", `${Math.ceil(clearance)}px`);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(credits);
+    observer.observe(viewport);
+    return () => observer.disconnect();
   }, [styleUrl]);
 
   // Zone pins are DOM markers: rounded, readable on any basemap, and independent of map glyphs.
@@ -736,11 +757,9 @@ function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | 
   // The selected mobile sheet moves attribution to the top left; without a sheet it sits along the bottom.
   const credits = compact ? container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect() : null;
   const creditSpace = sheet?.height && credits?.height ? credits.bottom - top + 4 : 0;
-  if (compact) {
-    if (!sheet?.height && credits?.height) bottomSpace = Math.max(bottomSpace, bottom - credits.top);
-    // Two lines of field name hang under the field.
-    bottomSpace += 44;
-  }
+  if (compact && !sheet?.height && credits?.height) bottomSpace = Math.max(bottomSpace, bottom - credits.top);
+  // Two lines of field name hang under the lowest field, above the legend, on every screen.
+  bottomSpace += 44;
   const rightSpace = controls ? frame.right - controls.left + 8 : 0;
   // Persistent padding makes zoom buttons and keyboard zoom use the same visible center.
   map.setPadding({

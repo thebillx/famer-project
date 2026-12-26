@@ -42,6 +42,13 @@ export class ApiError extends Error {
   }
 }
 
+/** ADR-0016: the deployment's daily satellite processing cap is used up; cached results still load. */
+export const QUOTA_EXHAUSTED_MESSAGE = "ใช้โควต้าประมวลผลภาพดาวเทียมของวันนี้ครบแล้ว ลองใหม่หลัง 07:00 น.";
+
+export function isQuotaExhausted(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "provider_quota_exhausted";
+}
+
 function networkError(): ApiError {
   return new ApiError(NETWORK_MESSAGE, { status: null, code: "network_error", requestId: null });
 }

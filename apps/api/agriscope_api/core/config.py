@@ -97,6 +97,16 @@ class SettingsSnapshot:
     satellite_preview_min_valid_ratio: float = 0.4
     satellite_analysis_min_valid_ratio: float = 0.4
     satellite_comparison_min_common_support_ratio: float = 0.4
+    # ADR-0016: one deployment-wide daily cap on CDSE processing requests. Unset means
+    # unlimited (local and demo use); deployments set them from the account's real quota.
+    cdse_daily_soft_limit_requests: int | None = None
+    cdse_daily_hard_limit_requests: int | None = None
+    # ADR-0016 scheduled refresh: run bounds and the excluded demo organization.
+    refresh_max_fields_per_run: int = 100
+    refresh_max_warm_attempts: int = 3
+    refresh_max_consecutive_provider_failures: int = 3
+    refresh_field_delay_seconds: float = 2.0
+    demo_organization_slug: str = "agriscope-demo"
     object_storage_secret_key: str = ""
 
     def safe_dict(self) -> dict[str, Any]:
@@ -177,6 +187,15 @@ def settings_from_env(environ: dict[str, str] | None = None) -> SettingsSnapshot
         cdse_stac_url=env.get("CDSE_STAC_URL", "https://stac.dataspace.copernicus.eu/v1/search"),
         satellite_search_lookback_days=int(env.get("SATELLITE_SEARCH_LOOKBACK_DAYS", "90")),
         satellite_search_timeout_seconds=int(env.get("SATELLITE_SEARCH_TIMEOUT_SECONDS", "15")),
+        cdse_daily_soft_limit_requests=_optional_int(env.get("CDSE_DAILY_SOFT_LIMIT_REQUESTS")),
+        cdse_daily_hard_limit_requests=_optional_int(env.get("CDSE_DAILY_HARD_LIMIT_REQUESTS")),
+        refresh_max_fields_per_run=int(env.get("REFRESH_MAX_FIELDS_PER_RUN", "100")),
+        refresh_max_warm_attempts=int(env.get("REFRESH_MAX_WARM_ATTEMPTS", "3")),
+        refresh_max_consecutive_provider_failures=int(
+            env.get("REFRESH_MAX_CONSECUTIVE_PROVIDER_FAILURES", "3")
+        ),
+        refresh_field_delay_seconds=float(env.get("REFRESH_FIELD_DELAY_SECONDS", "2")),
+        demo_organization_slug=env.get("DEMO_ORGANIZATION_SLUG", "agriscope-demo").strip() or "agriscope-demo",
         satellite_max_cloud_cover_percent=float(env.get("SATELLITE_MAX_CLOUD_COVER_PERCENT", "80")),
         satellite_preview_min_valid_ratio=float(
             env.get("SATELLITE_PREVIEW_MIN_VALID_RATIO", "0.40")
@@ -237,6 +256,30 @@ def validate_settings(settings: SettingsSnapshot) -> list[SettingsValidationIssu
             issues.append(
                 SettingsValidationIssue("TRUSTED_PROXY_CIDRS", "must contain valid IP networks")
             )
+    for name, limit in (
+        ("CDSE_DAILY_SOFT_LIMIT_REQUESTS", settings.cdse_daily_soft_limit_requests),
+        ("CDSE_DAILY_HARD_LIMIT_REQUESTS", settings.cdse_daily_hard_limit_requests),
+    ):
+        if limit is not None and limit <= 0:
+            issues.append(SettingsValidationIssue(name, "must be positive when set"))
+    if (
+        settings.cdse_daily_soft_limit_requests is not None
+        and settings.cdse_daily_hard_limit_requests is not None
+        and settings.cdse_daily_soft_limit_requests >= settings.cdse_daily_hard_limit_requests
+    ):
+        # The soft warning fires on the request after it, which must still fit under the cap.
+        issues.append(
+            SettingsValidationIssue("CDSE_DAILY_SOFT_LIMIT_REQUESTS", "must be below the hard limit")
+        )
+    for name, value in (
+        ("REFRESH_MAX_FIELDS_PER_RUN", settings.refresh_max_fields_per_run),
+        ("REFRESH_MAX_WARM_ATTEMPTS", settings.refresh_max_warm_attempts),
+        ("REFRESH_MAX_CONSECUTIVE_PROVIDER_FAILURES", settings.refresh_max_consecutive_provider_failures),
+    ):
+        if value <= 0:
+            issues.append(SettingsValidationIssue(name, "must be positive"))
+    if settings.refresh_field_delay_seconds < 0:
+        issues.append(SettingsValidationIssue("REFRESH_FIELD_DELAY_SECONDS", "must not be negative"))
     if settings.satellite_search_lookback_days <= 0:
         issues.append(SettingsValidationIssue("SATELLITE_SEARCH_LOOKBACK_DAYS", "must be positive"))
     if settings.satellite_search_timeout_seconds <= 0:
@@ -299,6 +342,17 @@ def validate_settings(settings: SettingsSnapshot) -> list[SettingsValidationIssu
                 issues.append(SettingsValidationIssue(name, "must use https in production"))
     return issues
 
+
+
+def _optional_int(value: str | None) -> int | None:
+    """An unset or blank variable means no value. Anything else must be an integer;
+    otherwise it becomes -1, which validation reports as invalid ("must be positive")."""
+    if value is None or not value.strip():
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return -1
 
 def load_settings() -> SettingsSnapshot:
     settings = settings_from_env()
