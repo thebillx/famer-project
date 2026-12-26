@@ -241,6 +241,9 @@ function scanPage(): Issue[] {
     const box = el.getBoundingClientRect();
     if (box.width >= innerWidth - 2 && box.height >= innerHeight * 0.9) return false;
     if (el.getAttribute("role") === "img") return false;
+    // A fixed element wholly outside the viewport (the skip link before it gets focus) never scrolls
+    // into view, so nothing can be drawn under it.
+    if (position === "fixed" && (box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth)) return false;
     return ((el as HTMLElement).innerText || "").trim().length > 0 || Boolean(el.querySelector("button, a"));
   });
   for (let i = 0; i < floats.length; i++) for (let j = i + 1; j < floats.length; j++) {

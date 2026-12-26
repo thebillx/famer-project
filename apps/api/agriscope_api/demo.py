@@ -32,7 +32,9 @@ LEGACY_SYNTHETIC_FARM_NAME = "สวนสาธิตเชียงใหม�
 DEMO_PROVINCE = "เชียงใหม่"
 
 REAL_DEMO_FARM_NAME = "พื้นที่สาธิตแม่เหียะ · Sentinel-2 จริง"
-REAL_DEMO_FIELD_NAME = "หน้าต่างวิเคราะห์แม่เหียะ A · ไม่ใช่ขอบเขตกรรมสิทธิ์"
+REAL_DEMO_FIELD_NAME = "แปลงตัวอย่างแม่เหียะ"
+# Earlier name of the same demo field; a seeded database is renamed in place, keeping its rows.
+LEGACY_REAL_DEMO_FIELD_NAMES = ("หน้าต่างวิเคราะห์แม่เหียะ A · ไม่ใช่ขอบเขตกรรมสิทธิ์",)
 REAL_DEMO_REFERENCE_LABEL = "พื้นที่วิจัย/สาธิตการเกษตรแม่เหียะ มหาวิทยาลัยเชียงใหม่"
 REAL_DEMO_REFERENCE_URL = "https://www.cmu.ac.th/th/faculty/agriculture/service"
 REAL_DEMO_COORDINATE_REFERENCE = "18°45′56.66″N 98°55′40.13″E (published research-site coordinate)"
@@ -66,6 +68,7 @@ class DemoFieldSpec:
     key: str
     name: str
     geometry: dict
+    legacy_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -105,6 +108,7 @@ REAL_DEMO_FIELD_SPEC = DemoFieldSpec(
     key="real-mae-hia",
     name=REAL_DEMO_FIELD_NAME,
     geometry=REAL_DEMO_GEOMETRY,
+    legacy_names=LEGACY_REAL_DEMO_FIELD_NAMES,
 )
 
 
@@ -186,7 +190,7 @@ async def _ensure_field(session, *, user: User, farm: Farm, spec: DemoFieldSpec)
             select(Field.id)
             .where(
                 Field.farm_id == farm.id,
-                Field.name == spec.name,
+                Field.name.in_((spec.name, *spec.legacy_names)),
                 Field.status == "active",
             )
             .order_by(Field.created_at)
@@ -200,6 +204,9 @@ async def _ensure_field(session, *, user: User, farm: Farm, spec: DemoFieldSpec)
             current = field
         else:
             await service.delete_field(user_id=user.id, field_id=field_id)
+    if current is not None and current.name != spec.name:
+        # Same outline, older name: rename only, so its stored observations stay attached.
+        current = await service.update_field(user_id=user.id, field_id=current.id, name=spec.name, geometry=None)
     return current or await service.create_field(
         user_id=user.id,
         farm_id=farm.id,

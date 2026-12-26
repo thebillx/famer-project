@@ -100,3 +100,31 @@
     outline-offset: 2px;
   }
 }
+
+/* A row of the field page's result panel: a quiet link-like line whose form opens in place. */
+.inPanel {
+  border: 0;
+  background: #fbfbf7;
+  box-shadow: none;
+}
+
+.inPanel summary {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--agri-brand-olive, #2d5a3c);
+  padding: 0 22px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.inPanel summary:hover,
+.inPanel summary:focus-visible {
+  background: #f0f3ec;
+  color: var(--agri-ink-strong, #192d24);
+}
+
+.inPanel summary::marker { color: var(--agri-brand-olive, #173829); }
+.inPanel .content { background: #fbfbf7; padding-inline: 22px; }

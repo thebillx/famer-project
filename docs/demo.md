@@ -22,7 +22,7 @@ The target is one visible field, traced on the 10 m Sentinel-2 photo along the i
 User-facing names:
 
 - Farm: **พื้นที่สาธิตแม่เหียะ · Sentinel-2 จริง**
-- Field: **หน้าต่างวิเคราะห์แม่เหียะ A · ไม่ใช่ขอบเขตกรรมสิทธิ์**
+- Field: **แปลงตัวอย่างแม่เหียะ**
 
 The polygon is intentionally not presented as a legal parcel or ownership boundary. Do not add a natural-person owner name, phone number, house address, title-deed number, parcel identifier, customer ID, or another identifier that could link the geometry to an individual.
 
@@ -107,7 +107,7 @@ Press Ctrl-C in the launcher terminal to stop API and web processes.
 1. Sign in with the local demo account.
 2. Open **พื้นที่สาธิตแม่เหียะ · Sentinel-2 จริง**.
 3. Point out that the polygon is an analysis window and not an ownership boundary.
-4. Open **หน้าต่างวิเคราะห์แม่เหียะ A · ไม่ใช่ขอบเขตกรรมสิทธิ์**.
+4. Open **แปลงตัวอย่างแม่เหียะ**.
 5. Show the observation history labelled **Sentinel-2 · เก็บไว้ล่วงหน้า**.
 6. Show cached NDVI for two or more real acquisition dates.
 7. Switch to change comparison and explain the common-support/quality guardrails.
