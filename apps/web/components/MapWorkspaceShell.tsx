@@ -46,7 +46,8 @@ export function MapWorkspaceShell({
   navAction,
 }: {
   children: React.ReactNode;
-  accountLabel?: string;
+  /** Null leaves the account out of the bar. */
+  accountLabel?: string | null;
   showAccountSwitch?: boolean;
   /** Offer sign-out in the top bar. */
   showLogout?: boolean;
@@ -66,11 +67,13 @@ export function MapWorkspaceShell({
           <Link href="/farms" aria-current={pathname === "/farms" ? "page" : "location"}>ฟาร์ม</Link>
           {navAction ? <Link href={navAction.href} aria-label={navAction.ariaLabel}>{navAction.label}</Link> : null}
         </nav>
-        <div className={styles.account} data-with-logout={showLogout ? "true" : undefined}>
-          <span role="status" aria-label={`บัญชีที่กำลังใช้งาน ${accountLabel}`}>{accountLabel}</span>
-          {showAccountSwitch ? <Link href="/login?mode=login" aria-label="เปลี่ยนบัญชี">เปลี่ยนบัญชี</Link> : null}
-          {showLogout ? <LogoutButton /> : null}
-        </div>
+        {accountLabel === null ? null : (
+          <div className={styles.account} data-with-logout={showLogout ? "true" : undefined}>
+            <span role="status" aria-label={`บัญชีที่กำลังใช้งาน ${accountLabel}`}>{accountLabel}</span>
+            {showAccountSwitch ? <Link href="/login?mode=login" aria-label="เปลี่ยนบัญชี">เปลี่ยนบัญชี</Link> : null}
+            {showLogout ? <LogoutButton /> : null}
+          </div>
+        )}
       </header>
       <main id="main-content" className={styles.main} tabIndex={-1}>{children}</main>
     </div>

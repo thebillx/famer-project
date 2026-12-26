@@ -199,7 +199,10 @@ test("field selection synchronizes hierarchy, map, inspector, search, and keyboa
   await page.goto(`/farms/${farm.id}`);
 
   await expect(page.getByRole("heading", { name: farm.name })).toBeVisible();
-  await expect(page.getByRole("status", { name: `บัญชีที่กำลังใช้งาน ${user.display_name}` })).toBeVisible();
+  // The map page's top strip holds only the logo and the way back to the farms.
+  await expect(page.getByRole("banner")).toHaveText("ฟาร์ม");
+  await expect(page.getByRole("banner").getByRole("link", { name: "AgriScope พื้นที่ทำงานแผนที่" })).toBeVisible();
+  await expect(page.getByRole("banner")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(page.getByRole("link", { name: /บัญชี/ })).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: "ใช้พื้นทึบ" })).toHaveCount(0);
   for (const label of ["สลับชื่อแปลงบนแผนที่", "ปรับมุมมองให้เห็นแปลงทั้งหมด", "ขยายแผนที่", "ย่อแผนที่"]) {
@@ -351,7 +354,9 @@ test("farm inspection overview prioritizes cached evidence across list map and i
   await expect(list.locator("li").first()).toContainText("ควรไปดู · ประมาณ 0.8 ไร่");
   await expect(page.getByRole("button", { name: /A02/ })).toHaveAttribute("data-inspection-priority", "true");
   await expect(page.getByRole("button", { name: /A01/ })).toContainText("ยังไม่ต้องไปดู");
-  await expect(page.getByLabel("ความหมายของสีขอบแปลง")).toContainText(["ควรไปดู"]);
+  // Every row says its own status, so the map carries no colour key and the card no listen button.
+  await expect(page.getByLabel("ความหมายของสีขอบแปลง")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /ฟัง|หยุด/ })).toHaveCount(0);
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "1");
 
   await page.getByRole("button", { name: /A02/ }).click();
@@ -450,32 +455,8 @@ const attentionOverview = [{
   ndvi_delta: -0.15, direction: "decreased", changed_area_rai: 0.75, common_support_ratio: 0.82
 }];
 
-/** Replaces the browser voice with a recorder so the test hears exactly what would be spoken. */
-async function fakeSpeech(page: Page) {
-  await page.addInitScript(() => {
-    type Spoken = { text: string; lang: string; onend: (() => void) | null };
-    const log = { spoken: [] as Spoken[], cancels: 0 };
-    class FakeUtterance {
-      text: string; lang = ""; onend: (() => void) | null = null; onerror: (() => void) | null = null;
-      constructor(text: string) { this.text = text; }
-    }
-    Object.defineProperty(window, "SpeechSynthesisUtterance", { value: FakeUtterance, configurable: true });
-    Object.defineProperty(window, "speechSynthesis", {
-      configurable: true,
-      value: { speak: (utterance: Spoken) => { log.spoken.push(utterance); }, cancel: () => { log.cancels += 1; } }
-    });
-    (window as unknown as { __speech: typeof log }).__speech = log;
-  });
-}
-
-const spoken = (page: Page) => page.evaluate(() => {
-  const log = (window as unknown as { __speech: { spoken: { text: string; lang: string }[]; cancels: number } }).__speech;
-  return { spoken: log.spoken.map(({ text, lang }) => ({ text, lang })), cancels: log.cancels };
-});
-
-test("today voice reads the current answer in Thai and stops on request", async ({ page }) => {
+test("today card says where to look once the measured zone arrives", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await fakeSpeech(page);
   await mockWorkspace(page, { inspectionResponse: attentionOverview });
   // The zone answer is held back so the card's words change later, while the same card stays mounted.
   let releaseZone: () => void = () => undefined;
@@ -494,59 +475,14 @@ test("today voice reads the current answer in Thai and stops on request", async 
 
   const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
   await expect(card).toHaveAttribute("data-tone", "attention");
-  const voice = card.getByRole("button", { name: "ฟัง" });
-  await expect(voice).toHaveAttribute("aria-pressed", "false");
   const body = (await card.locator("p").first().textContent())?.trim() ?? "";
   expect(body).toContain("เขียวน้อยลง");
 
-  await voice.click();
-  const stop = card.getByRole("button", { name: "หยุด" });
-  await expect(stop).toHaveAttribute("aria-pressed", "true");
-  const first = await spoken(page);
-  expect(first.spoken).toEqual([{ text: `A02 ควรไปดูก่อน ${body}`, lang: "th-TH" }]);
-
-  const cancelsBeforeStop = first.cancels;
-  await stop.click();
-  await expect(card.getByRole("button", { name: "ฟัง" })).toHaveAttribute("aria-pressed", "false");
-  expect((await spoken(page)).cancels).toBe(cancelsBeforeStop + 1);
-  expect((await spoken(page)).spoken).toHaveLength(1);
-
-  // Finishing on its own returns the button to "ฟัง".
-  await card.getByRole("button", { name: "ฟัง" }).click();
-  await page.evaluate(() => {
-    const log = (window as unknown as { __speech: { spoken: { onend: (() => void) | null }[] } }).__speech;
-    log.spoken.at(-1)?.onend?.();
-  });
-  await expect(card.getByRole("button", { name: "ฟัง" })).toHaveAttribute("aria-pressed", "false");
-
-  // A changed answer silences the old one; it is never read on.
-  await card.getByRole("button", { name: "ฟัง" }).click();
-  await expect(card.getByRole("button", { name: "หยุด" })).toBeVisible();
   await card.evaluate((element) => { element.setAttribute("data-test-instance", "same"); });
-  const cancelsBeforeChange = (await spoken(page)).cancels;
   releaseZone();
   await expect(card.locator("p").first()).not.toHaveText(body);
   await expect(card.locator("p").first()).toContainText("ตรง");
   await expect(card).toHaveAttribute("data-test-instance", "same");
-  await expect(card.getByRole("button", { name: "ฟัง" })).toHaveAttribute("aria-pressed", "false");
-  expect((await spoken(page)).cancels).toBe(cancelsBeforeChange + 1);
-  expect((await spoken(page)).spoken).toHaveLength(3);
-});
-
-test("today voice button is absent where the browser cannot speak", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => {
-    delete (window as unknown as Record<string, unknown>).speechSynthesis;
-    delete (window as unknown as Record<string, unknown>).SpeechSynthesisUtterance;
-  });
-  await mockWorkspace(page, { inspectionResponse: attentionOverview });
-  await page.goto(`/farms/${farm.id}`);
-
-  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await expect(card).toHaveAttribute("data-tone", "attention");
-  expect(await page.evaluate(() => "speechSynthesis" in window)).toBe(false);
-  await expect(card.getByRole("button", { name: /ฟัง|หยุด/ })).toHaveCount(0);
-  await expect(card.getByRole("button", { name: "ดูแปลงนี้บนแผนที่" })).toBeVisible();
 });
 
 test("today card says nothing to visit only when every field has a usable comparison", async ({ page }) => {
@@ -679,37 +615,6 @@ test("server status alone decides which fields to visit, in list order", async (
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "2");
 });
 
-test("phone legend stacks under a wrapping farm name and follows the bottom sheet", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await mockWorkspace(page, {
-    inspectionResponse: fields.map((field, index) => ({
-      field_id: field.id, status: index ? "NEEDS_INSPECTION" : "MEASURED", needs_inspection: Boolean(index),
-      latest_observation_id: null, latest_acquired_at: null, latest_ndvi_mean: null,
-      previous_observation_id: null, previous_acquired_at: null, previous_ndvi_mean: null,
-      ndvi_delta: null, direction: null, changed_area_rai: null, common_support_ratio: null
-    }))
-  });
-  await page.route(`http://localhost:8000/api/v1/farms/${farm.id}`, (route) =>
-    json(route, { ...farm, name: "สวนสาธิตเกษตรผสมผสานริมลำน้ำแม่ข่าตอนบนฝั่งตะวันออกของอำเภอเมืองเชียงใหม่" })
-  );
-  await page.goto(`/farms/${farm.id}`);
-
-  const legend = page.getByLabel("ความหมายของสีขอบแปลง");
-  const context = page.getByLabel("บริบทพื้นที่บนแผนที่");
-  await expect(legend).toBeVisible();
-  const [contextBox, legendBox] = [await context.boundingBox(), await legend.boundingBox()];
-  expect(contextBox!.height).toBeGreaterThan(50);
-  expect(legendBox!.y).toBeGreaterThanOrEqual(contextBox!.y + contextBox!.height);
-
-  await page.getByRole("button", { name: /A02/ }).click();
-  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
-  await expect(legend).toBeHidden();
-
-  await page.getByRole("searchbox").focus();
-  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeHidden();
-  await expect(legend).toBeVisible();
-});
-
 test("farm map draws the measured change zone inside fields to visit, and only there", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const pair = {
@@ -751,7 +656,6 @@ test("farm map draws the measured change zone inside fields to visit, and only t
   await expect(pin).toContainText("ไปดูตรงนี้");
   await expect(pin).toContainText("ประมาณ 0.8 ไร่");
   await expect(pin).toContainText("A02");
-  await expect(page.getByLabel("ความหมายของสีขอบแปลง")).toContainText("ตรงที่พืชเขียวน้อยลง");
   await page.getByRole("button", { name: /A02/ }).click();
   const verdict = page.getByLabel("สรุปแปลงนี้");
   await expect(verdict).toHaveAttribute("data-attention", "attention");
@@ -917,7 +821,6 @@ test("a change result for another observation pair draws no zone", async ({ page
   await expect(map).toHaveAttribute("data-priority-field-count", "1");
   await expect(map).toHaveAttribute("data-change-zone-count", "0");
   await expect(map.locator("[data-zone-pin]")).toHaveCount(0);
-  await expect(page.getByLabel("ความหมายของสีขอบแปลง")).not.toContainText("ตรงที่พืชเขียวน้อยลง");
   await page.getByRole("button", { name: /A02/ }).click();
   await expect(page.getByLabel("สรุปแปลงนี้").locator("[data-zone-state]")).toHaveAttribute("data-zone-state", "missing");
   await expect(page.getByLabel("สรุปแปลงนี้")).toContainText("ยังระบุตำแหน่งในแปลงไม่ได้");
@@ -929,7 +832,6 @@ test("inspection overview failure keeps farm geometry usable", async ({ page }) 
   await page.goto(`/farms/${farm.id}`);
   await expect(page.getByLabel("Field map")).toBeVisible();
   await expect(page.getByText("โหลดสถานะพื้นที่ควรตรวจไม่สำเร็จ")).toBeVisible();
-  await expect(page.getByLabel("ความหมายของสีขอบแปลง")).toHaveCount(0);
   await page.getByRole("button", { name: /A02/ }).click();
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
   await expect(page.getByLabel("แนวโน้มล่าสุด")).toContainText("ยังอ่านหลักฐานรวมไม่ได้");
@@ -1328,8 +1230,7 @@ test("terminal auth from farm imagery hides protected farm geometry", async ({ p
   await page.goto(`/farms/${farm.id}`);
 
   await expect(page.getByRole("heading", { name: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
-  await expect(page.getByRole("status", { name: "บัญชีที่กำลังใช้งาน บัญชีของฉัน" })).toBeVisible();
-  await expect(page.getByRole("status", { name: `บัญชีที่กำลังใช้งาน ${user.display_name}` })).toHaveCount(0);
+  await expect(page.getByText(user.display_name)).toHaveCount(0);
   await expect(page.getByLabel("Field map")).toHaveCount(0);
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toHaveCount(0);
 });
@@ -1340,8 +1241,7 @@ test("terminal auth from membership permission hides protected farm geometry", a
   await page.goto(`/farms/${farm.id}`);
 
   await expect(page.getByRole("heading", { name: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
-  await expect(page.getByRole("status", { name: "บัญชีที่กำลังใช้งาน บัญชีของฉัน" })).toBeVisible();
-  await expect(page.getByRole("status", { name: `บัญชีที่กำลังใช้งาน ${user.display_name}` })).toHaveCount(0);
+  await expect(page.getByText(user.display_name)).toHaveCount(0);
   await expect(page.getByLabel("Field map")).toHaveCount(0);
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toHaveCount(0);
 });

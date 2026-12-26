@@ -70,7 +70,6 @@ export function FarmOverviewMap({
   const selected = fields.find((field) => field.id === selectedFieldId) ?? null;
   const priorityFieldCount = fields.filter((field) => fieldAttention?.[field.id] === "attention").length;
   const selectedIsPriority = selected ? fieldAttention?.[selected.id] === "attention" : false;
-  const legendShown = Boolean(fieldAttention && fields.length);
   const contextShown = Boolean(contextLabel);
   const selectedVertexCount = selected
     ? Math.max(0, (selected.geometry.coordinates[0]?.length ?? 1) - 1)
@@ -163,26 +162,6 @@ export function FarmOverviewMap({
     };
   }, [styleUrl]);
 
-  // The legend sits just above the map credits, whose height depends on how they wrap.
-  useEffect(() => {
-    const viewport = viewportRef.current;
-    const credits = mapRef.current?.getContainer().querySelector<HTMLElement>(".maplibregl-ctrl-bottom-right");
-    if (!viewport || !credits) return;
-    // Distance from the viewport's bottom edge to the top of the visible credits box.
-    const update = () => {
-      const box = (credits.querySelector<HTMLElement>(".maplibregl-ctrl-attrib") ?? credits).getBoundingClientRect();
-      // No credits drawn (none yet, or a style without any): keep the legend's own place.
-      if (!box.height) { viewport.style.removeProperty("--map-credits-clearance"); return; }
-      const clearance = Math.min(viewport.clientHeight / 2, viewport.getBoundingClientRect().bottom - box.top);
-      if (clearance > 0) viewport.style.setProperty("--map-credits-clearance", `${Math.ceil(clearance)}px`);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(credits);
-    observer.observe(viewport);
-    return () => observer.disconnect();
-  }, [styleUrl]);
-
   // Zone pins are DOM markers: rounded, readable on any basemap, and independent of map glyphs.
   useEffect(() => {
     const map = mapRef.current;
@@ -253,14 +232,14 @@ export function FarmOverviewMap({
     observer.observe(viewport);
     if (inspector) observer.observe(inspector);
     // Overlays change the clear area for the camera when they appear, wrap, or hide.
-    viewport.querySelectorAll(`.${styles.mapContext}, .${styles.mapLegend}`).forEach((overlay) => observer.observe(overlay));
+    viewport.querySelectorAll(`.${styles.mapContext}`).forEach((overlay) => observer.observe(overlay));
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       observer.disconnect();
       window.removeEventListener("scroll", onScroll);
       window.cancelAnimationFrame(frame);
     };
-  }, [contextShown, legendShown, selectedFieldId, styleUrl]);
+  }, [contextShown, selectedFieldId, styleUrl]);
 
   return (
     <>
@@ -285,14 +264,6 @@ export function FarmOverviewMap({
               <strong>{contextLabel}</strong>
               {contextDetail ? <span>{contextDetail}</span> : null}
             </div>
-          ) : null}
-          {legendShown ? (
-            <ul className={styles.mapLegend} aria-label="ความหมายของสีขอบแปลง">
-              {changeZones.length ? <li data-attention="zone">ตรงที่พืชเขียวน้อยลง</li> : null}
-              <li data-attention="attention">ควรไปดู</li>
-              <li data-attention="clear">ยังไม่ต้องไปดู</li>
-              <li data-attention="insufficient">ยังบอกไม่ได้</li>
-            </ul>
           ) : null}
         </div>
         {loaded && !error && fields.length === 0 && emptyMessage ? (
@@ -745,10 +716,10 @@ function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | 
   const controls = container.querySelector(".agri-map-controls")?.getBoundingClientRect();
   const marginX = Math.min(76, frame.width * .1);
   const marginY = Math.min(84, visibleHeight * .12);
-  // Keep fields clear of the context card and legend, whichever edge each one occupies.
+  // Keep fields clear of the context card, whichever edge it occupies.
   let topSpace = 0;
   let bottomSpace = 0;
-  viewport.querySelectorAll(`.${styles.mapContext}, .${styles.mapLegend}`).forEach((overlay) => {
+  viewport.querySelectorAll(`.${styles.mapContext}`).forEach((overlay) => {
     const box = overlay.getBoundingClientRect();
     if (!box.height || box.bottom <= top || box.top >= bottom) return;
     if (box.top + box.height / 2 < top + visibleHeight / 2) topSpace = Math.max(topSpace, box.bottom - top + 8);
@@ -758,7 +729,7 @@ function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | 
   const credits = compact ? container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect() : null;
   const creditSpace = sheet?.height && credits?.height ? credits.bottom - top + 4 : 0;
   if (compact && !sheet?.height && credits?.height) bottomSpace = Math.max(bottomSpace, bottom - credits.top);
-  // Two lines of field name hang under the lowest field, above the legend, on every screen.
+  // Two lines of field name hang under the lowest field on every screen.
   bottomSpace += 44;
   const rightSpace = controls ? frame.right - controls.left + 8 : 0;
   // Persistent padding makes zoom buttons and keyboard zoom use the same visible center.

@@ -74,13 +74,6 @@
   display: flow-root;
 }
 
-.page:has(.workspace) > .header {
-  margin: 8px var(--farm-gap);
-  min-height: 48px;
-  padding: 1px 20px;
-  border-radius: 18px;
-}
-
 .workspace {
   --rail-width: clamp(232px, 20vw, 292px);
   --inspector-width: clamp(294px, 24vw, 356px);
@@ -98,11 +91,9 @@
   --map-right: calc(var(--inspector-width) + 2 * var(--farm-gap));
 }
 
-.page:has(.workspace) > .header,
 .rail,
 .inspector,
 .mapContext,
-.mapLegend,
 .mapPane :global(.agri-map-controls) {
   border: 1px solid var(--farm-glass-edge, #c8d3ce);
   background: var(--farm-glass, #eef3f0);
@@ -241,8 +232,7 @@
 .fieldState { font-variant-numeric: tabular-nums; }
 .fieldEvidence[data-inspection-status="NEEDS_INSPECTION"] { color: var(--agri-attention-ink); font-weight: 650; }
 .fieldEvidence[data-attention] { display: inline-flex; align-items: center; gap: 6px; }
-.fieldEvidence[data-attention]::before,
-.mapLegend li::before {
+.fieldEvidence[data-attention]::before {
   content: "";
   flex: none;
   width: 8px;
@@ -250,10 +240,8 @@
   border-radius: 50%;
   background: var(--agri-neutral-field);
 }
-.fieldEvidence[data-attention="attention"]::before,
-.mapLegend li[data-attention="attention"]::before { background: var(--agri-attention); }
-.fieldEvidence[data-attention="clear"]::before,
-.mapLegend li[data-attention="clear"]::before { background: var(--agri-clear); }
+.fieldEvidence[data-attention="attention"]::before { background: var(--agri-attention); }
+.fieldEvidence[data-attention="clear"]::before { background: var(--agri-clear); }
 .fieldEvidence[data-attention="clear"] { color: var(--agri-clear); }
 .duplicateName {
   display: inline-block;
@@ -585,34 +573,6 @@
 
 .mapOverlayStack { display: contents; }
 
-.mapLegend {
-  position: absolute;
-  /* Sits above the map credits, however they wrap, so it never covers the required attribution. */
-  bottom: calc(var(--map-credits-clearance, calc(var(--farm-gap) + 34px)) + 2px);
-  left: var(--farm-gap);
-  z-index: 4;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  /* Wraps before it reaches the map credits in the bottom-right corner. */
-  max-width: min(330px, calc(100% - 2 * var(--farm-gap) - 120px));
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 14px;
-  color: var(--agri-ink-strong);
-  font-size: 12px;
-  line-height: 16px;
-  list-style: none;
-}
-.mapLegend li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.mapLegend li[data-attention="zone"]::before {
-  width: 12px;
-  height: 9px;
-  border: 1.5px solid #8f3d12;
-  border-radius: 3px;
-  background: rgb(192 97 43 / .5);
-}
-
 .mapEmpty {
   position: absolute;
   top: 50%;
@@ -822,7 +782,6 @@
   .nav a, .account a { white-space: nowrap; font-size: 13px; }
 
   .page:has(.workspace) { --farm-gap: 10px; --farm-header-bleed: 0px; }
-  .page:has(.workspace) > .header { margin: 0; border-radius: 0; padding: 4px 14px; }
   .workspace,
   .workspace[data-has-inspector="true"] {
     --map-left: 0px;
@@ -866,7 +825,7 @@
   /* Today first: with no field open, the answer card leads and the map follows. */
   .workspace[data-has-inspector="false"]:not([data-browsing-field-list="true"]) .mapPane { order: 1; min-height: 56svh; }
 
-  /* Context card and legend stack at the top; map credits own the bottom edge on phones. */
+  /* The context card sits at the top; map credits own the bottom edge on phones. */
   .mapOverlayStack {
     position: absolute;
     top: 14px;
@@ -881,8 +840,6 @@
   }
   .mapOverlayStack > * { position: static; max-width: 100%; pointer-events: auto; }
   .mapOverlayStack > .mapContext { align-self: stretch; }
-  .mapLegend { padding: 6px 10px; gap: 4px 10px; }
-  .workspace[data-has-inspector="true"]:not([data-browsing-field-list="true"]) .mapLegend { display: none; }
 
   .mapContext {
     top: 14px;
@@ -959,9 +916,8 @@
   box-shadow: 0 10px 30px rgb(9 29 20 / .08);
 }
 .todayCard[data-tone="attention"] { background: rgb(255 247 236 / .86); border-color: rgb(192 97 43 / .36); }
-.todayTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .todayChip {
-  display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 99px;
+  display: inline-flex; justify-self: start; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 99px;
   font-size: 13px; font-weight: 700; background: rgb(255 255 255 / .8); color: var(--agri-ink-muted);
   border: 1px solid rgb(112 128 120 / .3);
 }
@@ -970,12 +926,6 @@
 .todayCard[data-tone="attention"] .todayChip i { background: var(--agri-attention); }
 .todayCard[data-tone="clear"] .todayChip { color: var(--agri-clear); border-color: rgb(63 125 78 / .32); }
 .todayCard[data-tone="clear"] .todayChip i { background: var(--agri-clear); }
-.todayVoice {
-  display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 6px 14px 6px 8px;
-  border-radius: 99px; border: 1px solid rgb(112 128 120 / .45); background: rgb(255 255 255 / .7);
-  font: inherit; font-size: 14px; font-weight: 700; color: var(--agri-ink-strong); cursor: pointer;
-}
-.todayVoice span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #e6efe6; font-size: 11px; }
 .todayHeadline { font-size: 22px; font-weight: 700; line-height: 1.3; color: var(--agri-ink-strong); }
 .todayCard[data-tone="attention"] .todayHeadline { color: var(--agri-attention-ink); }
 .todayCard > p { margin: 0; color: var(--agri-ink-strong); font-size: 15px; line-height: 1.5; }
@@ -985,7 +935,7 @@
 }
 .todayGhost { border: 1px solid rgb(112 128 120 / .45); background: rgb(255 255 255 / .7); color: var(--agri-ink-strong); }
 .todayMain { border: 0; background: #123f35; color: #fff; }
-.todayVoice:focus-visible, .todayGhost:focus-visible, .todayMain:focus-visible { outline: 3px solid #256f8f; outline-offset: 2px; }
+.todayGhost:focus-visible, .todayMain:focus-visible { outline: 3px solid #256f8f; outline-offset: 2px; }
 .todayImagery { display: grid; gap: 8px; }
 .todayPair { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto; gap: 8px; }
 /* Both captions share one row, so a wrapped date never pushes one image below the other. */
@@ -1075,7 +1025,6 @@
   }
 
   .mapContext,
-  .mapLegend,
   .mapPane :global(.maplibregl-ctrl-group),
   .mapPane :global(.agri-map-controls),
   .inspectorAction {
@@ -1093,7 +1042,6 @@
 
   .mapContext strong,
   .mapContext span,
-  .mapLegend,
   .mapPane :global(.agri-map-controls button) {
     color: CanvasText;
   }
@@ -1258,6 +1206,25 @@
 /* The bar stands off the page: white with a shadow, and a solid pill for the current section. */
 .header { background: #fff; box-shadow: 0 1px 0 rgb(25 45 36 / .06), 0 8px 20px -12px rgb(25 45 36 / .35); }
 .nav a[aria-current] { border-radius: 999px; background: var(--agri-brand-olive); padding: 0 16px; color: #fff; }
+/* The farm map page has no bar: the logo and link sit straight on the page, or on the map on wide screens. */
+.page:has(.workspace) > .header { border: 0; background: none; box-shadow: none; }
+@media (min-width: 721px) and (forced-colors: none) {
+  .page:has(.workspace) > .header {
+    padding-inline: calc(var(--farm-gap) + 4px) var(--farm-gap);
+    /* A soft shade, fading out, keeps the white logo readable over bright ground. */
+    background: linear-gradient(rgb(9 26 19 / .7), rgb(9 26 19 / .48) 55%, rgb(9 26 19 / 0));
+    pointer-events: none;
+  }
+  .page:has(.workspace) > .header > * { pointer-events: auto; }
+  .page:has(.workspace) > .header .brand img { filter: brightness(0) invert(1) drop-shadow(0 1px 3px rgb(9 26 19 / .55)); }
+  .page:has(.workspace) > .header .nav { pointer-events: none; }
+  .page:has(.workspace) > .header .nav a {
+    background: #fff;
+    box-shadow: 0 3px 12px rgb(9 26 19 / .3);
+    color: var(--agri-brand-olive);
+    pointer-events: auto;
+  }
+}
 /* Short labels such as "ฟาร์ม" still get a full 44px touch target. */
 .nav a { min-width: 44px; justify-content: center; }
 

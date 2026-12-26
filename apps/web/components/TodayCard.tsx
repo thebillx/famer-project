@@ -188,60 +188,21 @@ export function TodayCard({
   onFocusField: (fieldId: string) => void;
   onTerminalAuth: () => void;
 }) {
-  const [canSpeak, setCanSpeak] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
   // The pair the person asked to see. Images show only while it is still the current pair, so a
   // new field or pair is never fetched without a new press.
   const [requestedKey, setRequestedKey] = useState<string | null>(null);
   const imageryKey = imagery ? `${imagery.fieldId}:${imagery.before.observationId}:${imagery.after.observationId}` : null;
   const showImages = imageryKey !== null && requestedKey === imageryKey;
-  const spokenText = `${headline} ${body}`;
-
-  useEffect(() => {
-    setCanSpeak(typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window);
-    return () => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
-    };
-  }, []);
 
   // Forget a press once its pair is gone, so coming back to that pair also needs a new press.
   useEffect(() => {
     if (requestedKey !== null && requestedKey !== imageryKey) setRequestedKey(null);
   }, [imageryKey, requestedKey]);
 
-  // Never keep reading an answer that has changed.
-  useEffect(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
-    setSpeaking(false);
-  }, [spokenText]);
-
-  const speak = () => {
-    const synth = window.speechSynthesis;
-    if (speaking) {
-      synth.cancel();
-      setSpeaking(false);
-      return;
-    }
-    synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(spokenText);
-    utterance.lang = "th-TH";
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
-    setSpeaking(true);
-    synth.speak(utterance);
-  };
-
   const chip = { attention: "ควรไปดู", clear: "ปกติ", unsure: "ยังบอกไม่ได้", none: "ยังไม่มีผล" }[tone];
   return (
     <section className={styles.todayCard} data-tone={tone} data-has-priority={tone === "attention" ? "true" : "false"} aria-label="สรุปพื้นที่ควรตรวจ">
-      <div className={styles.todayTop}>
-        <span className={styles.todayChip}><i aria-hidden="true" />{chip}</span>
-        {canSpeak ? (
-          <button type="button" className={styles.todayVoice} aria-pressed={speaking} onClick={speak}>
-            <span aria-hidden="true">{speaking ? "■" : "▶"}</span>{speaking ? "หยุด" : "ฟัง"}
-          </button>
-        ) : null}
-      </div>
+      <span className={styles.todayChip}><i aria-hidden="true" />{chip}</span>
       <strong className={styles.todayHeadline}>{headline}</strong>
       <p>{body}</p>
       {imagery ? (
