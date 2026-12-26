@@ -1,11 +1,12 @@
 "use client";
 
 import maplibregl, { LngLatBounds, Map, Marker } from "maplibre-gl";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { mapStyle, startWithCreditsClosed } from "../lib/map-style";
 import type { GeoJsonPolygon } from "../lib/types";
 import { Button } from "./Button";
 import { FormInput } from "./Primitives";
+import draw from "./field-draw.module.css";
 
 type LngLat = [number, number];
 type EntryMode = "map" | "coordinates";
@@ -142,13 +143,19 @@ export function FieldMap({
   onGeometryChange,
   onPointCountChange,
   onMapStatusChange,
-  editable = false
+  editable = false,
+  panel
 }: {
   initialGeometry?: GeoJsonPolygon;
   onGeometryChange?: (geometry: GeoJsonPolygon | null) => void;
   onPointCountChange?: (count: number) => void;
   onMapStatusChange?: (status: MapStatus) => void;
   editable?: boolean;
+  /**
+   * Drawing-page layout: the map fills the left and a side panel holds these parts around the
+   * method switch and coordinate form. Without it the map and its controls stack as before.
+   */
+  panel?: { top: ReactNode; bottom: ReactNode };
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<Map | null>(null);
@@ -434,42 +441,24 @@ export function FieldMap({
     setPoints((current) => current.filter((_, currentIndex) => currentIndex !== index));
   }
 
-  return (
-    <section className="space-y-3">
-      {editable ? (
-        <div className="rounded-[var(--as-radius-lg)] border border-[var(--as-border)] bg-[var(--as-surface)] p-2 shadow-[var(--as-shadow-sm)]">
-          <p className="px-2 pb-2 text-sm font-bold text-[var(--as-ink)]">เลือกวิธีกำหนดขอบเขต</p>
-          <div className="grid grid-cols-2 gap-2" role="group" aria-label="วิธีกำหนดขอบเขตแปลง">
-            <button
-              type="button"
-              className="as-field-entry-mode"
-              aria-pressed={entryMode === "map"}
-              onClick={() => changeEntryMode("map")}
-            >
-              <strong>วาดบนแผนที่</strong>
-              <span>แตะตามมุมของแปลง</span>
-            </button>
-            <button
-              type="button"
-              className="as-field-entry-mode"
-              aria-pressed={entryMode === "coordinates"}
-              onClick={() => changeEntryMode("coordinates")}
-            >
-              <strong>กรอกพิกัด</strong>
-              <span>ละติจูด / ลองจิจูด</span>
-            </button>
-          </div>
-        </div>
-      ) : null}
+  const undoPoint = () => {
+    setCoordinateError(null);
+    setPoints((current) => current.slice(0, -1));
+  };
+  const clearPoints = () => {
+    setCoordinateError(null);
+    setPoints([]);
+  };
 
+  const mapBox = (
       <div
-        className="relative overflow-hidden rounded-[var(--as-radius-xl)] border border-[var(--as-border)] bg-[var(--as-surface-map)] shadow-[var(--as-shadow-lg)]"
+        className={panel ? draw.canvas : "relative overflow-hidden rounded-[var(--as-radius-xl)] border border-[var(--as-border)] bg-[var(--as-surface-map)] shadow-[var(--as-shadow-lg)]"}
         data-entry-mode={editable ? entryMode : undefined}
       >
         <div
           ref={containerRef}
           className="bg-[var(--as-surface-map)]"
-          style={{ height: "62vh", minHeight: 420 }}
+          style={panel ? { height: "100%" } : { height: "62vh", minHeight: 420 }}
           aria-label="Field map"
           data-map-style-url={typeof styleUrl === "string" ? styleUrl : "satellite-basemap-style"}
           data-vertex-count={points.length}
@@ -581,10 +570,17 @@ export function FieldMap({
             {locationStatus}
           </div>
         ) : null}
+        {panel && editable ? (
+          <div className={draw.tools}>
+            <button type="button" onClick={undoPoint} disabled={!points.length}>ย้อนกลับ 1 จุด</button>
+            <button type="button" onClick={clearPoints} disabled={!points.length}>ล้างขอบเขต</button>
+          </div>
+        ) : null}
       </div>
+  );
 
-      {editable ? (
-        <div className="space-y-3">
+  const editorAlerts = (
+    <>
           {coordinateError ? (
             <p
               role="alert"
@@ -603,9 +599,12 @@ export function FieldMap({
             </p>
           ) : null}
 
-          {entryMode === "coordinates" ? (
+    </>
+  );
+
+  const coordinateSection = (
             <section
-              className="rounded-[var(--as-radius-lg)] border border-[var(--as-border)] bg-[var(--as-surface)] p-4 shadow-[var(--as-shadow-sm)]"
+              className={panel ? draw.coordinates : "rounded-[var(--as-radius-lg)] border border-[var(--as-border)] bg-[var(--as-surface)] p-4 shadow-[var(--as-shadow-sm)]"}
               aria-label="เพิ่มจุดด้วยพิกัด"
             >
               <h2 className="font-bold text-[var(--as-primary)]">เพิ่มจุดด้วยพิกัด</h2>
@@ -669,6 +668,71 @@ export function FieldMap({
                 </ol>
               ) : null}
             </section>
+  );
+
+  if (panel && editable) {
+    return (
+      <div className={draw.layout}>
+        {mapBox}
+        <aside className={draw.panel} aria-label="ข้อมูลแปลงใหม่">
+          <div className={draw.panelScroll}>
+            {panel.top}
+            <div className={draw.method}>
+              <p className={draw.methodLabel}>วิธีกำหนดขอบเขต</p>
+              <div className={draw.segmented} role="group" aria-label="วิธีกำหนดขอบเขตแปลง">
+                <button type="button" aria-pressed={entryMode === "map"} onClick={() => changeEntryMode("map")}>
+                  วาดบนแผนที่
+                </button>
+                <button type="button" aria-pressed={entryMode === "coordinates"} onClick={() => changeEntryMode("coordinates")}>
+                  กรอกพิกัด
+                </button>
+              </div>
+            </div>
+            {editorAlerts}
+            {entryMode === "coordinates" ? coordinateSection : null}
+          </div>
+          {panel.bottom}
+        </aside>
+      </div>
+    );
+  }
+
+  return (
+    <section className="space-y-3">
+      {editable ? (
+        <div className="rounded-[var(--as-radius-lg)] border border-[var(--as-border)] bg-[var(--as-surface)] p-2 shadow-[var(--as-shadow-sm)]">
+          <p className="px-2 pb-2 text-sm font-bold text-[var(--as-ink)]">เลือกวิธีกำหนดขอบเขต</p>
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="วิธีกำหนดขอบเขตแปลง">
+            <button
+              type="button"
+              className="as-field-entry-mode"
+              aria-pressed={entryMode === "map"}
+              onClick={() => changeEntryMode("map")}
+            >
+              <strong>วาดบนแผนที่</strong>
+              <span>แตะตามมุมของแปลง</span>
+            </button>
+            <button
+              type="button"
+              className="as-field-entry-mode"
+              aria-pressed={entryMode === "coordinates"}
+              onClick={() => changeEntryMode("coordinates")}
+            >
+              <strong>กรอกพิกัด</strong>
+              <span>ละติจูด / ลองจิจูด</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {mapBox}
+
+      {editable ? (
+        <div className="space-y-3">
+          {editorAlerts}
+
+          {entryMode === "coordinates" ? (
+            coordinateSection
           ) : (
             <p className="rounded-[var(--as-radius-md)] bg-[var(--as-surface-soft)] px-4 py-3 text-sm leading-6 text-[var(--as-ink-muted)]">
               แตะตามมุมของแปลงอย่างน้อย 3 จุด คุณสามารถลากหมายเลขบนแผนที่เพื่อปรับตำแหน่งได้
@@ -680,10 +744,7 @@ export function FieldMap({
               type="button"
               variant="secondary"
               size="sm"
-              onClick={() => {
-                setCoordinateError(null);
-                setPoints((current) => current.slice(0, -1));
-              }}
+              onClick={undoPoint}
               disabled={!points.length}
             >
               ย้อนกลับ 1 จุด
@@ -692,10 +753,7 @@ export function FieldMap({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => {
-                setCoordinateError(null);
-                setPoints([]);
-              }}
+              onClick={clearPoints}
               disabled={!points.length}
             >
               ล้างขอบเขต

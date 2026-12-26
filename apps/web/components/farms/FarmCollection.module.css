@@ -17,93 +17,217 @@
 
 .cards {
   display: grid;
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 18px;
   padding: 0;
   margin: 0;
   list-style: none;
 }
 
 .cards > li {
+  position: relative;
   display: grid;
-  gap: 4px;
-}
-
-.manage {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  justify-self: end;
-  padding: 0 8px;
-  color: var(--as-ink-muted);
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.manage:hover {
-  color: var(--as-ink);
-  text-decoration: underline;
+  min-width: 0;
 }
 
 .card {
-  display: grid;
-  min-height: 208px;
-  gap: 18px;
-  padding: 22px;
-  border: 1px solid var(--as-border);
-  border-radius: var(--as-radius-lg);
-  background: var(--as-surface);
-  box-shadow: var(--as-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(25 45 36 / .07), 0 10px 28px -18px rgb(22 53 46 / .35);
   color: inherit;
   transition:
-    border-color var(--as-duration-state) var(--as-ease-out),
     box-shadow var(--as-duration-state) var(--as-ease-out),
     transform var(--as-duration-state) var(--as-ease-out);
 }
 
 .card:hover {
-  border-color: var(--as-link-border-hover);
-  box-shadow: var(--as-shadow-md);
+  box-shadow: 0 0 0 1px rgb(25 45 36 / .14), 0 16px 34px -18px rgb(22 53 46 / .45);
   transform: translateY(-2px);
 }
 
-.cardTopline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+/* Picture strip: the farm's own fields over the basemap, or a quiet tint when there is none yet. */
+.thumb {
+  position: relative;
+  height: 150px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #e3e9dd, #d5dfcf);
 }
 
-/* Field status: the farmer's first question, "which farm needs a visit?" */
+.thumbImage {
+  position: absolute;
+  inset: 0;
+  background: #2a3a2f;
+}
+
+.thumbImage img {
+  position: absolute;
+  display: block;
+  max-width: none;
+  width: 256px;
+  height: 256px;
+}
+
+.thumbOutline {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  overflow: visible;
+}
+
+.thumbOutline polygon {
+  fill: rgb(243 226 122 / .18);
+  stroke: #f3e27a;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.credit summary {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+
+.credit summary::-webkit-details-marker { display: none; }
+
+.credit summary span {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(255 255 255 / .88);
+  color: var(--as-ink);
+  font: italic 700 13px/1 Georgia, serif;
+}
+
+.credit p {
+  position: absolute;
+  top: 46px;
+  right: 10px;
+  left: 10px;
+  margin: 0;
+  border-radius: 10px;
+  background: rgb(255 255 255 / .96);
+  padding: 8px 11px;
+  color: var(--as-ink);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.credit a { text-decoration: underline; }
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px 0;
+}
+
+/* Field status: the farmer's first question, "which farm needs a visit?" It sits on the picture. */
 .status {
+  position: absolute;
+  top: 12px;
+  left: 12px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
+  gap: 7px;
+  max-width: calc(100% - 64px);
   margin: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / .94);
+  box-shadow: 0 2px 8px -3px rgb(0 0 0 / .3);
+  padding: 4px 11px;
   color: var(--as-ink);
-  font-size: 0.9375rem;
-  font-weight: 750;
+  font-size: 0.8125rem;
+  font-weight: 700;
   line-height: 1.4;
 }
 
 .status[data-tone]::before {
   flex: none;
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--as-ink-subtle);
+  background: currentColor;
   content: "";
 }
 
-.status[data-tone="attention"] { color: #8f4318; }
-.status[data-tone="attention"]::before { background: #c0612b; }
-.status[data-tone="clear"]::before { background: #3f7d4e; }
+/* The fill says what to do: orange = go and look, green = no need, grey = cannot tell yet. */
+.status[data-tone] { color: #fff; }
+.status[data-tone="attention"] { background: #b4501c; }
+.status[data-tone="clear"] { background: #2f7a45; }
+.status[data-tone="unknown"] { background: #56645b; }
 
 .statusSkeleton {
   display: block;
-  width: 112px;
-  height: 18px;
+  width: 104px;
+  height: 16px;
   border-radius: 999px;
+}
+
+.cardName {
+  min-width: 0;
+  margin: 0;
+  color: var(--as-ink);
+  font-size: 1.0625rem;
+  font-weight: 750;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+.metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  color: var(--as-ink-muted);
+  font-size: 0.8125rem;
+}
+
+.metadata div {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+}
+
+.metadata dt {
+  color: var(--as-ink-subtle);
+}
+
+/* Province and organisation read on their own; only the date keeps its label. */
+.metadata div:not(:last-child) dt {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.metadata dd {
+  margin: 0;
+  color: var(--as-ink);
+  overflow-wrap: break-word;
+}
+
+.cardFoot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-height: 52px;
+  margin-top: auto;
+  border-top: 1px solid rgb(25 45 36 / .07);
 }
 
 .openLabel {
@@ -111,8 +235,8 @@
   align-items: center;
   gap: 7px;
   color: var(--as-primary);
-  font-size: 0.8125rem;
-  font-weight: 750;
+  font-size: 0.875rem;
+  font-weight: 700;
 }
 
 .openLabel > span {
@@ -125,66 +249,55 @@
   transform: translateX(3px);
 }
 
-.cardName {
-  min-width: 0;
-  margin: 0;
-  color: var(--as-ink);
-  font-size: clamp(1.1rem, 2vw, 1.35rem);
-  font-weight: 800;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.metadata {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  align-self: end;
-  margin: 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--as-border);
-}
-
-.metadata div {
-  min-width: 0;
-}
-
-.metadata dt {
-  color: var(--as-ink-subtle);
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
-.metadata dd {
-  margin: 4px 0 0;
-  color: var(--as-ink);
+/* Edit sits in the card's bottom row but stays its own link (links cannot nest). */
+.manage {
+  position: absolute;
+  left: 8px;
+  bottom: 4px;
+  display: inline-flex;
+  min-height: 44px;
+  min-width: 44px;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: var(--as-ink-muted);
   font-size: 0.875rem;
-  overflow-wrap: anywhere;
+  font-weight: 600;
 }
 
-@media (min-width: 44rem) {
-  .cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.manage:hover {
+  color: var(--as-ink);
+  text-decoration: underline;
 }
+
+.create {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 260px;
+  border: 1.5px dashed #c5cec1;
+  border-radius: 20px;
+  padding: 20px;
+  color: var(--as-primary);
+  font-weight: 650;
+  text-align: center;
+  transition: background-color var(--as-duration-state) var(--as-ease-out);
+}
+
+.create:hover { background: rgb(255 255 255 / .6); }
+.create small { color: var(--as-ink-muted); font-size: 0.8125rem; font-weight: 500; }
+.createPlus { font-size: 1.75rem; line-height: 1; }
 
 @media (max-width: 40rem) {
-  .card {
-    min-height: 0;
-    padding: 19px;
-  }
-
-  .metadata {
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-  }
-
-  .metadata div:last-child {
-    grid-column: 1 / -1;
-  }
+  .thumb { height: 130px; }
+  .create { min-height: 120px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .card,
+  .create,
   .openLabel > span {
     transition: none;
   }
@@ -195,7 +308,9 @@
 }
 
 @media (forced-colors: active) {
-  .card {
-    border-color: CanvasText;
+  .card,
+  .create {
+    border: 1px solid CanvasText;
   }
+  .status { border: 1px solid CanvasText; }
 }

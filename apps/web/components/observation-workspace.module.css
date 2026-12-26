@@ -601,8 +601,9 @@
 }
 
 .compare {
+  position: relative;
   min-height: calc(100dvh - 64px);
-  background: #dfe8d7;
+  background: #f3f4ee;
   font-family: "IBM Plex Sans Thai", var(--as-font-ui);
 }
 
@@ -1151,40 +1152,62 @@
   }
 }
 
-/* NDVI-only comparison: two equal panels on one shared extent, a delta between them. */
-.ndviHeader { padding: 18px clamp(16px, 3vw, 44px); background: var(--as-primary-strong); color: var(--as-on-primary); }
-.ndviBack { display: inline-block; margin-bottom: 6px; color: inherit; font-size: 14px; font-weight: 600; text-decoration: none; opacity: 0.9; }
-.ndviBack:hover, .ndviBack:focus-visible { opacity: 1; text-decoration: underline; }
-.ndviHeader h1 { margin: 6px 0 2px; font-size: 22px; }
-.ndviHeader p { margin: 0; font-size: 13px; opacity: .85; }
-.ndviPanels { display: grid; grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1fr); gap: 16px; align-items: stretch; padding: 16px clamp(16px, 3vw, 44px); }
-.ndviPanel { margin: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 8px; min-width: 0; background: var(--as-surface); border-radius: var(--as-radius-md); box-shadow: var(--as-shadow-md); padding: 14px; }
-.ndviPanel figcaption small { display: block; color: var(--as-ink-muted); font-size: 12px; }
-.ndviPanel figcaption strong { font-size: 15px; }
-.ndviValue { font-size: 40px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-.ndviFrame { position: relative; min-height: 360px; background: #eef3ea; border-radius: var(--as-radius-sm); overflow: hidden; }
+/* NDVI-only comparison: one card with the answer first, then the two dates side by side on one shared extent. */
+.comparePage { max-width: 1072px; margin: 0 auto; padding: 22px 24px 40px; color: var(--agri-ink-strong, #192d24); }
+.comparePage h1 { margin: 0; font-size: 30px; font-weight: 700; line-height: 1.35; }
+.comparePage p { margin: 0; }
+.ndviBack { display: inline-flex; align-items: center; min-height: 44px; color: inherit; font-size: 14px; font-weight: 650; text-decoration: none; }
+.ndviBack:hover, .ndviBack:focus-visible { text-decoration: underline; }
+.compareField, .compareAnswer p, .ndviFooter, .ndviDelta { color: #56645b; font-size: 14px; line-height: 1.6; }
+.compareCard { margin-top: 18px; border-radius: 22px; background: #fff; box-shadow: 0 0 0 1px rgb(25 45 36 / .05), 0 10px 30px -8px rgb(25 45 36 / .16); }
+.compareAnswer { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 22px 26px; border-bottom: 1px solid rgb(25 45 36 / .08); }
+.compareAnswer > div:first-child { min-width: 0; }
+.compareAnswer p strong { color: var(--agri-ink-strong, #192d24); font-weight: 650; }
+.compareVerdict h2 { margin: 8px 0 0; font-size: 25px; font-weight: 700; line-height: 1.4; }
+/* Filled by what to do: orange go and look or watch, green nothing extra, grey cannot tell yet. */
+.compareChip { display: inline-flex; align-items: center; gap: 8px; border-radius: 16px; background: #2f7a45; padding: 4px 13px; color: #fff; font-size: 13.5px; font-weight: 650; line-height: 1.6; }
+.compareChip::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.compareVerdict[data-tone="watch"] .compareChip { background: #b4501c; }
+.compareVerdict[data-tone="insufficient"] .compareChip { background: #56645b; }
+.ndviDelta { flex: none; }
+.ndviDelta strong { display: block; color: var(--agri-ink-strong, #192d24); font-size: 34px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.ndviDelta small { display: block; font-size: 13px; }
+.ndviPanels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 18px 18px 0; }
+.ndviPanel { min-width: 0; margin: 0; border-radius: 16px; background: #eef2ea; padding: 14px 16px; }
+.ndviPanel figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.ndviPanel figcaption small { color: #56645b; font-size: 14px; }
+.ndviPanel figcaption strong { font-size: 16px; font-weight: 650; }
+.ndviValue { font-size: 22px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.ndviFrame { position: relative; height: 300px; margin-top: 8px; }
 .ndviFrame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ndviOutline { fill: none; stroke: #173d2c; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .ndviDecrease { fill: rgba(214, 116, 48, 0.28); stroke: #d26a24; stroke-width: 3; vector-effect: non-scaling-stroke; }
-.ndviDelta small { display: block; margin-top: 2px; font-size: 11px; }
+.comparePage .ndviState { margin-top: 8px; text-align: center; color: #56645b; font-size: 14px; }
+.ndviFooter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 14px 26px 20px; }
 .ndviDecreaseKey { display: flex; align-items: center; gap: 8px; }
 .ndviDecreaseKey b { display: inline-block; width: 16px; height: 12px; border: 2px solid #d26a24; background: rgba(214, 116, 48, 0.28); border-radius: 2px; }
-.ndviState { margin: 0; text-align: center; color: var(--as-ink-muted); font-size: 14px; }
-.ndviDelta { display: grid; place-content: center; text-align: center; color: var(--as-ink-muted); font-size: 13px; }
-.ndviDelta strong { display: block; color: var(--as-ink); font-size: 28px; font-variant-numeric: tabular-nums; }
-.ndviFooter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 10px clamp(16px, 3vw, 44px) 16px; font-size: 12px; color: var(--as-ink-muted); }
-.ndviFooter p { margin: 0; }
-.ndviGuidance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px 16px; align-items: start; padding: 0 clamp(16px, 3vw, 44px); }
-.ndviGuidance:empty { display: none; }
-.ndviGuidance > * { margin: 0; }
+.ndviLegend { display: flex; align-items: center; gap: 10px; max-width: 100%; font-size: 13px; white-space: nowrap; }
+.ndviLegend i { display: block; flex: 0 1 150px; width: 150px; min-width: 40px; height: 9px; border-radius: 6px; background: linear-gradient(90deg, #705b41, #97824a, #b2a652, #688943, #1f4b2d); }
+.compareSource { padding-top: 14px; color: #56645b; font-size: 12px; line-height: 1.6; }
 .linkButton { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
-.ndviLegend { display: flex; align-items: center; gap: 8px; }
-.ndviLegend i { display: block; width: 180px; height: 10px; border-radius: 6px; background: linear-gradient(90deg, #705b41, #97824a, #b2a652, #688943, #1f4b2d); }
 @media (max-width: 720px) {
-  .ndviPanels { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .ndviDelta { grid-template-columns: auto auto; justify-content: start; gap: 8px; place-content: normal; align-items: baseline; }
-  .ndviDelta strong { font-size: 22px; }
-  .ndviFrame { min-height: 260px; }
+  .comparePage { padding: 10px 14px 30px; }
+  .comparePage h1 { font-size: 25px; }
+  .compareAnswer { display: grid; justify-content: stretch; padding: 18px; }
+  .compareVerdict h2 { font-size: 22px; }
+  .ndviDelta strong { font-size: 28px; }
+  .ndviPanels { gap: 8px; padding: 10px 10px 0; }
+  .ndviPanel { padding: 10px; }
+  .ndviPanel figcaption { display: block; }
+  .ndviPanel figcaption small, .ndviPanel figcaption strong { display: block; font-size: 14px; line-height: 1.45; }
+  .ndviPanel figcaption small { font-size: 13px; }
+  .ndviValue { display: block; font-size: 20px; }
+  .ndviFrame { height: 160px; }
+  .ndviFooter { padding: 14px 18px 18px; }
+}
+@media (forced-colors: active) {
+  .compareCard, .ndviPanel, .compareChip { border: 1px solid CanvasText; }
+  .ndviLegend i { forced-color-adjust: none; }
 }
 
 /* Field page: the map on the left, one calm result panel on the right that wide screens can

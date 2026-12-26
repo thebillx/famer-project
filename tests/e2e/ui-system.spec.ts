@@ -296,44 +296,36 @@ test("forced-colors keeps a visible system focus outline", async ({ browser }) =
   await context.close();
 });
 
-test("mobile app navigation is a non-modal disclosure with predictable dismissal", async ({ page }) => {
+test("phone top bar keeps farms, account switch and sign-out reachable without a menu", async ({ page }) => {
   await mockWorkspace(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/farms");
 
-  const toggle = page.locator(".as-menu-toggle");
-  const toggleSize = await targetSize(toggle);
-  expect(toggleSize.width).toBeGreaterThanOrEqual(44);
-  expect(toggleSize.height).toBeGreaterThanOrEqual(44);
-  await expect(toggle).toHaveAccessibleName("เปิดเมนูนำทาง");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(toggle).toHaveAttribute("aria-controls", "app-navigation-panel");
-  await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
-  await toggle.click();
-  await expect(toggle).toHaveAccessibleName("ปิดเมนูนำทาง");
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toBeVisible();
-  await expect(page.locator("[aria-modal='true'], [role='dialog']")).toHaveCount(0);
-  const farmsLink = page.getByRole("link", { name: "ฟาร์ม", exact: true });
-  const farmsLinkSize = await targetSize(farmsLink);
-  expect(farmsLinkSize.width).toBeGreaterThanOrEqual(44);
-  expect(farmsLinkSize.height).toBeGreaterThanOrEqual(44);
-
-  await page.keyboard.press("Escape");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(toggle).toBeFocused();
-
-  await toggle.click();
-  await page.getByRole("link", { name: "ฟาร์ม", exact: true }).click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.locator(".as-sidebar")).toBeVisible();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  const nav = page.getByRole("navigation", { name: "เมนูพื้นที่ทำงาน" });
+  await expect(nav).toBeVisible();
+  await expect(page.locator(".as-menu-toggle, .as-sidebar")).toHaveCount(0);
+  const farmsLink = nav.getByRole("link", { name: "ฟาร์ม", exact: true });
+  await expect(farmsLink).toHaveAttribute("aria-current", "page");
+  for (const target of [
+    farmsLink,
+    page.getByRole("link", { name: "เปลี่ยนบัญชี" }),
+    page.getByRole("button", { name: "ออกจากระบบ", exact: true })
+  ]) {
+    await expect(target).toBeVisible();
+    const size = await targetSize(target);
+    expect(size.width).toBeGreaterThanOrEqual(44);
+    expect(size.height).toBeGreaterThanOrEqual(44);
+  }
+  // The page clips sideways overflow, so check the last action itself ends inside the screen.
+  for (const width of [390, 375, 361, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const right = await page.getByRole("button", { name: "ออกจากระบบ", exact: true })
+      .evaluate((element) => element.getBoundingClientRect().right);
+    expect(right, `sign-out at ${width}px`).toBeLessThanOrEqual(width);
+  }
+  // The account name leaves the narrow bar visually but is still announced.
+  await expect(page.getByRole("status", { name: `บัญชีที่กำลังใช้งาน ${user.display_name}` })).toHaveCount(1);
+  await expectNoHorizontalOverflow(page);
 });
 
 test("farms announces loading before the delayed collection resolves", async ({ page }) => {
@@ -379,10 +371,11 @@ test("authenticated shell is Thai-first with one primary nav and a working skip 
   await skipLink.focus();
   await expect(skipLink).toBeVisible();
   await expect(page.locator("main#main-content")).toHaveCount(1);
-  await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(1);
+  await expect(page.getByRole("navigation")).toHaveCount(1);
+  await expect(page.getByRole("navigation", { name: "เมนูพื้นที่ทำงาน" })).toBeVisible();
   await expect(page.getByRole("link", { name: "ฟาร์ม", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("link", { name: /เข้าสู่ระบบ|สมัครสมาชิก/ })).toHaveCount(0);
-  await expect(page.locator(".as-sidebar")).toHaveCSS("width", "248px");
+  await expect(page.locator(".as-sidebar")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 });
 
@@ -390,15 +383,19 @@ test("reduced motion removes non-essential app transforms and transitions", asyn
   const context = await browser.newContext({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   await mockWorkspace(page);
+  // Later routes win: one visible farm with no fields yet.
+  await page.route("http://localhost:8000/api/v1/farms", (route) => json(route, [farm]));
+  await page.route(`http://localhost:8000/api/v1/farms/${farm.id}/inspection-overview`, (route) => json(route, []));
   await page.goto("/farms");
-  await page.getByRole("button", { name: "เปิดเมนูนำทาง" }).click();
+  const card = page.getByRole("list", { name: "รายการฟาร์ม" }).getByRole("link", { name: new RegExp(`^เปิดฟาร์ม ${farm.name}`) });
+  await card.hover();
 
-  const panelMotion = await page.locator(".as-sidebar").evaluate((element) => {
+  const cardMotion = await card.evaluate((element) => {
     const style = getComputedStyle(element);
     return { duration: style.transitionDuration, transform: style.transform };
   });
-  expect(panelMotion.duration.split(",").every((value) => Number.parseFloat(value) <= 0.00001)).toBe(true);
-  expect(panelMotion.transform).toBe("none");
+  expect(cardMotion.duration.split(",").every((value) => Number.parseFloat(value) <= 0.00001)).toBe(true);
+  expect(cardMotion.transform).toBe("none");
   await context.close();
 });
 
@@ -428,7 +425,6 @@ test("farm smoke routes retain active navigation and loading, permission, and er
   await page.goto("/farms");
   await expect(page.getByText("ยังไม่มีฟาร์มที่เข้าถึงได้")).toBeVisible();
   await expect(page.getByRole("link", { name: "สร้างฟาร์ม" })).toHaveCount(0);
-  await page.getByRole("button", { name: "เปิดเมนูนำทาง" }).click();
   await expect(page.getByRole("link", { name: "ฟาร์ม", exact: true })).toHaveAttribute("aria-current", "page");
 
   await page.setViewportSize({ width: 1280, height: 800 });

@@ -1,0 +1,131 @@
+/* Drawing a new field: the map fills the left, one quiet panel on the right (same frame as the field page). */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  height: calc(100dvh - 64px);
+  min-height: 560px;
+}
+
+.canvas {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--as-surface-map);
+}
+
+/* Undo and clear sit on the map, close to the points they change. */
+.tools {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 20;
+  display: flex;
+  gap: 2px;
+  transform: translateX(-50%);
+  border-radius: 14px;
+  background: rgb(255 255 255 / .94);
+  box-shadow: 0 6px 20px -8px rgb(0 0 0 / .45);
+  padding: 3px;
+}
+
+.tools button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  padding: 0 14px;
+  color: var(--as-ink);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tools button:hover:not(:disabled) { background: #eef1ea; }
+.tools button:disabled { color: var(--as-ink-subtle); cursor: not-allowed; }
+/* Nothing to undo yet: keep the map clear for the first taps. */
+.tools:has(button:first-child:disabled) { display: none; }
+/* Over the coordinate sketch, stay above its retry button. */
+.canvas:has([aria-label="ตัวอย่างขอบเขตจากพิกัด"]) .tools { bottom: 76px; }
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid rgb(25 45 36 / .08);
+  background: #fbfbf7;
+}
+
+.panelScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px 22px;
+}
+
+.panelScroll > * + * { margin-top: 18px; }
+
+.methodLabel {
+  margin: 0 0 6px;
+  color: var(--as-ink);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  border-radius: 14px;
+  background: #eef1ea;
+  padding: 4px;
+}
+
+.segmented button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: #3a4c42;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.segmented button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--as-ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .12);
+}
+
+.coordinates h2 {
+  margin: 0;
+  color: var(--as-ink);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    display: block;
+    height: auto;
+    min-height: 0;
+  }
+
+  .canvas {
+    height: 58vh;
+    min-height: 360px;
+  }
+
+  .panel { border-left: 0; }
+  .panelScroll { overflow: visible; }
+}
+
+@media (forced-colors: active) {
+  .tools,
+  .segmented { border: 1px solid CanvasText; }
+  .segmented button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
-import { PageShell } from "../../../../components/PageShell";
+import { AppShell } from "../../../../components/MapWorkspaceShell";
 import { RecordSettings, type RecordValues } from "../../../../components/RecordSettings";
 import { apiFetch } from "../../../../lib/api";
 import type { FieldBoundary } from "../../../../lib/types";
@@ -16,7 +16,7 @@ export default function FieldSettingsPage() {
     retry: false
   });
   return (
-    <PageShell>
+    <AppShell>
       <RecordSettings
         kind="แปลง"
         record={field.data}
@@ -28,6 +28,6 @@ export default function FieldSettingsPage() {
         remove={() => apiFetch<void>(`/api/v1/fields/${id}`, { method: "DELETE" })}
         afterDeleteHref={field.data ? `/farms/${field.data.farm_id}` : "/farms"}
       />
-    </PageShell>
+    </AppShell>
   );
 }

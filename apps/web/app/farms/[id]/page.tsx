@@ -311,9 +311,6 @@ export default function FarmDetailPage() {
     && selectedInspection?.latest_acquired_at
     && Date.parse(satelliteLatest.data.acquisition.acquired_at) === Date.parse(selectedInspection.latest_acquired_at);
   const terminalAuth = satelliteTerminalAuth || [identity.error, farm.error, fields.error, permission.error, satelliteLatest.error, inspectionOverview.error, ...changeZones.errors].some(isTerminalAuthError);
-  const accountLabel = identitySettled && !terminalAuth
-    ? identity.data.display_name
-    : "บัญชีของฉัน";
   const selectField = (fieldId: string) => {
     if (fieldSearch.trim() && !visibleFields.some((field) => field.id === fieldId)) setFieldSearch("");
     setBrowsingFieldList(false);
@@ -481,7 +478,7 @@ export default function FarmDetailPage() {
   }, [queryClient, terminalAuth]);
 
   return (
-    <MapWorkspaceShell accountLabel={accountLabel}>
+    <MapWorkspaceShell accountLabel={null}>
       {identity.isPending || identity.isFetching ? (
         <CenteredState label="กำลังตรวจสอบบัญชี…" />
       ) : null}

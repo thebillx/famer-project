@@ -703,7 +703,7 @@ test(`[mocked-api] NDVI compare at ${width}px shows both dates without overlap`,
   await page.setViewportSize({ width, height: 844 });
   await mockFieldWorkspace(page, { observations: [after, before] });
   await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  await expect(page.getByRole("heading", { name: "เปรียบเทียบ NDVI" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "เทียบสองวัน" })).toBeVisible();
   const earlier = page.getByLabel(/^ก่อน /);
   const latest = page.getByLabel(/^ล่าสุด /);
   await expect(earlier.locator("output")).toHaveText("0.75");
@@ -717,6 +717,8 @@ test(`[mocked-api] NDVI compare at ${width}px shows both dates without overlap`,
   const overlap = earlierBox.x < latestBox.x + latestBox.width && latestBox.x < earlierBox.x + earlierBox.width
     && earlierBox.y < latestBox.y + latestBox.height && latestBox.y < earlierBox.y + earlierBox.height;
   expect(overlap).toBe(false);
+  // Both dates share one row, on phones too, so they are seen together.
+  expect(Math.abs(earlierBox.y - latestBox.y)).toBeLessThanOrEqual(1);
   await captureVisual(page, `field-compare-layout-${width}`);
 });
 }
@@ -774,7 +776,7 @@ test("[mocked-api] NDVI comparison shows both dates side by side and asks for th
   let changeRequests = 0;
   page.on("request", (request) => { if (request.url().includes("/change?")) changeRequests += 1; });
   await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  await expect(page.getByRole("heading", { name: "เปรียบเทียบ NDVI" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "เทียบสองวัน" })).toBeVisible();
   await expect(page.getByLabel(/^ก่อน /)).toBeVisible();
   await expect(page.getByLabel(/^ล่าสุด /)).toBeVisible();
   await expect(page.getByRole("button", { name: "ภาพดาวเทียม" })).toHaveCount(0);
@@ -882,12 +884,12 @@ test("[mocked-api] not-assessable comparison guidance never reads as normal", as
   await expect(comparison).toContainText("ยังเทียบไม่ได้");
   await expect(comparison).toHaveAttribute("data-tone", "insufficient");
   await expect(comparison).not.toContainText("ดูแลตามปกติ");
-  // No level note here, so the comparison note carries the caution itself.
-  await expect(comparison).toContainText("ไม่บอกสาเหตุ");
+  // No level note here, so the caution comes from the comparison, still shown once.
   await expect(page.getByText("ไม่บอกสาเหตุ")).toHaveCount(1);
   // Both dates still have field means, but an unassessable comparison shows no delta or decrease area.
   await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("—");
-  await expect(page.getByLabel("ผลต่าง NDVI")).toContainText("เปรียบเทียบไม่ได้");
+  // The verdict says it once; the change figure does not repeat it.
+  await expect(page.getByText(/เทียบไม่ได้/)).toHaveCount(1);
   await expect(page.getByTestId("ndvi-decrease-area")).toHaveCount(0);
 });
 
@@ -1275,4 +1277,12 @@ test("[mocked-api] phones keep the result panel open and show no fold button", a
   await page.goto(`/fields/${field.id}`);
   await expect(page.getByRole("complementary", { name: "ผลของภาพที่เลือก" })).toBeVisible();
   await expect(page.getByRole("button", { name: "ขยายแผนที่ ›" })).toBeHidden();
+  // The top bar stays one row and its last link ends inside the screen.
+  for (const width of [390, 375, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    const header = await page.locator("header").first().evaluate((element) => element.getBoundingClientRect().height);
+    expect(header, `top bar at ${width}px`).toBeLessThanOrEqual(64);
+    const right = await page.getByRole("link", { name: "เปลี่ยนบัญชี" }).evaluate((element) => element.getBoundingClientRect().right);
+    expect(right, `account switch at ${width}px`).toBeLessThanOrEqual(width);
+  }
 });
