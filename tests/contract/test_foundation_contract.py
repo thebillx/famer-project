@@ -662,7 +662,7 @@ class FoundationContractTests(unittest.TestCase):
             demo_module,
         )
         self.assertIn(
-            'REAL_DEMO_FIELD_NAME = "หน้าต่างวิเคราะห์แม่เหียะ A · ไม่ใช่ขอบเขตกรรมสิทธิ์"',
+            'REAL_DEMO_FIELD_NAME = "แปลงตัวอย่างแม่เหียะ"',
             demo_module,
         )
         self.assertIn(

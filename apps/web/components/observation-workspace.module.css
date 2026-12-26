@@ -26,6 +26,7 @@
   font-size: 18px;
   font-weight: 650;
   line-height: 26px;
+  text-wrap: balance;
 }
 
 .fieldRail p,

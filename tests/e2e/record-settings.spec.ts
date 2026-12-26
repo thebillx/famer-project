@@ -164,7 +164,8 @@ test("a missing farm says not found", async ({ page }) => {
 test("field page links to edit; renaming sends only the name; deleting returns to the farm", async ({ page }) => {
   const api = await mockApi(page);
   await page.goto(`/fields/${field.id}`);
-  await page.getByRole("link", { name: `แก้ไขแปลง ${field.name}` }).click();
+  // The name already starts with แปลง, so the label is not doubled ("แก้ไขแปลง แปลงเหนือ").
+  await page.getByRole("link", { name: "แก้ไขแปลงเหนือ", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/fields/${field.id}/settings$`));
   await expect(page.getByRole("textbox", { name: "จังหวัด" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "ชื่อแปลง" }).fill("แปลงเหนือริมคลอง");

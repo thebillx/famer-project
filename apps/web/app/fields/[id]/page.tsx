@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FieldAnalysisWorkspace } from "../../../components/ObservationWorkspace";
 import { ObservationHistoryDiscovery } from "../../../components/ObservationHistoryDiscovery";
 import { MapWorkspaceShell } from "../../../components/MapWorkspaceShell";
+import { fieldTitle } from "../../../lib/fieldTitle";
 import { ApiError, apiFetch } from "../../../lib/api";
 import { canManageFields } from "../../../lib/permissions";
 import type { FieldBoundary, Member, Observation, User } from "../../../lib/types";
@@ -44,5 +45,5 @@ export default function FieldWorkspacePage() {
   if (field.isPending || history.isPending) return <MapWorkspaceShell><div className="p-8" role="status" aria-busy="true">กำลังโหลดพื้นที่ทำงานแปลง…</div></MapWorkspaceShell>;
   if (field.isError || history.isError || !field.data || !history.data) return <MapWorkspaceShell><div className="p-8" role="alert">โหลดข้อมูลแปลงไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง</div></MapWorkspaceShell>;
   if (field.data.id !== id || history.data.some((item) => item.field_id !== id)) return <MapWorkspaceShell><div className="p-8" role="alert">ข้อมูลตอบกลับไม่ตรงกับแปลงที่เลือก</div></MapWorkspaceShell>;
-  return <MapWorkspaceShell accountLabel={identity.data.display_name} showAccountSwitch navAction={canManage ? { href: `/fields/${id}/settings`, label: "แก้ไข", ariaLabel: `แก้ไขแปลง ${field.data.name}` } : undefined}><ObservationHistoryDiscovery key={`${identity.data.id}:${id}`} field={field.data} identityId={identity.data.id} onTerminalAuth={terminateDiscovery} /><FieldAnalysisWorkspace key={`${identity.data.id}:${id}:${history.data.length === 0 ? "empty" : "populated"}`} field={field.data} observations={history.data} /></MapWorkspaceShell>;
+  return <MapWorkspaceShell accountLabel={identity.data.display_name} showAccountSwitch navAction={canManage ? { href: `/fields/${id}/settings`, label: "แก้ไข", ariaLabel: `แก้ไข${fieldTitle(field.data.name)}` } : undefined}><ObservationHistoryDiscovery key={`${identity.data.id}:${id}`} field={field.data} identityId={identity.data.id} onTerminalAuth={terminateDiscovery} /><FieldAnalysisWorkspace key={`${identity.data.id}:${id}:${history.data.length === 0 ? "empty" : "populated"}`} field={field.data} observations={history.data} /></MapWorkspaceShell>;
 }

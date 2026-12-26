@@ -235,7 +235,7 @@
 }
 .fieldButton:hover, .fieldOpenLink:hover { border-radius: 10px; background: rgb(255 255 255 / .56); }
 .fieldOpenLink { display: grid; min-height: 44px; place-items: center; color: var(--agri-brand-olive); font-size: 20px; }
-.fieldName { font-size: 15px; font-weight: 650; line-height: 1.36; overflow-wrap: anywhere; }
+.fieldName { font-size: 15px; font-weight: 650; line-height: 1.36; overflow-wrap: anywhere; text-wrap: balance; }
 .fieldState, .fieldEvidence { color: var(--agri-ink-muted); font-size: 12px; line-height: 1.45; }
 .fieldState { font-variant-numeric: tabular-nums; }
 .fieldEvidence[data-inspection-status="NEEDS_INSPECTION"] { color: var(--agri-attention-ink); font-weight: 650; }

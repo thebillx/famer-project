@@ -3224,3 +3224,43 @@ def test_scheduled_refresh_lock_blocks_a_second_concurrent_run(client: TestClien
         holder.execute("SELECT pg_advisory_unlock(hashtext('agriscope.scheduled_field_refresh'))")
     assert (blocked.status, blocked.fields_checked, stac.calls) == ("skipped_locked", 0, 0)
     assert _run_refresh(stac, FakeProcessProvider()).status == "completed"
+
+
+def test_demo_seed_renames_the_old_demo_field_in_place():
+    import asyncio
+
+    from apps.api.agriscope_api.core.config import load_settings
+    from apps.api.agriscope_api.db.session import create_engine, create_session_factory
+    from apps.api.agriscope_api.demo import (
+        LEGACY_REAL_DEMO_FIELD_NAMES,
+        REAL_DEMO_FIELD_NAME,
+        ensure_real_demo_target,
+    )
+
+    async def seed() -> str:
+        settings = load_settings()
+        engine = create_engine(settings)
+        try:
+            session = create_session_factory(engine)()
+            try:
+                target = await ensure_real_demo_target(session, settings)
+                await session.commit()
+                return str(target.field_id)
+            finally:
+                await session.close()
+        finally:
+            await engine.dispose()
+
+    first_id = asyncio.run(seed())
+    # A database seeded before the rename still holds the old name on the same outline.
+    with _connect() as conn:
+        conn.execute("UPDATE fields SET name = %s WHERE id = %s", (LEGACY_REAL_DEMO_FIELD_NAMES[0], first_id))
+    seed_id = asyncio.run(seed())
+
+    assert seed_id == first_id
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT id::text, name FROM fields WHERE farm_id = (SELECT farm_id FROM fields WHERE id = %s) AND status = 'active'",
+            (first_id,),
+        ).fetchall()
+    assert rows == [(first_id, REAL_DEMO_FIELD_NAME)]
