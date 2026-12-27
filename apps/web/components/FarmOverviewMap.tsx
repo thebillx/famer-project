@@ -9,11 +9,12 @@ import maplibregl, {
 } from "maplibre-gl";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { friendlyRai, interiorPoint, lowestPoint, wholeFieldExtent, type FieldAttention } from "../lib/fieldAttention";
-import { SHORT_MAP_CREDIT, mapStyle } from "../lib/map-style";
+import { mapStyle } from "../lib/map-style";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 
 /** Server-measured area inside a field where NDVI fell by at least the change threshold. */
 export type ChangeZone = { fieldId: string; geometry: GeoJsonMultiPolygon; areaRai: number | null };
+import { MapWatermark, writeFullCredits } from "./MapCredits";
 import styles from "./map-workspace.module.css";
 
 const ATTENTION_COLORS: Record<FieldAttention, string> = {
@@ -162,11 +163,8 @@ export function FarmOverviewMap({
   // The full imagery credits, written by MapLibre from the live style; the short one stays on the map.
   useEffect(() => {
     const map = mapRef.current;
-    const creditsHost = creditsHostRef.current;
-    if (!map || !creditsHost) return;
-    const credits = new maplibregl.AttributionControl({ compact: false });
-    creditsHost.append(credits.onAdd(map));
-    return () => credits.onRemove();
+    if (!map) return;
+    return writeFullCredits(map, creditsHostRef.current);
   }, [creditsHostRef, styleUrl]);
 
   // Zone pins are DOM markers: rounded, readable on any basemap, and independent of map glyphs.
@@ -269,7 +267,7 @@ export function FarmOverviewMap({
             {emptyDetail ? <span>{emptyDetail}</span> : null}
           </div>
         ) : null}
-        {loaded && !error ? <small className={styles.shortCredit}>{SHORT_MAP_CREDIT}</small> : null}
+        {loaded && !error ? <MapWatermark className={styles.shortCredit} /> : null}
         {!loaded && !error ? <div className={styles.loading} role="status">กำลังโหลดแผนที่...</div> : null}
         {error ? (
           <div className={`${styles.notice} ${fallbackStyleUsed ? styles.noticeCompact : ""}`} role="alert">

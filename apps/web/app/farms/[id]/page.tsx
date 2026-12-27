@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buttonClassName } from "../../../components/Button";
 import { MaeHiaEvidence } from "../../../components/MaeHiaEvidence";
+import { MapCreditsDetails } from "../../../components/MapCredits";
 import { FarmOverviewMap } from "../../../components/FarmOverviewMap";
 import { MapWorkspaceShell, mapWorkspaceStyles as styles } from "../../../components/MapWorkspaceShell";
 import { SatelliteStatusCard } from "../../../components/SatelliteStatusCard";
@@ -628,10 +629,7 @@ export default function FarmDetailPage() {
             <label className={styles.opaqueOption} key={farm.data.id}>
               <input type="checkbox" /> ใช้พื้นทึบ
             </label>
-            <details className={styles.mapCredits}>
-              <summary>ที่มาของภาพแผนที่</summary>
-              <div ref={creditsHostRef} />
-            </details>
+            <MapCreditsDetails hostRef={creditsHostRef} />
           </aside>
 
           <section ref={mapPaneRef} className={styles.mapPane} aria-label="แผนที่แปลง">

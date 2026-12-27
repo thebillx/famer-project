@@ -547,24 +547,6 @@
   accent-color: var(--agri-brand-olive);
 }
 
-/* The licences need a credit that is readable without a tap: plain text on the map, no box. */
-.mapViewport > .shortCredit {
-  position: absolute;
-  bottom: 6px;
-  left: 10px;
-  /* A watermark: see-through, but still readable over bright ground. */
-  color: rgb(255 255 255 / .72);
-  font-size: 11px;
-  line-height: 16px;
-  text-shadow: 0 0 3px rgb(9 26 19 / .7);
-  pointer-events: none;
-}
-/* The full imagery credits: a quiet last line of the panel, opened on demand. */
-.mapCredits { color: var(--agri-ink-muted); font-size: 12px; line-height: 1.5; }
-.mapCredits > summary { width: fit-content; min-height: 44px; align-content: center; cursor: pointer; }
-.mapCredits :global(.maplibregl-ctrl-attrib) { padding: 0 0 6px; background: none; overflow-wrap: anywhere; }
-.mapCredits a { color: inherit; text-decoration: underline; }
-
 .mapEmpty {
   position: absolute;
   top: 50%;
@@ -815,20 +797,6 @@
   .workspace[data-has-inspector="true"] .mapViewport > .shortCredit { top: 6px; bottom: auto; }
   /* Phones pinch to zoom; the map stays clear of buttons. */
   .mapPane :global(.agri-map-controls) { display: none; }
-
-  .page :global(.maplibregl-ctrl-attrib.maplibregl-compact) {
-    box-sizing: border-box;
-    min-height: 44px;
-    padding-right: 44px;
-    align-content: center;
-  }
-
-  .page :global(.maplibregl-ctrl-attrib-button) {
-    width: 44px;
-    height: 44px;
-    background-position: center;
-    background-repeat: no-repeat;
-  }
 
   .notice {
     top: 47%;

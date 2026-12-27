@@ -17,7 +17,8 @@
 .tools {
   position: absolute;
   left: 50%;
-  bottom: 14px;
+  /* Above the map watermark. */
+  bottom: 28px;
   z-index: 20;
   display: flex;
   gap: 2px;
