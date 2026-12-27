@@ -6,7 +6,7 @@ import { ARCHIVE_NOTE, contextFrame, type ArchivedPhoto } from "../lib/archivedP
 import type { GeoJsonPolygon } from "../lib/types";
 import { mapWorkspaceStyles as styles } from "./MapWorkspaceShell";
 
-export type TodayTone = "attention" | "clear" | "unsure" | "none";
+export type TodayTone = "attention" | "visited" | "clear" | "unsure" | "none";
 
 export type TodayImagery = {
   fieldId: string;
@@ -199,7 +199,7 @@ export function TodayCard({
     if (requestedKey !== null && requestedKey !== imageryKey) setRequestedKey(null);
   }, [imageryKey, requestedKey]);
 
-  const chip = { attention: "ควรไปดู", clear: "ปกติ", unsure: "ยังบอกไม่ได้", none: "ยังไม่มีผล" }[tone];
+  const chip = { attention: "ควรไปดู", visited: "ไปดูแล้ว", clear: "ปกติ", unsure: "ยังบอกไม่ได้", none: "ยังไม่มีผล" }[tone];
   return (
     <section className={styles.todayCard} data-tone={tone} data-has-priority={tone === "attention" ? "true" : "false"} aria-label="สรุปพื้นที่ควรตรวจ">
       <span className={styles.todayChip}><i aria-hidden="true" />{chip}</span>

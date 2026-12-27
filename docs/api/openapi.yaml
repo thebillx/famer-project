@@ -403,7 +403,8 @@
           "changed_area_rai",
           "common_support_ratio",
           "level_guidance",
-          "change_guidance"
+          "change_guidance",
+          "visited_at"
         ],
         "properties": {
           "field_id": {
@@ -523,6 +524,14 @@
               }
             ],
             "description": "NEEDS_INSPECTION maps to INSPECT, MEASURED to DECREASED/STABLE/INCREASED by ndvi_delta, NOT_ASSESSABLE to NOT_ASSESSABLE; null for FIRST_OBSERVATION and NO_ANALYSIS. Also null when either compared observation is synthetic demo data."
+          },
+          "visited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When a person marked this field visited for latest_observation_id and the current boundary (ADR-0018). Only ever set with NEEDS_INSPECTION; it never changes status, needs_inspection or any measured value. A newer flagged observation starts unvisited."
           }
         }
       },
@@ -1708,6 +1717,28 @@
           },
           "guidance": {
             "$ref": "#/components/schemas/NdviGuidance"
+          }
+        }
+      },
+      "FieldVisit": {
+        "type": "object",
+        "required": [
+          "field_id",
+          "observation_id",
+          "visited_at"
+        ],
+        "properties": {
+          "field_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "visited_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }
@@ -3747,6 +3778,143 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/fields/{field_id}/observations/{observation_id}/visit": {
+      "post": {
+        "summary": "Mark a flagged field visited for its latest observation.",
+        "operationId": "markFieldVisited",
+        "security": [
+          {
+            "accessCookie": [],
+            "csrfCookie": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-role": "field_manager",
+        "x-organization-scope": "field lookup joins active membership and farm owner scope before mutation; organization owners can mark fields in any active farm in their organization.",
+        "x-validation": "non-owner fields are not visible; observation_id must be the latest observation the field is flagged NEEDS_INSPECTION for now, otherwise 409 visit_not_current; never calls satellite provider transport.",
+        "x-rate-limit": "trusted-client-IP 300 and authenticated subject 60 per configured window.",
+        "x-idempotency": "idempotent; a repeated mark keeps the first time.",
+        "parameters": [
+          {
+            "name": "field_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "observation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored visit mark.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldVisit"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "visit_not_current: the field is not flagged for this observation now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedError"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Take back a visit mark.",
+        "operationId": "clearFieldVisit",
+        "security": [
+          {
+            "accessCookie": [],
+            "csrfCookie": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-role": "field_manager",
+        "x-organization-scope": "field lookup joins active membership and farm owner scope before mutation; organization owners can unmark fields in any active farm in their organization.",
+        "x-validation": "non-owner fields are not visible; removes only the mark for this observation and the current boundary.",
+        "x-rate-limit": "trusted-client-IP 300 and authenticated subject 60 per configured window.",
+        "x-idempotency": "idempotent; answers 204 when no mark exists.",
+        "parameters": [
+          {
+            "name": "field_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "observation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No visit mark remains."
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedError"
           }
         }
       }

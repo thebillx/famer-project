@@ -148,3 +148,11 @@ hash on first insert, so a later geometry edit cannot relabel an existing
 observation. The receipt stores discovery, catalog, persistence, and rejected
 counts plus the explicit empty-range reason; it does not add a background job or
 polling state.
+
+## Field visit marks
+
+Migration `20261227_0010_field_visits.py` adds the organization-scoped `field_visits`
+table (ADR-0018). One row says a person visited a flagged field for one observation and
+one boundary: the primary key is `(observation_id, geometry_hash)`, and a composite
+foreign key ties it to the same acquisition, field, and organization. It stores the user
+id and the time only. Measured values and the inspection status are never changed by it.

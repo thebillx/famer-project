@@ -96,6 +96,13 @@ class FarmInspectionOverviewItemResponse(BaseModel):
     common_support_ratio: float | None
     level_guidance: NdviGuidanceResponse | None
     change_guidance: NdviGuidanceResponse | None
+    visited_at: datetime | None
+
+
+class FieldVisitResponse(BaseModel):
+    field_id: str
+    observation_id: str
+    visited_at: datetime
 
 
 router = APIRouter(tags=["farms"]) if APIRouter else None
@@ -249,6 +256,7 @@ if router:
                     and (guidance := overview_change_guidance(status=row.status, ndvi_delta=row.ndvi_delta)) is not None
                     else None
                 ),
+                visited_at=row.visited_at,
             )
             for row in rows
         ]
@@ -372,5 +380,52 @@ if router:
         require_minimum_role(membership, Role.FIELD_MANAGER)
         _enforce_mutation_limit(request, user)
         await FarmService(session).delete_field(user_id=user.id, field_id=field_id)
+        response.status_code = status.HTTP_204_NO_CONTENT
+        return response
+
+    async def _field_for_visit(field_id: UUID, request: Request, session):
+        user = await get_current_user(request, session)
+        validate_csrf(request)
+        field = await FarmService(session).get_field(user_id=user.id, field_id=field_id)
+        membership = await get_active_membership(session, user, field.organization_id)
+        require_minimum_role(membership, Role.FIELD_MANAGER)
+        _enforce_mutation_limit(request, user)
+        return user, field
+
+    @router.post(
+        "/fields/{field_id}/observations/{observation_id}/visit",
+        response_model=FieldVisitResponse,
+    )
+    async def mark_field_visited(
+        field_id: UUID,
+        observation_id: UUID,
+        request: Request,
+        session=Depends(get_db_session),
+        settings=Depends(get_settings),
+    ) -> FieldVisitResponse:
+        user, field = await _field_for_visit(field_id, request, session)
+        visited_at = await SatelliteService(session, settings).mark_field_visited(
+            user_id=user.id, field=field, observation_id=observation_id
+        )
+        return FieldVisitResponse(
+            field_id=str(field.id), observation_id=str(observation_id), visited_at=visited_at
+        )
+
+    @router.delete(
+        "/fields/{field_id}/observations/{observation_id}/visit",
+        status_code=status.HTTP_204_NO_CONTENT,
+    )
+    async def clear_field_visit(
+        field_id: UUID,
+        observation_id: UUID,
+        request: Request,
+        response: Response,
+        session=Depends(get_db_session),
+        settings=Depends(get_settings),
+    ) -> Response:
+        user, field = await _field_for_visit(field_id, request, session)
+        await SatelliteService(session, settings).clear_field_visit(
+            user_id=user.id, field=field, observation_id=observation_id
+        )
         response.status_code = status.HTTP_204_NO_CONTENT
         return response

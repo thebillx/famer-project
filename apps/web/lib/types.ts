@@ -57,7 +57,11 @@ export type FarmInspectionOverviewItem = {
   common_support_ratio: number | null;
   level_guidance: NdviGuidance | null;
   change_guidance: NdviGuidance | null;
+  /** When a person marked this flagged image visited; the measured values never change with it. */
+  visited_at: string | null;
 };
+
+export type FieldVisit = { field_id: string; observation_id: string; visited_at: string };
 
 export type GeoJsonPolygon = {
   type: "Polygon";

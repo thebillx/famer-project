@@ -338,6 +338,80 @@ class SatelliteRepository(TenantScopedRepository):
         )
         return {row[0] for row in result.all()}
 
+    async def list_field_visits(
+        self, observation_hashes: dict[UUID, str]
+    ) -> dict[UUID, datetime]:
+        """When each already-authorized observation was marked visited for its current boundary."""
+        if not observation_hashes:
+            return {}
+        result = await self.session.execute(
+            text(
+                """
+                SELECT observation_id, visited_at
+                FROM field_visits
+                WHERE observation_id = ANY(:observation_ids)
+                  AND organization_id = :organization_id
+                  AND geometry_hash = (
+                    CAST(:geometry_hashes AS jsonb) ->> observation_id::text
+                  )
+                """
+            ),
+            {
+                "observation_ids": list(observation_hashes),
+                "organization_id": self.require_scope(),
+                "geometry_hashes": json.dumps(
+                    {str(key): value for key, value in observation_hashes.items()}
+                ),
+            },
+        )
+        return {row[0]: row[1] for row in result.all()}
+
+    async def mark_field_visited(
+        self, *, field_id: UUID, observation_id: UUID, geometry_hash: str
+    ) -> datetime:
+        """Idempotent: a repeated mark keeps the first time and person."""
+        result = await self.session.execute(
+            text(
+                """
+                INSERT INTO field_visits
+                  (observation_id, geometry_hash, field_id, organization_id, visited_by_user_id)
+                VALUES (:observation_id, :geometry_hash, :field_id, :organization_id, :user_id)
+                ON CONFLICT (observation_id, geometry_hash) DO UPDATE
+                SET visited_at = field_visits.visited_at
+                RETURNING visited_at
+                """
+            ),
+            {
+                "observation_id": observation_id,
+                "geometry_hash": geometry_hash,
+                "field_id": field_id,
+                "organization_id": self.require_scope(),
+                "user_id": self.scope.user_id,
+            },
+        )
+        return result.scalar_one()
+
+    async def clear_field_visit(
+        self, *, field_id: UUID, observation_id: UUID, geometry_hash: str
+    ) -> None:
+        await self.session.execute(
+            text(
+                """
+                DELETE FROM field_visits
+                WHERE observation_id = :observation_id
+                  AND geometry_hash = :geometry_hash
+                  AND field_id = :field_id
+                  AND organization_id = :organization_id
+                """
+            ),
+            {
+                "observation_id": observation_id,
+                "geometry_hash": geometry_hash,
+                "field_id": field_id,
+                "organization_id": self.require_scope(),
+            },
+        )
+
     async def lock_observation_for_analysis(
         self, observation_id: UUID, field_id: UUID
     ) -> None:

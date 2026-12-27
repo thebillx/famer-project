@@ -162,9 +162,10 @@
   content: "";
 }
 
-/* The fill says what to do: orange = go and look, green = no need, grey = cannot tell yet. */
+/* The fill says what to do: orange = go and look, blue = already visited, green = no need, grey = cannot tell yet. */
 .status[data-tone] { color: #fff; }
 .status[data-tone="attention"] { background: #b4501c; }
+.status[data-tone="visited"] { background: #2a6a80; }
 .status[data-tone="clear"] { background: #2f7a45; }
 .status[data-tone="unknown"] { background: #56645b; }
 
