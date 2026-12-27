@@ -413,10 +413,10 @@ const pages: AuditPage[] = [
     name: "farm settings",
     path: `/farms/${farm.id}/settings`,
     signedIn: true,
-    ready: async (page) => { await expect(page.getByRole("textbox", { name: "ชื่อฟาร์ม" })).toHaveValue(farm.name); },
+    ready: async (page) => { await expect(page.getByRole("textbox", { name: "ชื่อพื้นที่" })).toHaveValue(farm.name); },
     then: {
       name: "delete confirmation",
-      act: async (page) => { await page.getByRole("button", { name: "ลบฟาร์มนี้" }).click(); }
+      act: async (page) => { await page.getByRole("button", { name: "ลบพื้นที่นี้" }).click(); }
     }
   },
   {

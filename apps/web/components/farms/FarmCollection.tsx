@@ -178,7 +178,7 @@ function FarmCard({
     <Link
       href={`/farms/${farm.id}`}
       className={styles.card}
-      aria-label={`เปิดฟาร์ม ${farm.name}${summaryLine(summary) ? ` · ${summaryLine(summary)!.text}` : ""}`}
+      aria-label={`เปิดดูแปลง ${farm.name}${summaryLine(summary) ? ` · ${summaryLine(summary)!.text}` : ""}`}
     >
       <div className={styles.thumb}>
         {fields.data ? <FarmThumbnail fields={fields.data} onShown={reportPicture} /> : null}
@@ -189,7 +189,7 @@ function FarmCard({
         <FarmMetadata farm={farm} organizationName={organizationName} summary={summary} />
         <div className={styles.cardFoot}>
           <span className={styles.openLabel}>
-            เปิดฟาร์ม
+            เปิดดูแปลง
             <span aria-hidden="true">→</span>
           </span>
         </div>
@@ -241,15 +241,15 @@ export function FarmCollection({
   return (
     <section className={styles.collection} aria-labelledby="farm-collection-heading">
       <h2 id="farm-collection-heading" className={styles.visuallyHidden}>
-        รายการฟาร์ม
+        รายการแปลง
       </h2>
 
-      <ul className={styles.cards} aria-label="รายการฟาร์ม">
+      <ul className={styles.cards} aria-label="รายการแปลง">
         {farms.map((farm) => (
           <li key={farm.id}>
             <FarmCard farm={farm} organizationName={organizationNames[farm.organization_id]} userId={userId} onPicture={onPicture} />
             {manageableOrganizationIds.includes(farm.organization_id) ? (
-              <Link href={`/farms/${farm.id}/settings`} className={styles.manage} aria-label={`แก้ไขฟาร์ม ${farm.name}`}>
+              <Link href={`/farms/${farm.id}/settings`} className={styles.manage} aria-label={`แก้ไขพื้นที่ ${farm.name}`}>
                 แก้ไข
               </Link>
             ) : null}
@@ -260,8 +260,8 @@ export function FarmCollection({
           <li className={styles.createItem}>
             <Link href={createHref} className={styles.create}>
               <span aria-hidden="true" className={styles.createPlus}>+</span>
-              สร้างฟาร์มใหม่
-              <small>ตั้งชื่อ แล้ววาดขอบเขตแปลงแรก</small>
+              สร้างแปลงใหม่
+              <small>สำหรับแปลงที่อยู่คนละที่กับแปลงเดิม</small>
             </Link>
           </li>
         ) : null}

@@ -326,6 +326,9 @@
 .direction { font-size: 20px; }
 .inspectionSummary[data-inspection-status="NEEDS_INSPECTION"] .reading { color: var(--agri-semantic-clay); }
 
+.imageFacts { margin-top: 20px; }
+.imageFacts h3 { margin: 0; font-size: 16px; font-weight: 680; line-height: 1.4; }
+.imageFacts > p { margin: 8px 0 0; color: var(--agri-ink-muted); font-size: 13px; line-height: 1.55; }
 .inspector .satelliteEvidence {
   margin-top: 8px;
   padding: 0;
@@ -549,10 +552,11 @@
   position: absolute;
   bottom: 6px;
   left: 10px;
-  color: #fff;
+  /* A watermark: see-through, but still readable over bright ground. */
+  color: rgb(255 255 255 / .72);
   font-size: 11px;
   line-height: 16px;
-  text-shadow: 0 0 3px rgb(9 26 19 / .95), 0 1px 2px rgb(9 26 19 / .9);
+  text-shadow: 0 0 3px rgb(9 26 19 / .7);
   pointer-events: none;
 }
 /* The full imagery credits: a quiet last line of the panel, opened on demand. */
@@ -645,19 +649,19 @@
 .mapPane :global(.agri-map-controls) {
   display: flex;
   overflow: hidden;
-  border-radius: 17px;
+  border-radius: 14px;
 }
 
 .mapPane :global(.agri-map-controls button) {
   display: grid;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   place-items: center;
   border: 0;
   border-right: 1px solid var(--agri-line-subtle);
   background: transparent;
   color: var(--agri-ink-strong);
-  font-size: 20px;
+  font-size: 16px;
   line-height: 1;
 }
 
@@ -737,7 +741,7 @@
 .mapPane :global(.maplibregl-ctrl-bottom-left) { left: var(--map-left); }
 
 @media (min-width: 721px) {
-  .inspector.scrollPane { max-height: calc(100dvh - var(--farm-header-bleed) - 3 * var(--farm-gap) - 46px); }
+  .inspector.scrollPane { max-height: calc(100dvh - var(--farm-header-bleed) - 3 * var(--farm-gap) - 38px); }
   .rail { padding: 18px; }
   .railAddLink { margin-top: 6px; }
   .railBackLink { margin-top: 0; }
@@ -1160,7 +1164,7 @@
     pointer-events: auto;
   }
 }
-/* Short labels such as "ฟาร์ม" still get a full 44px touch target. */
+/* Short labels such as "แปลง" still get a full 44px touch target. */
 .nav a { min-width: 44px; justify-content: center; }
 
 .appContent {

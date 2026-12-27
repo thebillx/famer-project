@@ -7,6 +7,7 @@ import { ApiError, apiFetch } from "../lib/api";
 import type { SatelliteLatest, SatelliteNdviSummary, SatelliteSearch } from "../lib/types";
 import { NdviGuidanceNote } from "./NdviGuidanceNote";
 import { Badge, Card } from "./Primitives";
+import styles from "./map-workspace.module.css";
 
 const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
 
@@ -89,29 +90,51 @@ export function SatelliteStatusCard({
     }
   }
 
+  // Saved imagery has nothing to search for: say only when it was taken, how clear it is, and its source.
+  if (!unavailable && result?.status === "available" && offlineDemoAvailable) {
+    const { acquired_at: acquiredAt, cloud_cover_percent: cloud } = result.acquisition;
+    return (
+      <section className={styles.imageFacts} aria-label="ภาพที่ใช้ดูแปลงนี้">
+        <h3>{demoAvailable ? "ข้อมูลที่ใช้ดูแปลงนี้" : "ภาพที่ใช้ดูแปลงนี้"}</h3>
+        {demoAvailable ? <p><strong>ข้อมูลจำลอง · ไม่ใช่ภาพจริง</strong></p> : null}
+        <dl className={styles.metricList}>
+          <div className={styles.metricRow}>
+            <dt>{demoAvailable ? "วันที่สมมติ" : "ถ่ายเมื่อ"}</dt>
+            <dd>{formatThaiDay(acquiredAt)}</dd>
+          </div>
+          <div className={styles.metricRow}>
+            <dt>เมฆในภาพ</dt>
+            <dd>{cloud === null ? "ไม่มีข้อมูล" : cloud < 0.5 ? "แทบไม่มี" : `${cloud.toFixed(0)}%`}</dd>
+          </div>
+          {demoAvailable ? null : (
+            <div className={styles.metricRow}>
+              <dt>ถ่ายโดย</dt>
+              <dd>ดาวเทียม Sentinel-2</dd>
+            </div>
+          )}
+        </dl>
+        {demoAvailable ? null : (
+          <p>เป็นภาพจริงที่เก็บไว้เป็นตัวอย่าง ไม่ใช่ภาพวันนี้ เส้นแปลงใช้ดูภาพเท่านั้น ไม่ใช่แนวเขตที่ดินตามโฉนด</p>
+        )}
+      </section>
+    );
+  }
+
   return (
     <Card premium className={`p-5 ${className}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Badge tone="satellite">
-            {demoAvailable ? "ข้อมูลสาธิต" : cachedRealAvailable ? "Sentinel-2 จริง" : "ข้อมูลดาวเทียม"}
+            ข้อมูลดาวเทียม
           </Badge>
           <h2 className="mt-3 text-xl font-bold text-[var(--as-ink)]">
-            {demoAvailable
-              ? "หลักฐานสาธิตที่บันทึกไว้"
-              : cachedRealAvailable
-                ? "หลักฐาน Sentinel-2 จริงที่เก็บไว้ล่วงหน้า"
-                : "ภาพดาวเทียมล่าสุด"}
+            ภาพดาวเทียมล่าสุด
           </h2>
           <p className="mt-1 text-sm text-[var(--as-ink-muted)]">
-            {demoAvailable
-              ? "ข้อมูลจำลองสำหรับการสาธิต ไม่ใช่ภาพ Sentinel-2 จริง"
-              : cachedRealAvailable
-                ? "ข้อมูลจริงจาก Sentinel-2 Level-2A ที่คำนวณและเก็บไว้ก่อนการสาธิต"
-                : "ค้นหาเฉพาะข้อมูล Sentinel-2 Level-2A จากแปลงที่บันทึกไว้"}
+            ค้นหาภาพจากดาวเทียม Sentinel-2 ของแปลงนี้
           </p>
         </div>
-        {!latest.isLoading && !offlineDemoAvailable ? (
+        {!latest.isLoading ? (
           <Button
             type="button"
             variant="secondary"
@@ -134,81 +157,34 @@ export function SatelliteStatusCard({
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-lg font-bold text-[var(--as-ink)]">
-                {demoAvailable
-                  ? "พบข้อมูลสาธิตล่าสุด"
-                  : cachedRealAvailable
-                    ? "พร้อมเดโม่ด้วย Sentinel-2 จริง"
-                    : "พบภาพล่าสุด"}
+                พบภาพล่าสุด
               </p>
-              <span className="as-pill text-[var(--as-satellite)]">
-                {demoAvailable
-                  ? "ข้อมูลจำลอง · ไม่ใช่ภาพจริง"
-                  : cachedRealAvailable
-                    ? "ข้อมูลจริง · เก็บไว้ล่วงหน้า"
-                    : "มีข้อมูลประกอบภาพล่าสุด"}
-              </span>
             </div>
             <div data-acquisition-facts className="grid gap-3 md:grid-cols-2">
               <Info
-                label={
-                  demoAvailable
-                    ? "วันที่ข้อมูลสาธิต"
-                    : cachedRealAvailable
-                      ? "วันที่ Sentinel-2 บันทึกข้อมูล"
-                      : "วันที่ดาวเทียมบันทึกภาพ"
-                }
+                label="ถ่ายเมื่อ"
                 value={formatThaiDate(result.acquisition.acquired_at)}
               />
               <Info
-                label={demoAvailable ? "ค่าปริมาณเมฆจำลอง" : "ปริมาณเมฆตามข้อมูลประกอบภาพ"}
+                label="เมฆในภาพ"
                 value={
                   result.acquisition.cloud_cover_percent === null
                     ? "ไม่มีข้อมูลเมฆ"
                     : `${result.acquisition.cloud_cover_percent.toFixed(1)}%`
                 }
               />
+              <Info label="ถ่ายโดย" value="ดาวเทียม Sentinel-2" />
               <Info
-                label="แหล่งข้อมูล"
-                value={
-                  demoAvailable
-                    ? "ข้อมูลสาธิต (ค่าจำลอง)"
-                    : cachedRealAvailable
-                      ? "Sentinel-2 Level-2A · ข้อมูลจริงที่เก็บไว้ล่วงหน้า"
-                      : "Sentinel-2 Level-2A"
-                }
-              />
-              <Info
-                label={offlineDemoAvailable ? "เวลาที่เตรียมข้อมูล" : "เวลาที่ค้นหา"}
+                label="ค้นหาเมื่อ"
                 value={formatThaiDate(result.searched_at)}
               />
             </div>
             <details className="text-sm text-[var(--as-ink-muted)]">
               <summary className="cursor-pointer font-semibold text-[var(--as-primary)]">
-                {demoAvailable ? "รหัสข้อมูลสาธิต" : cachedRealAvailable ? "รหัส Sentinel-2 ต้นทาง" : "รหัสภาพต้นทาง"}
+                รหัสภาพต้นทาง
               </summary>
               <p className="mt-1 break-all">{result.acquisition.item_id}</p>
             </details>
-            {demoAvailable ? (
-              <div className="border-t border-[var(--as-border)] pt-4">
-                <p className="font-semibold text-[var(--as-ink)]">
-                  ข้อมูลสาธิตนี้ใช้ค่าจำลองที่บันทึกไว้ในระบบ
-                </p>
-                <p className="mt-2 text-sm text-[var(--as-ink-muted)]">
-                  เปิดพื้นที่ทำงานของแปลงเพื่อดู NDVI และการเปรียบเทียบ ระบบจะไม่ขอภาพสีจริงหรือเรียกผู้ให้บริการดาวเทียมจากข้อมูลชุดนี้
-                </p>
-              </div>
-            ) : cachedRealAvailable ? (
-              <div className="border-t border-[var(--as-border)] pt-4">
-                <p className="font-semibold text-[var(--as-ink)]">
-                  ใช้ Sentinel-2 จริงและผล NDVI ที่คำนวณเก็บไว้ก่อนการสาธิต
-                </p>
-                <p className="mt-2 text-sm leading-6 text-[var(--as-ink-muted)]">
-                  เปิดพื้นที่ทำงานของแปลงเพื่อดูประวัติ NDVI และการเปรียบเทียบจาก cache
-                  โดยไม่เรียก CDSE ระหว่าง flow หลัก ส่วนขอบเขตนี้เป็นหน้าต่างวิเคราะห์
-                  ไม่ใช่ขอบเขตกรรมสิทธิ์หรือข้อมูลเจ้าของที่ดิน
-                </p>
-              </div>
-            ) : (
             <div className="border-t border-[var(--as-border)] pt-4">
               <div className="flex flex-wrap gap-3">
                 <Button
@@ -262,7 +238,6 @@ export function SatelliteStatusCard({
                 </section>
               ) : null}
             </div>
-            )}
           </div>
         ) : null}
         {!unavailable && result?.status === "no_data" ? (
@@ -327,6 +302,10 @@ function formatThaiDate(value: string): string {
     timeStyle: "short",
     timeZone: "Asia/Bangkok"
   }).format(new Date(value));
+}
+
+function formatThaiDay(value: string): string {
+  return new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeZone: "Asia/Bangkok" }).format(new Date(value));
 }
 
 function formatNdvi(value: number): string {

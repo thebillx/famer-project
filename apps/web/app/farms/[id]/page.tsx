@@ -501,19 +501,19 @@ export default function FarmDetailPage() {
         />
       ) : null}
       {!terminalAuth && identitySettled && farm.isPending ? (
-        <CenteredState label="กำลังเปิดพื้นที่ทำงานฟาร์ม..." />
+        <CenteredState label="กำลังเปิดแผนที่แปลง..." />
       ) : null}
       {!terminalAuth && identitySettled && farm.isError ? (
         <CenteredState
-          title="ไม่พบฟาร์มหรือคุณไม่มีสิทธิ์เข้าถึง"
-          label="เปิดจากรายการฟาร์มที่บัญชีนี้เข้าถึงได้ เพื่อรักษาบริบทพื้นที่ทำงาน"
+          title="ไม่พบแปลงหรือคุณไม่มีสิทธิ์เข้าถึง"
+          label="เปิดจากรายการแปลงที่บัญชีนี้เข้าถึงได้ เพื่อรักษาบริบทพื้นที่ทำงาน"
           href="/farms"
-          action="กลับไปรายการฟาร์ม"
+          action="กลับไปรายการแปลง"
         />
       ) : null}
       {!terminalAuth && identitySettled && farm.isSuccess ? (
         <div className={styles.workspace} data-has-inspector={selectedField ? "true" : "false"} data-browsing-field-list={browsingFieldList || undefined}>
-          <aside className={`${styles.rail} ${styles.scrollPane}`} aria-label="แปลงในฟาร์ม">
+          <aside className={`${styles.rail} ${styles.scrollPane}`} aria-label="แปลงทั้งหมด">
             <h1 className={styles.farmTitle}>{farm.data.name}</h1>
             <p className={styles.meta}>
               {fieldSearch.trim()
@@ -613,7 +613,7 @@ export default function FarmDetailPage() {
               <p className={styles.meta}>ไม่พบแปลงที่ตรงกับคำค้น</p>
             ) : null}
             {!fields.isPending && !fields.isError && !fields.data?.length ? (
-              <p className={styles.meta}>ยังไม่มีขอบเขตแปลงที่บันทึกไว้ในฟาร์มนี้</p>
+              <p className={styles.meta}>ยังไม่มีขอบเขตแปลงที่บันทึกไว้ในพื้นที่นี้</p>
             ) : null}
             {permission.canManage ? (
               <Link
@@ -624,7 +624,7 @@ export default function FarmDetailPage() {
                 {fields.data?.length ? "+ เพิ่มแปลง" : "+ เพิ่มแปลงแรก"}
               </Link>
             ) : null}
-            <Link href="/farms" className={styles.railBackLink}>← กลับรายการฟาร์ม</Link>
+            <Link href="/farms" className={styles.railBackLink}>← กลับรายการแปลง</Link>
             <label className={styles.opaqueOption} key={farm.data.id}>
               <input type="checkbox" /> ใช้พื้นทึบ
             </label>
@@ -634,13 +634,13 @@ export default function FarmDetailPage() {
             </details>
           </aside>
 
-          <section ref={mapPaneRef} className={styles.mapPane} aria-label="แผนที่ฟาร์มและแปลง">
+          <section ref={mapPaneRef} className={styles.mapPane} aria-label="แผนที่แปลง">
             {fields.isPending ? (
               <div className={styles.mapState} role="status">กำลังโหลดแปลงที่บันทึกไว้...</div>
             ) : fields.isError ? (
               <div className={styles.mapState} role="alert">
                 <strong>โหลดข้อมูลแปลงไม่สำเร็จ</strong>
-                <span>ยังไม่สามารถแสดงขอบเขตจริงของฟาร์มนี้ได้</span>
+                <span>ยังไม่สามารถแสดงขอบเขตจริงของแปลงได้</span>
               </div>
             ) : (
               <FarmOverviewMap
@@ -652,7 +652,7 @@ export default function FarmDetailPage() {
                 fieldAttention={inspectionOverview.isSuccess ? attentionByFieldId : undefined}
                 changeZones={changeZones.zones}
                 creditsHostRef={creditsHostRef}
-                emptyMessage={fields.data?.length ? undefined : "ยังไม่มีแปลงในฟาร์มนี้"}
+                emptyMessage={fields.data?.length ? undefined : "ยังไม่มีแปลงในพื้นที่นี้"}
                 emptyDetail={
                   fields.data?.length
                     ? undefined
@@ -747,28 +747,24 @@ export default function FarmDetailPage() {
                 </> : null}
                 <dl className={styles.metricList}>
                   <div className={styles.metricRow}>
-                    <dt>พื้นที่คำนวณโดยเซิร์ฟเวอร์</dt>
+                    <dt>ขนาดแปลง</dt>
                     <dd>
                       {selectedField.area_rai} ไร่ <small>{selectedField.area_sqm} ตร.ม.</small>
                     </dd>
                   </div>
-                  <div className={styles.metricRow}>
-                    <dt>ขอบเขต</dt>
-                    <dd>{selectedField.status === "active" ? "พร้อมใช้งาน" : "ไม่พร้อมใช้งาน"}</dd>
-                  </div>
+                  {selectedField.status === "active" ? null : (
+                    <div className={styles.metricRow}>
+                      <dt>ขอบเขต</dt>
+                      <dd>ไม่พร้อมใช้งาน</dd>
+                    </div>
+                  )}
                 </dl>
-                <div className={styles.rule} />
-                <p className={styles.eyebrow}>ข้อมูลภาพ</p>
                 <SatelliteStatusCard
                   className={styles.satelliteEvidence}
                   fieldId={selectedField.id}
                   identityId={identity.data.id}
                   onTerminalAuth={handleSatelliteTerminalAuth}
                 />
-                <div className={styles.rule} />
-                <p className={styles.meta}>
-                  ระบบจะแสดงเฉพาะข้อมูลภาพและผลคำนวณที่ API ยืนยันแล้ว ภาพดาวเทียมเพียงอย่างเดียวยังระบุสาเหตุไม่ได้
-                </p>
               </details>
             </aside>
           ) : null}

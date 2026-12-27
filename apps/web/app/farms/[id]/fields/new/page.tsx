@@ -53,7 +53,7 @@ export default function NewFieldPage() {
 
   const steps = (
     <nav aria-label="ขั้นตอนการเพิ่มพื้นที่" className="flex items-center gap-2.5 text-[0.8125rem] font-semibold text-[var(--as-ink-muted)]">
-      <span className="rounded-full bg-[#eef1ea] px-3 py-1">1 ข้อมูลฟาร์ม</span>
+      <span className="rounded-full bg-[#eef1ea] px-3 py-1">1 ชื่อพื้นที่</span>
       <span aria-hidden="true">→</span>
       <span className="rounded-full bg-[var(--as-primary)] px-3 py-1 text-white" aria-current="step">2 ขอบเขตแปลง</span>
     </nav>
@@ -64,7 +64,7 @@ export default function NewFieldPage() {
       <AppShell>
         <div className="mx-auto w-full max-w-[640px] space-y-5 px-5 py-8">
           <Link href={`/farms/${params.id}`} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--as-primary)]">
-            <span aria-hidden="true">←</span>กลับไปที่ฟาร์ม
+            <span aria-hidden="true">←</span>กลับไปที่แผนที่แปลง
           </Link>
           {steps}
           <h1 className="text-[2rem] font-bold leading-tight text-[var(--as-ink)]">เพิ่มแปลง</h1>
@@ -101,7 +101,7 @@ export default function NewFieldPage() {
               <div>
                 <h1 className="text-[1.45rem] font-bold leading-snug text-[var(--as-ink)]">เพิ่มแปลง</h1>
                 {farm.data ? (
-                  <p className="mt-1 break-words text-[0.8125rem] text-[var(--as-ink-muted)]">ในฟาร์ม {farm.data.name}</p>
+                  <p className="mt-1 break-words text-[0.8125rem] text-[var(--as-ink-muted)]">อยู่ใน {farm.data.name}</p>
                 ) : null}
               </div>
               <FormInput

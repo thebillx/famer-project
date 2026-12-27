@@ -125,7 +125,7 @@ test("public auth frame is Thai-first, sample-safe, and separate from app naviga
   await expect(page.getByRole("link", { name: "AgriScope Thailand หน้าหลัก" })).toHaveAttribute("href", "/");
   await expect(page.locator(".as-sidebar")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "ฟาร์ม", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "แปลง", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1, name: "สมัครสมาชิก", exact: true })).toBeVisible();
   await expect(authModeButton(page, "สมัครสมาชิก")).toHaveAttribute("aria-pressed", "true");
   await expect(authModeButton(page, "เข้าสู่ระบบ")).toHaveAttribute("aria-pressed", "false");
@@ -304,7 +304,7 @@ test("phone top bar keeps farms, account switch and sign-out reachable without a
   const nav = page.getByRole("navigation", { name: "เมนูพื้นที่ทำงาน" });
   await expect(nav).toBeVisible();
   await expect(page.locator(".as-menu-toggle, .as-sidebar")).toHaveCount(0);
-  const farmsLink = nav.getByRole("link", { name: "ฟาร์ม", exact: true });
+  const farmsLink = nav.getByRole("link", { name: "แปลง", exact: true });
   await expect(farmsLink).toHaveAttribute("aria-current", "page");
   for (const target of [
     farmsLink,
@@ -349,7 +349,7 @@ test("farms announces loading before the delayed collection resolves", async ({ 
   });
 
   await page.goto("/farms");
-  const loadingStatus = page.getByRole("status").filter({ hasText: "กำลังโหลดรายการฟาร์ม…" });
+  const loadingStatus = page.getByRole("status").filter({ hasText: "กำลังโหลดรายการแปลง…" });
   try {
     await expect(loadingStatus).toBeVisible();
     await expect(page.getByRole("link", { name: farm.name })).toHaveCount(0);
@@ -373,7 +373,7 @@ test("authenticated shell is Thai-first with one primary nav and a working skip 
   await expect(page.locator("main#main-content")).toHaveCount(1);
   await expect(page.getByRole("navigation")).toHaveCount(1);
   await expect(page.getByRole("navigation", { name: "เมนูพื้นที่ทำงาน" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "ฟาร์ม", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "แปลง", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("link", { name: /เข้าสู่ระบบ|สมัครสมาชิก/ })).toHaveCount(0);
   await expect(page.locator(".as-sidebar")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
@@ -387,7 +387,7 @@ test("reduced motion removes non-essential app transforms and transitions", asyn
   await page.route("http://localhost:8000/api/v1/farms", (route) => json(route, [farm]));
   await page.route(`http://localhost:8000/api/v1/farms/${farm.id}/inspection-overview`, (route) => json(route, []));
   await page.goto("/farms");
-  const card = page.getByRole("list", { name: "รายการฟาร์ม" }).getByRole("link", { name: new RegExp(`^เปิดฟาร์ม ${farm.name}`) });
+  const card = page.getByRole("list", { name: "รายการแปลง" }).getByRole("link", { name: new RegExp(`^เปิดดูแปลง ${farm.name}`) });
   await card.hover();
 
   const cardMotion = await card.evaluate((element) => {
@@ -423,14 +423,14 @@ test("farm smoke routes retain active navigation and loading, permission, and er
   await mockWorkspace(page, "viewer");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/farms");
-  await expect(page.getByText("ยังไม่มีฟาร์มที่เข้าถึงได้")).toBeVisible();
-  await expect(page.getByRole("link", { name: "สร้างฟาร์ม" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "ฟาร์ม", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
+  await expect(page.getByRole("link", { name: "สร้างแปลง" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "แปลง", exact: true })).toHaveAttribute("aria-current", "page");
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/farms/${farm.id}`);
   await expect(page.locator("main#main-content")).toHaveCount(1);
-  const farmsSection = page.getByRole("link", { name: "ฟาร์ม", exact: true });
+  const farmsSection = page.getByRole("link", { name: "แปลง", exact: true });
   await expect(farmsSection).toHaveAttribute("href", "/farms");
   await expect(farmsSection).toHaveAttribute("aria-current", "location");
   await expect(page.getByText("ยังไม่มีขอบเขตแปลงที่บันทึกไว้")).toBeVisible();
@@ -448,8 +448,8 @@ test("farm smoke routes retain active navigation and loading, permission, and er
     return json(route, []);
   });
   await page.goto("/farms");
-  await expect(page.getByRole("alert").filter({ hasText: "โหลดรายการฟาร์มไม่สำเร็จ" })).toBeVisible();
-  await expect(page.getByText("บริการรายการฟาร์มยังไม่พร้อมใช้งาน กรุณาลองใหม่อีกครั้ง")).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "โหลดรายการแปลงไม่สำเร็จ" })).toBeVisible();
+  await expect(page.getByText("บริการรายการแปลงยังไม่พร้อมใช้งาน กรุณาลองใหม่อีกครั้ง")).toBeVisible();
   await expect(page.getByText("Farm service unavailable")).toHaveCount(0);
   await expect(page.getByText("Ready", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Live", { exact: true })).toHaveCount(0);
