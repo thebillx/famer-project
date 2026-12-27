@@ -33,7 +33,7 @@ export function RecordSettings({
   remove,
   afterDeleteHref
 }: {
-  kind: "ฟาร์ม" | "แปลง";
+  kind: "พื้นที่" | "แปลง";
   record?: { organization_id: string; name: string; province?: string | null };
   loading: boolean;
   loadError: unknown;
@@ -150,7 +150,7 @@ export function RecordSettings({
           <div className="min-w-0">
             <h2 id="record-delete-heading" className="text-[0.9375rem] font-bold text-[#7a3f22]">ลบ{kind}</h2>
             <p className="mt-0.5 text-[0.8125rem] leading-5 text-[#7a5a48]">
-              {kind === "ฟาร์ม" ? "แปลงทั้งหมดในฟาร์มนี้จะหายไปด้วย " : ""}ลบแล้วกู้คืนในแอปไม่ได้
+              {kind === "พื้นที่" ? "แปลงทั้งหมดในพื้นที่นี้จะหายไปด้วย " : ""}ลบแล้วกู้คืนในแอปไม่ได้
             </p>
             {deleteRecord.isError ? <p role="alert" className="mt-2 text-sm font-semibold text-[var(--as-danger)]">ลบไม่สำเร็จ ลองอีกครั้ง</p> : null}
           </div>

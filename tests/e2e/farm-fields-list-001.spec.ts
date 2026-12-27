@@ -14,7 +14,7 @@ const organization = {
 const farm = {
   id: "00000000-0000-0000-0000-000000000020",
   organization_id: organization.id,
-  name: "ฟาร์มตัวอย่าง",
+  name: "แปลงตัวอย่าง",
   province: "เชียงใหม่",
   status: "active",
   created_at: "2026-08-01T00:00:00Z",
@@ -164,7 +164,7 @@ test("renders all fields in API order and one selection drives every field surfa
   await expect(third).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("แปลงที่เลือก").locator("..")).toContainText(fields[0].name);
   await page.getByLabel("รายละเอียดแปลงที่เลือก").getByText("ดูรายละเอียดเพิ่ม").click();
-  await expect(page.getByText("พื้นที่คำนวณโดยเซิร์ฟเวอร์").locator("..")).toContainText("0.75 ไร่");
+  await expect(page.getByText("ขนาดแปลง").locator("..")).toContainText("0.75 ไร่");
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-vertex-count", "3");
   await expect.poll(() => satelliteRequests).toContain(`/api/v1/fields/${fields[0].id}/satellite/latest`);
 
@@ -174,7 +174,7 @@ test("renders all fields in API order and one selection drives every field surfa
   await expect(page.getByText("แปลงที่เลือก").locator("..")).toContainText(fields[2].name);
   // The disclosure is keyed by field, so a newly selected field starts folded again.
   await page.getByLabel("รายละเอียดแปลงที่เลือก").getByText("ดูรายละเอียดเพิ่ม").click();
-  const selectedArea = page.getByText("พื้นที่คำนวณโดยเซิร์ฟเวอร์").locator("..").getByRole("definition");
+  const selectedArea = page.getByText("ขนาดแปลง").locator("..").getByRole("definition");
   await expect(selectedArea).toHaveText("2.50 ไร่ 4000 ตร.ม.");
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-vertex-count", "5");
   await expect.poll(() => satelliteRequests).toContain(`/api/v1/fields/${fields[2].id}/satellite/latest`);
@@ -280,7 +280,7 @@ test("permission pending and failure keep fields readable while create controls 
 test("farm failure is safe and remains distinct from field state", async ({ page }) => {
   await mockFarmDetail(page, { farmError: true, returnedFields: [] });
   await page.goto(`/farms/${farm.id}`);
-  await expect(page.getByRole("alert").filter({ hasText: "ไม่พบฟาร์มหรือคุณไม่มีสิทธิ์เข้าถึง" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "ไม่พบแปลงหรือคุณไม่มีสิทธิ์เข้าถึง" })).toBeVisible();
   await expect(page.getByText("private farm detail")).toHaveCount(0);
   await expect(page.getByText("ยังไม่มีขอบเขตแปลงที่บันทึกไว้")).toHaveCount(0);
 });

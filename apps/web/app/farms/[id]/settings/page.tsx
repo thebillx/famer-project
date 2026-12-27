@@ -17,12 +17,12 @@ export default function FarmSettingsPage() {
   return (
     <AppShell>
       <RecordSettings
-        kind="ฟาร์ม"
+        kind="พื้นที่"
         record={farm.data}
         loading={farm.isPending}
         loadError={farm.error}
         backHref={`/farms/${id}`}
-        backLabel="กลับไปที่ฟาร์ม"
+        backLabel="กลับไปที่แผนที่แปลง"
         withProvince
         save={(values: RecordValues) => apiFetch<Farm>(`/api/v1/farms/${id}`, { method: "PATCH", body: JSON.stringify(values) })}
         remove={() => apiFetch<void>(`/api/v1/farms/${id}`, { method: "DELETE" })}

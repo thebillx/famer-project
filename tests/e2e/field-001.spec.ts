@@ -20,8 +20,8 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
-  await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();
-  await page.getByLabel("ชื่อฟาร์ม").fill("North Farm");
+  await page.getByRole("link", { name: "สร้างแปลงแรก", exact: true }).click();
+  await page.getByLabel("ชื่อพื้นที่").fill("North Farm");
   await page.getByLabel("จังหวัด").fill("Chiang Mai");
   await page.getByRole("button", { name: "บันทึกและวาดแปลง" }).click();
   await expect(page).toHaveURL(/\/farms\/[^/]+\/fields\/new/);
@@ -61,7 +61,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   expect(bypassResult).toEqual({ status: 422, errorCode: "invalid_geometry", fieldCount: 0 });
 
   await expect(page.getByRole("heading", { level: 1, name: "เพิ่มแปลง", exact: true })).toBeVisible();
-  await expect(page.getByText("ในฟาร์ม North Farm", { exact: true })).toBeVisible();
+  await expect(page.getByText("อยู่ใน North Farm", { exact: true })).toBeVisible();
   const map = page.locator(".maplibregl-canvas");
   const mapContainer = page.getByLabel("Field map");
   const mapSurface = page.locator("[data-entry-mode]");
@@ -205,13 +205,13 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
 
   const fieldRow = page.getByRole("list", { name: "แปลงที่บันทึกไว้" }).getByRole("button", { name: /^แปลง 1/ });
   const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
-  const area = inspector.locator("dl > div").filter({ has: page.getByText("พื้นที่คำนวณโดยเซิร์ฟเวอร์", { exact: true }) }).locator("dd");
+  const area = inspector.locator("dl > div").filter({ has: page.getByText("ขนาดแปลง", { exact: true }) }).locator("dd");
   await fieldRow.click();
   await inspector.getByText("ดูรายละเอียดเพิ่ม").click();
   await expect(area).toHaveText(`${area_rai} ไร่ ${area_sqm} ตร.ม.`);
   await page.getByRole("button", { name: "ตรวจสอบภาพดาวเทียมล่าสุด" }).click();
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
-  await expect(page.getByText("Sentinel-2 Level-2A", { exact: true })).toBeVisible();
+  await expect(page.getByText("ดาวเทียม Sentinel-2", { exact: true })).toBeVisible();
   await expect(page.getByText("12.4%")).toBeVisible();
   await expect(page.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   expect(ndviRequests).toBe(0);
@@ -229,7 +229,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await inspector.getByText("ดูรายละเอียดเพิ่ม").click();
   await expect(area).toHaveText(`${area_rai} ไร่ ${area_sqm} ตร.ม.`);
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
-  await expect(page.getByText("Sentinel-2 Level-2A", { exact: true })).toBeVisible();
+  await expect(page.getByText("ดาวเทียม Sentinel-2", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "สรุป NDVI ของแปลง" })).toHaveCount(0);
   expect(ndviRequests).toBe(1);
@@ -249,8 +249,8 @@ test("field draft stays recoverable when the base map is unavailable", async ({ 
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
-  await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();
-  await page.getByLabel("ชื่อฟาร์ม").fill("Fallback Farm");
+  await page.getByRole("link", { name: "สร้างแปลงแรก", exact: true }).click();
+  await page.getByLabel("ชื่อพื้นที่").fill("Fallback Farm");
   await page.getByLabel("จังหวัด").fill("เชียงใหม่");
   await page.getByRole("button", { name: "บันทึกและวาดแปลง" }).click();
   await expect(page).toHaveURL(/\/farms\/[^/]+\/fields\/new/);
@@ -311,8 +311,8 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
-  await page.getByRole("link", { name: "สร้างฟาร์มแรก", exact: true }).click();
-  await page.getByLabel("ชื่อฟาร์ม").fill("Mobile Farm");
+  await page.getByRole("link", { name: "สร้างแปลงแรก", exact: true }).click();
+  await page.getByLabel("ชื่อพื้นที่").fill("Mobile Farm");
   await page.getByLabel("จังหวัด").fill("เชียงใหม่");
   await page.getByRole("button", { name: "บันทึกและวาดแปลง" }).click();
   await expect(page).toHaveURL(/\/farms\/[^/]+\/fields\/new/);

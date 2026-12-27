@@ -234,24 +234,22 @@
 .loading,
 .quality {
   left: 18px;
-  /* Above the required map attribution along the bottom edge. */
+  /* Above the map watermark along the bottom edge. */
   bottom: 52px;
 }
 
-/* On the field map, bottom notes also clear the map credits while they are open (the
-   map sets --map-credits-clearance from their measured height). */
 .canvas {
   --legend-bottom: 96px;
   --note-bottom: 52px;
 }
 
 .canvas > .legend {
-  bottom: max(var(--legend-bottom), calc(var(--map-credits-clearance, 0px) + 8px));
+  bottom: var(--legend-bottom);
 }
 
 .canvas > .loading,
 .canvas > .quality {
-  bottom: max(var(--note-bottom), calc(var(--map-credits-clearance, 0px) + 8px));
+  bottom: var(--note-bottom);
   max-width: min(420px, calc(100% - 36px));
   border: 1px solid rgba(246, 246, 239, 0.38);
   border-radius: 12px;
@@ -1384,7 +1382,9 @@ main:has(> .analysis) > details { grid-row: 2; }
 .analysis .changeLayerNotice strong { font-size: 13px; }
 .analysis .changeLayerNotice span { color: var(--agri-ink-muted, #4a5a50); }
 
-.analysis .legend { right: 14px; bottom: max(14px, calc(var(--map-credits-clearance, 0px) + 8px)); border-radius: 14px; }
+/* Above the map watermark: one line, or two lines on phones. */
+.analysis .legend { right: 14px; bottom: 28px; border-radius: 14px; }
+@media (max-width: 720px) { .analysis .legend { bottom: 46px; } }
 .analysis .legend span { color: var(--agri-ink-muted, #5b6a61); }
 
 .panelToggle {

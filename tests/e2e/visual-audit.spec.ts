@@ -253,9 +253,13 @@ function scanPage(): Issue[] {
     if (w > 3 && h > 3) issues.push({ kind: "overlay-overlap", detail: `${label(a)} × ${label(b)}` });
   }
 
-  // (b) The required map attribution must be the top element along its own centre line: whatever
-  // is drawn over it hides the credit, whatever its box or position says.
-  for (const credit of [...document.querySelectorAll(".maplibregl-ctrl-attrib")].filter(visible)) {
+  // (b) The required map credit (the watermark, and the full text when its disclosure is open) must be
+  // the top element along its own centre line: whatever is drawn over it hides the credit.
+  const watermarks = [...document.querySelectorAll<HTMLElement>("[data-map-watermark]")];
+  if (document.querySelector(".maplibregl-map") && !watermarks.some(visible)) issues.push({ kind: "watermark-missing", detail: "a map shows no credit" });
+  // The watermark lets taps through; elementFromPoint must still see it.
+  for (const mark of watermarks) mark.style.pointerEvents = "auto";
+  for (const credit of [...watermarks, ...document.querySelectorAll(".maplibregl-ctrl-attrib")].filter((el) => visible(el) && !excluded(el))) {
     // A credit below the fold would otherwise be skipped by elementFromPoint; centre it, where a reader would look.
     credit.scrollIntoView({ block: "center", inline: "nearest" });
     const box = credit.getBoundingClientRect();
@@ -413,10 +417,10 @@ const pages: AuditPage[] = [
     name: "farm settings",
     path: `/farms/${farm.id}/settings`,
     signedIn: true,
-    ready: async (page) => { await expect(page.getByRole("textbox", { name: "ชื่อฟาร์ม" })).toHaveValue(farm.name); },
+    ready: async (page) => { await expect(page.getByRole("textbox", { name: "ชื่อพื้นที่" })).toHaveValue(farm.name); },
     then: {
       name: "delete confirmation",
-      act: async (page) => { await page.getByRole("button", { name: "ลบฟาร์มนี้" }).click(); }
+      act: async (page) => { await page.getByRole("button", { name: "ลบพื้นที่นี้" }).click(); }
     }
   },
   {
@@ -495,7 +499,7 @@ test("[visual-audit] the scan itself reports every planted defect kind", async (
     plant("left:20px;top:200px;width:200px;height:40px", "ป้ายแรก");
     plant("left:60px;top:210px;width:200px;height:40px", "ป้ายที่ทับ");
     plant("left:0;top:400px;width:1600px;height:10px", "กว้างเกินจอ");
-    const credit = document.querySelector(".maplibregl-ctrl-attrib")!;
+    const credit = document.querySelector("[data-map-watermark]")!;
     credit.scrollIntoView({ block: "center", inline: "nearest" });
     const box = credit.getBoundingClientRect();
     plant(`position:fixed;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`, "บังเครดิต");

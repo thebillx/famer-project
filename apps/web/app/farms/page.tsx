@@ -32,13 +32,13 @@ function isTerminalAuthError(error: unknown): error is ApiError {
 function farmErrorCopy(error: unknown): { title: string; description: string } {
   if (!(error instanceof ApiError)) {
     return {
-      title: "โหลดรายการฟาร์มไม่สำเร็จ",
+      title: "โหลดรายการแปลงไม่สำเร็จ",
       description: "ไม่สามารถเชื่อมต่อบริการได้ กรุณาลองใหม่อีกครั้ง"
     };
   }
   if (error.status === 403) {
     return {
-      title: "บัญชีนี้ไม่มีสิทธิ์เปิดรายการฟาร์ม",
+      title: "บัญชีนี้ไม่มีสิทธิ์เปิดรายการแปลง",
       description: "ระบบไม่แสดงรายละเอียดของพื้นที่ทำงานที่บัญชีนี้เข้าถึงไม่ได้"
     };
   }
@@ -55,8 +55,8 @@ function farmErrorCopy(error: unknown): { title: string; description: string } {
     };
   }
   return {
-    title: "โหลดรายการฟาร์มไม่สำเร็จ",
-    description: "บริการรายการฟาร์มยังไม่พร้อมใช้งาน กรุณาลองใหม่อีกครั้ง"
+    title: "โหลดรายการแปลงไม่สำเร็จ",
+    description: "บริการรายการแปลงยังไม่พร้อมใช้งาน กรุณาลองใหม่อีกครั้ง"
   };
 }
 
@@ -93,8 +93,8 @@ function AddFieldAction({ farms }: { farms: Farm[] }) {
     <details className="relative">
       <summary className={buttonClassName({ size: "lg", className: "cursor-pointer list-none" })}>{label}</summary>
       <div className="absolute left-0 z-10 mt-2 max-h-80 w-72 max-w-[calc(100vw-2.5rem)] overflow-auto rounded-2xl bg-white p-2 shadow-[var(--as-shadow-lg)] ring-1 ring-[var(--as-border)] sm:left-auto sm:right-0">
-        <p className="px-3 py-2 text-sm text-[var(--as-ink-muted)]">เพิ่มแปลงในฟาร์มไหน</p>
-        <ul aria-label="เลือกฟาร์มที่จะเพิ่มแปลง">
+        <p className="px-3 py-2 text-sm text-[var(--as-ink-muted)]">เพิ่มแปลงในพื้นที่ไหน</p>
+        <ul aria-label="เลือกพื้นที่ที่จะเพิ่มแปลง">
           {farms.map((farm) => (
             <li key={farm.id}>
               <Link href={`/farms/${farm.id}/fields/new`} className="flex min-h-11 items-center break-words rounded-xl px-3 py-2 font-semibold text-[var(--as-ink)] hover:bg-[var(--as-surface-soft)]">
@@ -155,11 +155,11 @@ export default function FarmsPage() {
             <p className="mt-1.5 text-sm text-[var(--as-ink-muted)]" aria-live="polite">
               {farmData && farmData.length > 0 ? (
                 <>
-                  <span className="font-semibold text-[var(--as-ink)]">{farmData.length} ฟาร์ม</span>
+                  <span className="font-semibold text-[var(--as-ink)]">{farmData.length} พื้นที่</span>
                   {" · "}
                 </>
               ) : null}
-              เลือกฟาร์มเพื่อดูแปลงและภาพดาวเทียมล่าสุด
+              เลือกเพื่อดูแปลงและภาพดาวเทียมล่าสุด
             </p>
           </div>
           {!terminalAuth && manageableFarms.length > 0 ? (
@@ -190,7 +190,7 @@ export default function FarmsPage() {
         ) : null}
 
         {!terminalAuth && identitySettled && farms.isPending ? (
-          <LoadingBlock label="กำลังโหลดรายการฟาร์ม…" />
+          <LoadingBlock label="กำลังโหลดรายการแปลง…" />
         ) : null}
 
         {!terminalAuth && identitySettled && farms.isError && !hasFarms ? (
@@ -198,8 +198,8 @@ export default function FarmsPage() {
             role="alert"
             {...(hasResolvedFarmData
               ? {
-                  title: "ยังยืนยันไม่ได้ว่ารายการฟาร์มว่างอยู่",
-                  description: "การอัปเดตครั้งล่าสุดไม่สำเร็จ ระบบจึงไม่แสดงสถานะไม่มีฟาร์มจนกว่าจะตรวจสอบใหม่"
+                  title: "ยังยืนยันไม่ได้ว่ารายการแปลงว่างอยู่",
+                  description: "การอัปเดตครั้งล่าสุดไม่สำเร็จ ระบบจึงยังไม่บอกว่าไม่มีแปลงจนกว่าจะตรวจสอบใหม่"
                 }
               : farmErrorCopy(farms.error))}
             action={<button type="button" className={buttonClassName()} onClick={retryFarms}>ลองโหลดอีกครั้ง</button>}
@@ -223,21 +223,21 @@ export default function FarmsPage() {
             ) : null}
             {permissions.isPending || permissions.isFetching ? (
               <p role="status" className="rounded-[var(--as-radius-md)] border border-[var(--as-border)] bg-[var(--as-surface-soft)] p-4 text-[var(--as-ink-muted)]">
-                กำลังตรวจสอบสิทธิ์การสร้างฟาร์ม…
+                กำลังตรวจสอบสิทธิ์การสร้างแปลง…
               </p>
             ) : null}
             {permissions.isError ? (
               <StatePanel
                 role="alert"
-                title="ยังตรวจสอบสิทธิ์การสร้างฟาร์มไม่ได้"
-                description="ปุ่มสร้างฟาร์มจึงถูกปิดไว้เพื่อความปลอดภัย"
+                title="ยังตรวจสอบสิทธิ์การสร้างแปลงไม่ได้"
+                description="ปุ่มสร้างแปลงจึงถูกปิดไว้เพื่อความปลอดภัย"
                 action={<button type="button" className={buttonClassName({ variant: "secondary" })} onClick={retryPermissions}>ลองตรวจสอบสิทธิ์อีกครั้ง</button>}
               />
             ) : null}
             {!permissions.isPending && !permissions.isFetching && !permissions.isError && !canCreateFarm ? (
               <StatePanel
                 title="สิทธิ์สำหรับการดูข้อมูล"
-                description="คุณเปิดดูฟาร์มและแปลงได้ แต่การสร้างฟาร์มต้องใช้สิทธิ์ผู้จัดการแปลงขึ้นไป"
+                description="คุณเปิดดูแปลงได้ แต่การสร้างแปลงต้องใช้สิทธิ์ผู้จัดการแปลงขึ้นไป"
               />
             ) : null}
             <FarmCollection farms={farmData ?? []} organizationNames={permissions.organizationNames} userId={identity.data?.id} manageableOrganizationIds={permissions.manageableOrganizations.map((organization) => organization.id)} createHref={canCreateFarm ? "/farms/new" : undefined} />
@@ -247,7 +247,7 @@ export default function FarmsPage() {
         {!terminalAuth && identitySettled && !farms.isError && farmData?.length === 0 && (permissions.isPending || permissions.isFetching) ? (
           <StatePanel
             role="status"
-            title="กำลังตรวจสอบสิทธิ์การสร้างฟาร์ม…"
+            title="กำลังตรวจสอบสิทธิ์การสร้างแปลง…"
             description="ระบบจะแสดงทางเลือกที่เหมาะกับบทบาทของบัญชีหลังตรวจสอบสิทธิ์เสร็จ"
           />
         ) : null}
@@ -256,25 +256,25 @@ export default function FarmsPage() {
           permissions.isError ? (
             <StatePanel
               role="alert"
-              title="ยังตรวจสอบสิทธิ์การสร้างฟาร์มไม่ได้"
-              description="ปุ่มสร้างฟาร์มจึงถูกปิดไว้เพื่อความปลอดภัย"
+              title="ยังตรวจสอบสิทธิ์การสร้างแปลงไม่ได้"
+              description="ปุ่มสร้างแปลงจึงถูกปิดไว้เพื่อความปลอดภัย"
               action={<button type="button" className={buttonClassName({ variant: "secondary" })} onClick={retryPermissions}>ลองตรวจสอบสิทธิ์อีกครั้ง</button>}
             />
           ) : permissions.organizations.length === 0 ? (
             <StatePanel
               title="บัญชีนี้ยังไม่มีพื้นที่ทำงานขององค์กร"
-              description="เมื่อบัญชีได้รับสมาชิกภาพที่ใช้งานอยู่ รายการฟาร์มที่เข้าถึงได้จะแสดงที่นี่"
+              description="เมื่อบัญชีได้รับสมาชิกภาพที่ใช้งานอยู่ รายการแปลงที่เข้าถึงได้จะแสดงที่นี่"
             />
           ) : canCreateFarm ? (
             <StatePanel
-              title="ยังไม่มีฟาร์ม"
-              description="ตั้งชื่อฟาร์มแรก แล้วระบบจะพาไปเพิ่มขอบเขตแปลงในขั้นตอนถัดไป"
-              action={<Link href="/farms/new" className={buttonClassName()}>สร้างฟาร์มแรก</Link>}
+              title="ยังไม่มีแปลง"
+              description="ตั้งชื่อพื้นที่ แล้วระบบจะพาไปวาดขอบเขตแปลงในขั้นตอนถัดไป"
+              action={<Link href="/farms/new" className={buttonClassName()}>สร้างแปลงแรก</Link>}
             />
           ) : (
             <StatePanel
-              title="ยังไม่มีฟาร์มที่เข้าถึงได้"
-              description="บัญชีนี้ยังไม่มีรายการฟาร์มที่เปิดดูได้ในพื้นที่ทำงานปัจจุบัน"
+              title="ยังไม่มีแปลงที่เข้าถึงได้"
+              description="บัญชีนี้ยังไม่มีรายการแปลงที่เปิดดูได้ในพื้นที่ทำงานปัจจุบัน"
             />
           )
         ) : null}

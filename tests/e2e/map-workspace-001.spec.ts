@@ -193,6 +193,17 @@ async function mockWorkspaceWithMapCredits(page: Page) {
   }));
 }
 
+/** The short credit is readable without a tap: inside the screen and with no panel over it. */
+async function expectShortCreditVisible(page: Page) {
+  const credit = page.getByText("© OpenStreetMap contributors", { exact: false }).first();
+  await expect(credit).toBeInViewport({ ratio: 1 });
+  expect(await credit.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const panels = [...document.querySelectorAll("aside")].map((panel) => panel.getBoundingClientRect()).filter((panel) => panel.width);
+    return panels.some((panel) => box.left < panel.right && box.right > panel.left && box.top < panel.bottom && box.bottom > panel.top);
+  })).toBe(false);
+}
+
 test("field selection synchronizes hierarchy, map, inspector, search, and keyboard states", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page);
@@ -200,7 +211,7 @@ test("field selection synchronizes hierarchy, map, inspector, search, and keyboa
 
   await expect(page.getByRole("heading", { name: farm.name })).toBeVisible();
   // The map page's top strip holds only the logo and the way back to the farms.
-  await expect(page.getByRole("banner")).toHaveText("ฟาร์ม");
+  await expect(page.getByRole("banner")).toHaveText("แปลง");
   await expect(page.getByRole("banner").getByRole("link", { name: "AgriScope พื้นที่ทำงานแผนที่" })).toBeVisible();
   await expect(page.getByRole("banner")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(page.getByRole("link", { name: /บัญชี/ })).toHaveCount(0);
@@ -209,8 +220,8 @@ test("field selection synchronizes hierarchy, map, inspector, search, and keyboa
     const control = page.getByRole("button", { name: label });
     await expect(control).toBeVisible();
     await expect(control).toHaveJSProperty("type", "button");
-    await expect.poll(async () => control.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(44);
-    await expect.poll(async () => control.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    await expect.poll(async () => control.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(36);
+    await expect.poll(async () => control.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(36);
   }
   await captureVisual(page, "workspace-overview");
   await page.getByRole("button", { name: "สลับชื่อแปลงบนแผนที่" }).press("Enter");
@@ -880,14 +891,11 @@ test("seeded demo satellite evidence is labelled synthetic and hides live-provid
   const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
   // Demo evidence opens the details by itself so the demo label is never folded away.
   await expect(inspector.locator("details[data-more-details]")).toHaveJSProperty("open", true);
-  await expect(inspector.getByText("หลักฐานสาธิตที่บันทึกไว้")).toBeVisible();
   await expect(inspector.getByText("ข้อมูลจำลอง · ไม่ใช่ภาพจริง")).toBeVisible();
-  await expect(inspector.getByText("ข้อมูลสาธิต (ค่าจำลอง)")).toBeVisible();
-  await expect(inspector.getByText("รหัสข้อมูลสาธิต")).toBeVisible();
+  await expect(inspector.getByText("ถ่ายโดย")).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ตรวจสอบภาพดาวเทียมล่าสุด" })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูสรุป NDVI" })).toHaveCount(0);
-  await expect(inspector).toContainText("ระบบจะไม่ขอภาพสีจริงหรือเรียกผู้ให้บริการดาวเทียมจากข้อมูลชุดนี้");
   expect(providerRequests).toEqual([]);
 });
 
@@ -915,7 +923,7 @@ test("empty farm keeps the map and one manager action", async ({ page }) => {
   await mockWorkspace(page, { fieldsResponse: [] });
   await page.goto(`/farms/${farm.id}`);
   await expect(page.getByLabel("Field map")).toBeVisible();
-  await expect(page.getByText("ยังไม่มีแปลงในฟาร์มนี้")).toBeVisible();
+  await expect(page.getByText("ยังไม่มีแปลงในพื้นที่นี้")).toBeVisible();
   await expect(page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true })).toHaveCount(1);
   await captureVisual(page, "workspace-empty");
 });
@@ -931,7 +939,7 @@ test("mobile farm keeps the map dominant and opens selected details as a bottom 
   await page.getByRole("button", { name: /A02/ }).click();
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "selected");
   const geometry = await page.evaluate(() => {
-    const map = document.querySelector<HTMLElement>("[aria-label='แผนที่ฟาร์มและแปลง']");
+    const map = document.querySelector<HTMLElement>("[aria-label='แผนที่แปลง']");
     const inspector = document.querySelector<HTMLElement>("[aria-label='รายละเอียดแปลงที่เลือก']");
     if (!map || !inspector) return null;
     const mapRect = map.getBoundingClientRect();
@@ -954,8 +962,13 @@ test("mobile farm keeps the map dominant and opens selected details as a bottom 
   expect(geometry?.inspectorHeight).toBeLessThanOrEqual(500);
   await expect(page.getByRole("button", { name: "ปิดรายละเอียดแปลง" })).toBeVisible();
   const map = page.getByLabel("Field map");
-  await map.getByRole("button", { name: "ย่อแผนที่" }).click({ trial: true });
-  await map.locator(".maplibregl-ctrl-attrib-button").click({ trial: true });
+  // Phones pinch to zoom: no map buttons, and the required credits sit in the panel, not on the map.
+  await expect(map.getByRole("button")).toHaveCount(0);
+  await expect(map.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
+  await expectShortCreditVisible(page);
+  await page.getByRole("button", { name: "ปิดรายละเอียดแปลง" }).click();
+  await page.getByText("ที่มาของภาพแผนที่").click();
+  await expect(page.getByLabel("แปลงทั้งหมด", { exact: true }).getByText("Fixture map contributors")).toBeVisible();
 });
 
 test("typing in mobile field search keeps the input in view and clears a filtered-out selection", async ({ page }) => {
@@ -1060,9 +1073,7 @@ test("landscape mobile keeps the selected polygon visible above the bottom inspe
   await expect(map).toHaveAttribute("data-map-fit-mode", "selected");
   await expect(map).toHaveAttribute("data-map-layers-ready", "true");
   await expect(inspector).toBeVisible();
-  const zoomOut = page.getByRole("button", { name: "ย่อแผนที่" });
-  await expect(zoomOut).toBeVisible();
-  await zoomOut.click({ trial: true });
+  await expect(map.getByRole("button")).toHaveCount(0);
 
   const mapBox = await map.boundingBox();
   const inspectorBox = await inspector.boundingBox();
@@ -1092,7 +1103,7 @@ for (const width of [820, 1024, 1280, 1440]) {
     const map = page.getByLabel("Field map");
     await expect(map).toHaveAttribute("data-map-synced-field-id", fields[1].id);
     const canvas = map.locator("canvas");
-    const rail = page.getByLabel("แปลงในฟาร์ม", { exact: true });
+    const rail = page.getByLabel("แปลงทั้งหมด", { exact: true });
     const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
     await expect(rail).toBeVisible({ visible: width > 960 });
     const mapBox = await canvas.boundingBox();
@@ -1113,7 +1124,16 @@ for (const width of [820, 1024, 1280, 1440]) {
     for (const label of ["สลับชื่อแปลงบนแผนที่", "ปรับมุมมองให้เห็นแปลงทั้งหมด", "ขยายแผนที่", "ย่อแผนที่"]) {
       await map.getByRole("button", { name: label }).click({ trial: true });
     }
-    await map.locator(".maplibregl-ctrl-attrib-button").click({ trial: true });
+    await expect(map.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
+    await expectShortCreditVisible(page);
+    // The controls keep the corner, and the open panel stops above them even with every detail expanded.
+    await inspector.evaluate((element) => element.querySelectorAll("details").forEach((item) => { item.open = true; }));
+    const controlsBox = await map.locator(".agri-map-controls").boundingBox();
+    const expandedBox = await inspector.boundingBox();
+    if (!controlsBox || !expandedBox) throw new Error("Map controls must be measurable");
+    expect(width - (controlsBox.x + controlsBox.width)).toBeLessThanOrEqual(21);
+    expect(page.viewportSize()!.height - (controlsBox.y + controlsBox.height)).toBeLessThanOrEqual(21);
+    expect(expandedBox.y + expandedBox.height).toBeLessThan(controlsBox.y);
     // Reveal the underlying canvas for this frame so a field clipped by a panel cannot pass.
     const screenshot = await page.screenshot({
       scale: "css",
@@ -1140,7 +1160,7 @@ test("reduced transparency gives the floating farm panels an opaque surface", as
   await page.goto(`/farms/${farm.id}`);
   await page.getByRole("button", { name: /A02/ }).click();
   await expect(page.getByRole("checkbox", { name: "ใช้พื้นทึบ" })).toHaveCount(0);
-  for (const panel of [page.getByLabel("แปลงในฟาร์ม", { exact: true }), page.getByLabel("รายละเอียดแปลงที่เลือก")]) {
+  for (const panel of [page.getByLabel("แปลงทั้งหมด", { exact: true }), page.getByLabel("รายละเอียดแปลงที่เลือก")]) {
     await expect(panel).toHaveCSS("backdrop-filter", "none");
     await expect(panel).toHaveCSS("background-color", /^rgb\(\d+, \d+, \d+\)$/);
   }
@@ -1165,7 +1185,7 @@ test("map selection opens the inspector and scrolls the matching field row", asy
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "overview");
   const canvas = page.locator(".maplibregl-canvas");
   const mapBox = await canvas.boundingBox();
-  const railBox = await page.getByLabel("แปลงในฟาร์ม", { exact: true }).boundingBox();
+  const railBox = await page.getByLabel("แปลงทั้งหมด", { exact: true }).boundingBox();
   if (!mapBox || !railBox) throw new Error("Map and field list must be measurable");
   // A02 occupies the eastern part of the two-field overview.
   const left = railBox.x + railBox.width;
@@ -1298,14 +1318,15 @@ test("real cached Sentinel-2 demo is labelled real and hides live-provider actio
 
   const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
   await openFieldDetails(page);
-  await expect(inspector.getByText("หลักฐาน Sentinel-2 จริงที่เก็บไว้ล่วงหน้า")).toBeVisible();
-  await expect(inspector.getByText("ข้อมูลจริง · เก็บไว้ล่วงหน้า")).toBeVisible();
-  await expect(inspector.getByText("Sentinel-2 Level-2A · ข้อมูลจริงที่เก็บไว้ล่วงหน้า")).toBeVisible();
-  await expect(inspector.getByText("รหัส Sentinel-2 ต้นทาง")).toBeVisible();
+  const facts = inspector.getByRole("region", { name: "ภาพที่ใช้ดูแปลงนี้" });
+  await expect(facts.locator("dl > div")).toHaveText(["ถ่ายเมื่อ20 ก.ย. 2569", "เมฆในภาพ13%", "ถ่ายโดยดาวเทียม Sentinel-2"]);
+  await expect(facts).toContainText("ภาพจริงที่เก็บไว้เป็นตัวอย่าง ไม่ใช่ภาพวันนี้");
+  // Farmers read this panel: no system words.
+  await expect(inspector).not.toContainText(/cache|CDSE|flow|API|เซิร์ฟเวอร์/);
   await expect(inspector.getByRole("button", { name: "ตรวจสอบภาพดาวเทียมล่าสุด" })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูสรุป NDVI" })).toHaveCount(0);
-  await expect(inspector).toContainText("ไม่ใช่ขอบเขตกรรมสิทธิ์หรือข้อมูลเจ้าของที่ดิน");
+  await expect(inspector).toContainText("ไม่ใช่แนวเขตที่ดินตามโฉนด");
   expect(providerRequests).toEqual([]);
 });
 

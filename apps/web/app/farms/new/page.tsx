@@ -16,7 +16,7 @@ import type { Farm } from "../../../lib/types";
 
 const schema = z.object({
   organization_id: z.string().min(1),
-  name: z.string().min(1, "กรุณากรอกชื่อฟาร์ม"),
+  name: z.string().min(1, "กรุณากรอกชื่อพื้นที่"),
   province: z.string().optional()
 });
 
@@ -55,14 +55,14 @@ export default function NewFarmPage() {
     <AppShell>
       <div className="mx-auto w-full max-w-[560px] px-5 py-8">
         <nav aria-label="ขั้นตอนการเพิ่มพื้นที่" className="flex items-center gap-2.5 text-[0.8125rem] font-semibold text-[var(--as-ink-muted)]">
-          <span className="rounded-full bg-[var(--as-primary)] px-3 py-1 text-white" aria-current="step">1 ข้อมูลฟาร์ม</span>
+          <span className="rounded-full bg-[var(--as-primary)] px-3 py-1 text-white" aria-current="step">1 ชื่อพื้นที่</span>
           <span aria-hidden="true">→</span>
           <span className="rounded-full bg-[#eef1ea] px-3 py-1">2 ขอบเขตแปลง</span>
         </nav>
 
-        <h1 className="mt-4 text-[2rem] font-bold leading-tight text-[var(--as-ink)]">สร้างฟาร์ม</h1>
+        <h1 className="mt-4 text-[2rem] font-bold leading-tight text-[var(--as-ink)]">สร้างแปลงใหม่</h1>
         <p className="mt-1.5 text-sm text-[var(--as-ink-muted)]">
-          ตั้งชื่อพื้นที่ทำงาน แล้วไปวาดขอบเขตแปลงแรกต่อทันที
+          ตั้งชื่อพื้นที่ แล้วไปวาดขอบเขตแปลงต่อทันที
         </p>
 
         <Card className="mt-5 p-6 sm:p-7">
@@ -76,7 +76,7 @@ export default function NewFarmPage() {
           {!access.isLoading && !access.isError && access.manageableOrganizations.length === 0 ? (
             <EmptyState
               title="บัญชีนี้มีสิทธิ์ดูข้อมูลเท่านั้น"
-              description="ต้องมีสิทธิ์ผู้จัดการแปลงขึ้นไปจึงจะสร้างฟาร์มใหม่ได้"
+              description="ต้องมีสิทธิ์ผู้จัดการแปลงขึ้นไปจึงจะสร้างแปลงใหม่ได้"
             />
           ) : null}
 
@@ -97,7 +97,7 @@ export default function NewFarmPage() {
               </label>
 
               <FormInput
-                label="ชื่อฟาร์ม"
+                label="ชื่อพื้นที่"
                 placeholder="เช่น สวนเชียงใหม่"
                 error={form.formState.errors.name?.message}
                 {...form.register("name")}
@@ -105,18 +105,18 @@ export default function NewFarmPage() {
               <FormInput
                 label="จังหวัด"
                 placeholder="เช่น เชียงใหม่"
-                hint="ช่วยให้จำได้ว่าฟาร์มนี้อยู่ที่ไหน"
+                hint="ช่วยให้จำได้ว่าแปลงนี้อยู่ที่ไหน"
                 {...form.register("province")}
               />
 
               {createFarm.isError ? (
                 <p role="alert" className="rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] p-3 text-sm font-semibold text-[var(--as-danger)]">
-                  สร้างฟาร์มไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง
+                  สร้างแปลงไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง
                 </p>
               ) : null}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button type="submit" size="lg" isLoading={createFarm.isPending} loadingLabel="กำลังสร้างฟาร์ม…">
+                <Button type="submit" size="lg" isLoading={createFarm.isPending} loadingLabel="กำลังสร้างแปลง…">
                   บันทึกและวาดแปลง <span aria-hidden="true">→</span>
                 </Button>
                 <Link href="/farms" className={buttonClassName({ variant: "ghost", size: "lg" })}>

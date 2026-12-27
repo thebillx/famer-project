@@ -89,14 +89,14 @@ async function mockApi(page: Page, options: { role?: Role; missing?: boolean; fa
 test("farm card links to edit only for accounts that can manage", async ({ page }) => {
   await mockApi(page);
   await page.goto("/farms");
-  await expect(page.getByRole("link", { name: `แก้ไขฟาร์ม ${farm.name}` })).toHaveAttribute("href", `/farms/${farm.id}/settings`);
+  await expect(page.getByRole("link", { name: `แก้ไขพื้นที่ ${farm.name}` })).toHaveAttribute("href", `/farms/${farm.id}/settings`);
 });
 
 test("viewer sees no farm edit link and a view-only settings page", async ({ page }) => {
   await mockApi(page, { role: "viewer" });
   await page.goto("/farms");
   await expect(page.getByText(farm.name).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: /แก้ไขฟาร์ม/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /แก้ไขพื้นที่/ })).toHaveCount(0);
   await page.goto(`/farms/${farm.id}/settings`);
   await expect(page.getByRole("heading", { name: "บัญชีนี้ดูได้อย่างเดียว" })).toBeVisible();
   await expect(page.getByRole("button", { name: /บันทึก|ลบ/ })).toHaveCount(0);
@@ -105,7 +105,7 @@ test("viewer sees no farm edit link and a view-only settings page", async ({ pag
 test("rename a farm sends only the changed values and says saved", async ({ page }) => {
   const api = await mockApi(page);
   await page.goto(`/farms/${farm.id}/settings`);
-  const name = page.getByRole("textbox", { name: "ชื่อฟาร์ม" });
+  const name = page.getByRole("textbox", { name: "ชื่อพื้นที่" });
   await expect(name).toHaveValue(farm.name);
   const save = page.getByRole("button", { name: "บันทึก", exact: true });
   await expect(save).toBeDisabled();
@@ -117,14 +117,14 @@ test("rename a farm sends only the changed values and says saved", async ({ page
   await expect(save).toBeDisabled();
   // The form is not torn down by the refresh after saving: focus stays on the same button.
   await expect(save).toBeFocused();
-  await expect(page.getByText("กำลังเปิดข้อมูลฟาร์ม…")).toHaveCount(0);
+  await expect(page.getByText("กำลังเปิดข้อมูลพื้นที่…")).toHaveCount(0);
 });
 
 test("an empty farm name cannot be saved", async ({ page }) => {
   const api = await mockApi(page);
   await page.goto(`/farms/${farm.id}/settings`);
-  await page.getByRole("textbox", { name: "ชื่อฟาร์ม" }).fill("   ");
-  await expect(page.getByText("กรุณาตั้งชื่อฟาร์ม")).toBeVisible();
+  await page.getByRole("textbox", { name: "ชื่อพื้นที่" }).fill("   ");
+  await expect(page.getByText("กรุณาตั้งชื่อพื้นที่")).toBeVisible();
   await expect(page.getByRole("button", { name: "บันทึก", exact: true })).toBeDisabled();
   expect(api.sent).toEqual([]);
 });
@@ -132,11 +132,11 @@ test("an empty farm name cannot be saved", async ({ page }) => {
 test("deleting a farm asks once more, then returns to the farm list without it", async ({ page }) => {
   const api = await mockApi(page);
   await page.goto(`/farms/${farm.id}/settings`);
-  await page.getByRole("button", { name: "ลบฟาร์มนี้" }).click();
+  await page.getByRole("button", { name: "ลบพื้นที่นี้" }).click();
   await page.getByRole("button", { name: "ไม่ลบ" }).click();
   expect(api.sent).toEqual([]);
-  await page.getByRole("button", { name: "ลบฟาร์มนี้" }).click();
-  await page.getByRole("button", { name: "ยืนยันลบฟาร์ม" }).click();
+  await page.getByRole("button", { name: "ลบพื้นที่นี้" }).click();
+  await page.getByRole("button", { name: "ยืนยันลบพื้นที่" }).click();
   await expect(page).toHaveURL(/\/farms$/);
   await expect(page.getByText(farm.name)).toHaveCount(0);
   expect(api.sent).toEqual([{ method: "DELETE", path: `/api/v1/farms/${farm.id}`, body: null }]);
@@ -145,12 +145,12 @@ test("deleting a farm asks once more, then returns to the farm list without it",
 test("failed save and failed delete say so and keep the form", async ({ page }) => {
   await mockApi(page, { failWrites: true });
   await page.goto(`/farms/${farm.id}/settings`);
-  await page.getByRole("textbox", { name: "ชื่อฟาร์ม" }).fill("ชื่อใหม่");
+  await page.getByRole("textbox", { name: "ชื่อพื้นที่" }).fill("ชื่อใหม่");
   await page.getByRole("button", { name: "บันทึก", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "บันทึกไม่สำเร็จ ลองอีกครั้ง" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "ชื่อฟาร์ม" })).toHaveValue("ชื่อใหม่");
-  await page.getByRole("button", { name: "ลบฟาร์มนี้" }).click();
-  await page.getByRole("button", { name: "ยืนยันลบฟาร์ม" }).click();
+  await expect(page.getByRole("textbox", { name: "ชื่อพื้นที่" })).toHaveValue("ชื่อใหม่");
+  await page.getByRole("button", { name: "ลบพื้นที่นี้" }).click();
+  await page.getByRole("button", { name: "ยืนยันลบพื้นที่" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "ลบไม่สำเร็จ ลองอีกครั้ง" })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/farms/${farm.id}/settings$`));
 });
@@ -158,7 +158,7 @@ test("failed save and failed delete say so and keep the form", async ({ page }) 
 test("a missing farm says not found", async ({ page }) => {
   await mockApi(page, { missing: true });
   await page.goto(`/farms/${farm.id}/settings`);
-  await expect(page.getByRole("alert").filter({ hasText: "ไม่พบฟาร์มนี้" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "ไม่พบพื้นที่นี้" })).toBeVisible();
 });
 
 test("field page links to edit; renaming sends only the name; deleting returns to the farm", async ({ page }) => {

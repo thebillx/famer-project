@@ -2,9 +2,10 @@
 
 import maplibregl, { LngLatBounds, Map, Marker } from "maplibre-gl";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { mapStyle, startWithCreditsClosed } from "../lib/map-style";
+import { mapStyle } from "../lib/map-style";
 import type { GeoJsonPolygon } from "../lib/types";
 import { Button } from "./Button";
+import { MapCreditsDetails, MapWatermark, writeFullCredits } from "./MapCredits";
 import { FormInput } from "./Primitives";
 import draw from "./field-draw.module.css";
 
@@ -159,6 +160,7 @@ export function FieldMap({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<Map | null>(null);
+  const creditsHostRef = useRef<HTMLDivElement | null>(null);
   const markersRef = useRef<Marker[]>([]);
   const dragStateRef = useRef({ dragging: false, markerDragging: false });
   const entryModeRef = useRef<EntryMode>("map");
@@ -199,7 +201,7 @@ export function FieldMap({
         center: pointsRef.current[0] ?? THAILAND_CENTER,
         zoom: pointsRef.current.length ? 14 : THAILAND_ZOOM,
         maxBounds: editable ? THAILAND_BOUNDS : undefined,
-        attributionControl: { compact: true }
+        attributionControl: false
       });
     } catch {
       setMapLoaded(false);
@@ -208,7 +210,7 @@ export function FieldMap({
       return;
     }
     mapReadyRef.current = false;
-    startWithCreditsClosed(map);
+    const removeCredits = writeFullCredits(map, creditsHostRef.current);
     mapRef.current = map;
     const canvas = map.getCanvas();
     const handleContextLost = () => {
@@ -261,6 +263,7 @@ export function FieldMap({
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
       canvas.removeEventListener("webglcontextlost", handleContextLost);
+      removeCredits();
       map.remove();
       if (mapRef.current === map) mapRef.current = null;
     };
@@ -536,6 +539,7 @@ export function FieldMap({
           </div>
         </div>
 
+        {mapLoaded ? <MapWatermark /> : null}
         {!mapLoaded && !mapError ? (
           <div className="absolute bottom-4 left-4 rounded-[var(--as-radius-md)] bg-white px-3 py-2 text-sm font-semibold text-[var(--as-primary)] shadow-[var(--as-shadow-sm)]">
             กำลังโหลดแผนที่…
@@ -544,7 +548,7 @@ export function FieldMap({
         {mapError && fallbackPoints.length === 0 ? (
           <div
             role="alert"
-            className="absolute bottom-4 left-4 flex max-w-sm flex-wrap items-center gap-2 rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] px-3 py-2 text-sm font-semibold text-[var(--as-danger)] shadow-[var(--as-shadow-sm)]"
+            className="absolute bottom-8 left-4 flex max-w-sm flex-wrap items-center gap-2 rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] px-3 py-2 text-sm font-semibold text-[var(--as-danger)] shadow-[var(--as-shadow-sm)]"
           >
             <span>{mapError}</span>
             <button
@@ -560,13 +564,13 @@ export function FieldMap({
           <button
             type="button"
             onClick={locateMe}
-            className="absolute bottom-16 right-4 min-h-11 rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/92 px-4 text-sm font-bold text-[var(--as-primary)] shadow-[var(--as-shadow-sm)] backdrop-blur transition hover:bg-[var(--as-surface-soft)]"
+            className="absolute bottom-24 right-4 min-h-11 rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/92 px-4 text-sm font-bold text-[var(--as-primary)] shadow-[var(--as-shadow-sm)] backdrop-blur transition hover:bg-[var(--as-surface-soft)]"
           >
             ไปที่ตำแหน่งฉัน
           </button>
         ) : null}
         {locationStatus ? (
-          <div className="absolute bottom-28 right-4 max-w-xs rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/94 px-3 py-2 text-sm text-[var(--as-ink-muted)] shadow-[var(--as-shadow-sm)]">
+          <div className="absolute bottom-36 right-4 max-w-xs rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/94 px-3 py-2 text-sm text-[var(--as-ink-muted)] shadow-[var(--as-shadow-sm)]">
             {locationStatus}
           </div>
         ) : null}
@@ -690,6 +694,7 @@ export function FieldMap({
             </div>
             {editorAlerts}
             {entryMode === "coordinates" ? coordinateSection : null}
+            <MapCreditsDetails hostRef={creditsHostRef} />
           </div>
           {panel.bottom}
         </aside>
@@ -726,6 +731,7 @@ export function FieldMap({
       ) : null}
 
       {mapBox}
+      <MapCreditsDetails hostRef={creditsHostRef} />
 
       {editable ? (
         <div className="space-y-3">

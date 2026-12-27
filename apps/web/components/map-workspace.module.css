@@ -93,7 +93,6 @@
 
 .rail,
 .inspector,
-.mapContext,
 .mapPane :global(.agri-map-controls) {
   border: 1px solid var(--farm-glass-edge, #c8d3ce);
   background: var(--farm-glass, #eef3f0);
@@ -327,6 +326,9 @@
 .direction { font-size: 20px; }
 .inspectionSummary[data-inspection-status="NEEDS_INSPECTION"] .reading { color: var(--agri-semantic-clay); }
 
+.imageFacts { margin-top: 20px; }
+.imageFacts h3 { margin: 0; font-size: 16px; font-weight: 680; line-height: 1.4; }
+.imageFacts > p { margin: 8px 0 0; color: var(--agri-ink-muted); font-size: 13px; line-height: 1.55; }
 .inspector .satelliteEvidence {
   margin-top: 8px;
   padding: 0;
@@ -545,34 +547,6 @@
   accent-color: var(--agri-brand-olive);
 }
 
-.mapContext {
-  position: absolute;
-  top: var(--farm-gap);
-  left: var(--farm-gap);
-  z-index: 4;
-  display: grid;
-  gap: 2px;
-  max-width: min(360px, calc(100% - 100px));
-  border-radius: 16px;
-  color: var(--agri-ink-strong);
-  padding: 9px 12px;
-}
-
-.mapContext strong {
-  color: var(--agri-ink-strong);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-}
-
-.mapContext span {
-  color: var(--agri-ink-muted);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-.mapOverlayStack { display: contents; }
-
 .mapEmpty {
   position: absolute;
   top: 50%;
@@ -655,26 +629,26 @@
 }
 
 .mapPane :global(.agri-map-controls) {
-  display: grid;
+  display: flex;
   overflow: hidden;
-  border-radius: 17px;
+  border-radius: 14px;
 }
 
 .mapPane :global(.agri-map-controls button) {
   display: grid;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   place-items: center;
   border: 0;
-  border-bottom: 1px solid var(--agri-line-subtle);
+  border-right: 1px solid var(--agri-line-subtle);
   background: transparent;
   color: var(--agri-ink-strong);
-  font-size: 20px;
+  font-size: 16px;
   line-height: 1;
 }
 
 .mapPane :global(.agri-map-controls button:last-child) {
-  border-bottom: 0;
+  border-right: 0;
 }
 
 .mapPane :global(.agri-map-controls button:hover),
@@ -743,19 +717,13 @@
   font-weight: 650;
 }
 
-.mapPane :global(.maplibregl-ctrl-top-right) {
-  top: calc(var(--farm-header-bleed) + var(--farm-gap));
-  right: calc(var(--map-right) + var(--farm-gap));
-}
 .mapPane :global(.agri-map-controls) { margin: 0; }
-.mapPane :global(.maplibregl-ctrl-bottom-right) {
-  right: calc(var(--map-right) + var(--farm-gap));
-  bottom: var(--farm-gap);
-  max-width: calc(100% - var(--map-left) - var(--map-right) - var(--farm-gap) * 2);
-}
+/* The controls own the bottom-right corner; the field panel above always stops short of them. */
+.mapPane :global(.maplibregl-ctrl-bottom-right) { right: var(--farm-gap); bottom: var(--farm-gap); }
 .mapPane :global(.maplibregl-ctrl-bottom-left) { left: var(--map-left); }
 
 @media (min-width: 721px) {
+  .inspector.scrollPane { max-height: calc(100dvh - var(--farm-header-bleed) - 3 * var(--farm-gap) - 38px); }
   .rail { padding: 18px; }
   .railAddLink { margin-top: 6px; }
   .railBackLink { margin-top: 0; }
@@ -825,58 +793,10 @@
   /* Today first: with no field open, the answer card leads and the map follows. */
   .workspace[data-has-inspector="false"]:not([data-browsing-field-list="true"]) .mapPane { order: 1; min-height: 56svh; }
 
-  /* The context card sits at the top; map credits own the bottom edge on phones. */
-  .mapOverlayStack {
-    position: absolute;
-    top: 14px;
-    right: 68px;
-    left: 10px;
-    z-index: 4;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-    pointer-events: none;
-  }
-  .mapOverlayStack > * { position: static; max-width: 100%; pointer-events: auto; }
-  .mapOverlayStack > .mapContext { align-self: stretch; }
-
-  .mapContext {
-    top: 14px;
-    right: 68px;
-    left: 10px;
-    min-width: 0;
-    max-width: none;
-    padding: 8px 10px;
-  }
-
-  .mapPane :global(.maplibregl-ctrl-top-right) {
-    top: 8px;
-    right: 8px;
-  }
-
-  /* Keep map credits in the visible part of the map when the bottom sheet is open. */
-  .workspace[data-has-inspector="true"] .mapPane :global(.maplibregl-ctrl-bottom-right) {
-    top: 8px;
-    right: auto;
-    bottom: auto;
-    left: 8px;
-    max-width: calc(100% - 72px);
-  }
-
-  .page :global(.maplibregl-ctrl-attrib.maplibregl-compact) {
-    box-sizing: border-box;
-    min-height: 44px;
-    padding-right: 44px;
-    align-content: center;
-  }
-
-  .page :global(.maplibregl-ctrl-attrib-button) {
-    width: 44px;
-    height: 44px;
-    background-position: center;
-    background-repeat: no-repeat;
-  }
+  /* The open field sheet covers the bottom of the map. */
+  .workspace[data-has-inspector="true"] .mapViewport > .shortCredit { top: 6px; bottom: auto; }
+  /* Phones pinch to zoom; the map stays clear of buttons. */
+  .mapPane :global(.agri-map-controls) { display: none; }
 
   .notice {
     top: 47%;
@@ -887,16 +807,6 @@
     top: 14px;
     left: 8px;
     width: min(310px, calc(100% - 16px));
-  }
-}
-
-@media (max-width: 720px) and (max-height: 480px) and (orientation: landscape) {
-  .mapPane :global(.agri-map-controls) {
-    grid-template-columns: repeat(2, 44px);
-  }
-
-  .workspace[data-has-inspector="true"] .mapPane :global(.maplibregl-ctrl-bottom-right) {
-    max-width: calc(100% - 124px);
   }
 }
 
@@ -1024,7 +934,6 @@
     color: HighlightText;
   }
 
-  .mapContext,
   .mapPane :global(.maplibregl-ctrl-group),
   .mapPane :global(.agri-map-controls),
   .inspectorAction {
@@ -1040,8 +949,6 @@
     color: HighlightText;
   }
 
-  .mapContext strong,
-  .mapContext span,
   .mapPane :global(.agri-map-controls button) {
     color: CanvasText;
   }
@@ -1225,7 +1132,7 @@
     pointer-events: auto;
   }
 }
-/* Short labels such as "ฟาร์ม" still get a full 44px touch target. */
+/* Short labels such as "แปลง" still get a full 44px touch target. */
 .nav a { min-width: 44px; justify-content: center; }
 
 .appContent {
@@ -1257,6 +1164,8 @@
 /* The smallest phones have room for one account action: signing out also leads to the sign-in page. */
 @media (max-width: 360px) {
   .account[data-with-logout="true"] > a { display: none; }
+  .header:has(.account > a) { gap: 6px; padding-inline: 10px; }
+  .account:has(> a) { gap: 8px; padding-left: 0; border-left: 0; }
 }
 
 @media (forced-colors: active) {

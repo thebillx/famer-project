@@ -8,7 +8,7 @@ import { AgriScopeWordmark } from "./AgriScopeWordmark";
 
 function Brand({ compact = false, reverse = false }: { compact?: boolean; reverse?: boolean }) {
   return (
-    <Link className="as-app-brand" href="/farms" aria-label="AgriScope พื้นที่ทำงานฟาร์ม">
+    <Link className="as-app-brand" href="/farms" aria-label="AgriScope พื้นที่ทำงานแปลง">
       <AgriScopeWordmark reverse={reverse} />
       {compact ? null : <small className="as-brand-subtitle">THAILAND · FARM INTELLIGENCE</small>}
     </Link>
@@ -96,7 +96,7 @@ export function PageShell({ children }: { children: React.ReactNode }) {
             <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
               <path d="M4 20V9.5L12 4l8 5.5V20M8 20v-6h8v6M7 10h.01M17 10h.01" />
             </svg>
-            <span>ฟาร์ม</span>
+            <span>แปลง</span>
           </Link>
         </nav>
         <div className="as-sidebar-note">

@@ -52,7 +52,7 @@ export function MapWorkspaceShell({
   /** Offer sign-out in the top bar. */
   showLogout?: boolean;
   skipLabel?: string;
-  /** One extra page link beside ฟาร์ม, for example editing the open field. */
+  /** One extra page link beside แปลง, for example editing the open field. */
   navAction?: { href: string; label: string; ariaLabel?: string };
 }) {
   const pathname = usePathname();
@@ -64,7 +64,7 @@ export function MapWorkspaceShell({
           <AgriScopeWordmark />
         </Link>
         <nav className={styles.nav} aria-label="เมนูพื้นที่ทำงาน">
-          <Link href="/farms" aria-current={pathname === "/farms" ? "page" : "location"}>ฟาร์ม</Link>
+          <Link href="/farms" aria-current={pathname === "/farms" ? "page" : "location"}>แปลง</Link>
           {navAction ? <Link href={navAction.href} aria-label={navAction.ariaLabel}>{navAction.label}</Link> : null}
         </nav>
         {accountLabel === null ? null : (

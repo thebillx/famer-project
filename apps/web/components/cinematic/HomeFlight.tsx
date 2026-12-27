@@ -230,7 +230,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
           <div className={styles.endingCopy}>
             <div className={styles.credit}>ภาพจำลอง · แปลงนาริมคลอง</div>
             <h2 id="start-field-title" tabIndex={-1}>เริ่มติดตาม<br />แปลงของคุณ</h2>
-            <p>เพิ่มฟาร์ม วาดขอบแปลง แล้วดูความเปลี่ยนแปลงจากภาพดาวเทียม</p>
+            <p>วาดขอบแปลง แล้วดูความเปลี่ยนแปลงจากภาพดาวเทียม</p>
             <div className={styles.accountActions}>
               <a ref={signupTrigger} href="/login?mode=register" aria-haspopup="dialog" onClick={openSignup}>สมัครสมาชิก <span aria-hidden="true">→</span></a>
               <a href="/login?mode=login">เข้าสู่ระบบ</a>
@@ -250,7 +250,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
             onClick={dismissSignup}><span aria-hidden="true">×</span></button>
         </div>
         <div className={styles.dialogBody}>
-          <p className={styles.dialogIntro}>เมื่อสมัครแล้ว คุณจะเพิ่มฟาร์มและวาดขอบแปลงบนแผนที่ได้</p>
+          <p className={styles.dialogIntro}>เมื่อสมัครแล้ว คุณจะวาดขอบแปลงบนแผนที่ได้</p>
           {signupOpen && <RegistrationForm onPendingChange={setSubmitting} replaceOnSuccess />}
         </div>
       </dialog>

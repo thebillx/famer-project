@@ -192,7 +192,7 @@ test("a signed-in user can retry logout and the protected page hides its actions
     await expect.poll(() => logoutCalls).toBe(1);
   } finally { release(); }
   await expect(page.getByRole("alert").filter({ hasText: "ยังยืนยันการออกจากระบบไม่ได้" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "สร้างฟาร์มแรก" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "สร้างแปลงแรก" })).toBeVisible();
   await logout.click();
   await expect(page).toHaveURL(/\/login\?mode=login$/);
   await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ", exact: true })).toBeVisible();
@@ -201,5 +201,5 @@ test("a signed-in user can retry logout and the protected page hides its actions
   await page.goto("/farms");
   await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ" })).toBeVisible();
   await expect(logout).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "สร้างฟาร์มแรก" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "สร้างแปลงแรก" })).toHaveCount(0);
 });

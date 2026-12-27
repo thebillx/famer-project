@@ -970,8 +970,11 @@ test("[mocked-api] true-colour layer loads only on request, keeps its image, and
   await expect(photo).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("ภาพจริง 22 ส.ค. 2569", { exact: true })).toBeVisible();
   expect(calls.preview[after.observation_id]).toBe(1);
-  // The Copernicus credit stays on the map, behind its ⓘ button, not over the image.
-  await expect(map(page).locator(".maplibregl-ctrl-attrib")).toContainText("Contains modified Copernicus Sentinel data 2026");
+  // The credit is a watermark on the map, with no box or button; the full text is in the panel.
+  await expect(map(page).locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
+  await expect(page.locator('[aria-label="ภาพวิเคราะห์แปลง"] small', { hasText: "© OpenStreetMap contributors" })).toContainText("Contains modified Copernicus Sentinel data 2026");
+  await page.getByText("ที่มาของภาพแผนที่").click();
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("Contains modified Copernicus Sentinel data 2026");
 
   await page.getByRole("button", { name: "NDVI", exact: true }).click();
   await photo.click();
@@ -1096,14 +1099,12 @@ test("[mocked-api] field and observation response identity mismatches fail close
 /** Floating overlays on the field map must never sit on top of each other, at any width. */
 async function overlappingOverlays(page: import("@playwright/test").Page) {
   return page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').evaluate((canvas) => {
-    // The map itself is the base layer; of its contents only the open credits float over it.
-    const credits = canvas.querySelector(".maplibregl-ctrl-attrib");
+    // The map itself is the base layer; everything else, the credit watermark included, floats over it.
     const candidates = [...canvas.children].filter((el) => !el.classList.contains("maplibregl-map"));
-    if (credits) candidates.push(credits);
     const overlays = candidates.filter((el) => {
       const style = getComputedStyle(el);
       const box = el.getBoundingClientRect();
-      return (style.position === "absolute" || el === credits) && style.display !== "none" && box.width > 4 && box.height > 4
+      return style.position === "absolute" && style.display !== "none" && box.width > 4 && box.height > 4
         && (el as HTMLElement).innerText.trim().length > 0;
     });
     const hits: string[] = [];
@@ -1278,7 +1279,7 @@ test("[mocked-api] phones keep the result panel open and show no fold button", a
   await expect(page.getByRole("complementary", { name: "ผลของภาพที่เลือก" })).toBeVisible();
   await expect(page.getByRole("button", { name: "ขยายแผนที่ ›" })).toBeHidden();
   // The top bar stays one row and its last link ends inside the screen.
-  for (const width of [390, 375, 360]) {
+  for (const width of [390, 375, 360, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const header = await page.locator("header").first().evaluate((element) => element.getBoundingClientRect().height);
     expect(header, `top bar at ${width}px`).toBeLessThanOrEqual(64);
