@@ -39,6 +39,11 @@ export function mapStyle(): string | StyleSpecification {
   return process.env.NEXT_PUBLIC_MAP_STYLE_URL || SATELLITE_BASEMAP_STYLE;
 }
 
+/** The short credit that must be readable without a tap wherever the full credits are folded away. */
+export const SHORT_MAP_CREDIT = process.env.NEXT_PUBLIC_MAP_STYLE_URL
+  ? "© OpenStreetMap contributors"
+  : "© EOX · © OpenStreetMap contributors";
+
 /**
  * The licences need the credits on the map, not open over it. MapLibre opens a compact
  * credit when its text arrives and closes it on the first drag. The OpenStreetMap

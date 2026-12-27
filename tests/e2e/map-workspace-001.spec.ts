@@ -193,6 +193,17 @@ async function mockWorkspaceWithMapCredits(page: Page) {
   }));
 }
 
+/** The short credit is readable without a tap: inside the screen and with no panel over it. */
+async function expectShortCreditVisible(page: Page) {
+  const credit = page.getByText("© OpenStreetMap contributors", { exact: false }).first();
+  await expect(credit).toBeInViewport({ ratio: 1 });
+  expect(await credit.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const panels = [...document.querySelectorAll("aside")].map((panel) => panel.getBoundingClientRect()).filter((panel) => panel.width);
+    return panels.some((panel) => box.left < panel.right && box.right > panel.left && box.top < panel.bottom && box.bottom > panel.top);
+  })).toBe(false);
+}
+
 test("field selection synchronizes hierarchy, map, inspector, search, and keyboard states", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page);
@@ -954,8 +965,13 @@ test("mobile farm keeps the map dominant and opens selected details as a bottom 
   expect(geometry?.inspectorHeight).toBeLessThanOrEqual(500);
   await expect(page.getByRole("button", { name: "ปิดรายละเอียดแปลง" })).toBeVisible();
   const map = page.getByLabel("Field map");
-  await map.getByRole("button", { name: "ย่อแผนที่" }).click({ trial: true });
-  await map.locator(".maplibregl-ctrl-attrib-button").click({ trial: true });
+  // Phones pinch to zoom: no map buttons, and the required credits sit in the panel, not on the map.
+  await expect(map.getByRole("button")).toHaveCount(0);
+  await expect(map.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
+  await expectShortCreditVisible(page);
+  await page.getByRole("button", { name: "ปิดรายละเอียดแปลง" }).click();
+  await page.getByText("ที่มาของภาพแผนที่").click();
+  await expect(page.getByLabel("แปลงในฟาร์ม", { exact: true }).getByText("Fixture map contributors")).toBeVisible();
 });
 
 test("typing in mobile field search keeps the input in view and clears a filtered-out selection", async ({ page }) => {
@@ -1060,9 +1076,7 @@ test("landscape mobile keeps the selected polygon visible above the bottom inspe
   await expect(map).toHaveAttribute("data-map-fit-mode", "selected");
   await expect(map).toHaveAttribute("data-map-layers-ready", "true");
   await expect(inspector).toBeVisible();
-  const zoomOut = page.getByRole("button", { name: "ย่อแผนที่" });
-  await expect(zoomOut).toBeVisible();
-  await zoomOut.click({ trial: true });
+  await expect(map.getByRole("button")).toHaveCount(0);
 
   const mapBox = await map.boundingBox();
   const inspectorBox = await inspector.boundingBox();
@@ -1113,7 +1127,16 @@ for (const width of [820, 1024, 1280, 1440]) {
     for (const label of ["สลับชื่อแปลงบนแผนที่", "ปรับมุมมองให้เห็นแปลงทั้งหมด", "ขยายแผนที่", "ย่อแผนที่"]) {
       await map.getByRole("button", { name: label }).click({ trial: true });
     }
-    await map.locator(".maplibregl-ctrl-attrib-button").click({ trial: true });
+    await expect(map.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
+    await expectShortCreditVisible(page);
+    // The controls keep the corner, and the open panel stops above them even with every detail expanded.
+    await inspector.evaluate((element) => element.querySelectorAll("details").forEach((item) => { item.open = true; }));
+    const controlsBox = await map.locator(".agri-map-controls").boundingBox();
+    const expandedBox = await inspector.boundingBox();
+    if (!controlsBox || !expandedBox) throw new Error("Map controls must be measurable");
+    expect(width - (controlsBox.x + controlsBox.width)).toBeLessThanOrEqual(21);
+    expect(page.viewportSize()!.height - (controlsBox.y + controlsBox.height)).toBeLessThanOrEqual(21);
+    expect(expandedBox.y + expandedBox.height).toBeLessThan(controlsBox.y);
     // Reveal the underlying canvas for this frame so a field clipped by a panel cannot pass.
     const screenshot = await page.screenshot({
       scale: "css",

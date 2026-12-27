@@ -171,6 +171,8 @@ export default function FarmDetailPage() {
   const [satelliteTerminalAuth, setSatelliteTerminalAuth] = useState(false);
   const [fieldSearch, setFieldSearch] = useState("");
   const [browsingFieldList, setBrowsingFieldList] = useState(false);
+  // A ref, not state: a render after an expired session clears its queries would bring the farm back.
+  const creditsHostRef = useRef<HTMLDivElement | null>(null);
   const mapPaneRef = useRef<HTMLElement>(null);
   const fieldRowRefs = useRef<Record<string, HTMLLIElement | null>>({});
 
@@ -626,6 +628,10 @@ export default function FarmDetailPage() {
             <label className={styles.opaqueOption} key={farm.data.id}>
               <input type="checkbox" /> ใช้พื้นทึบ
             </label>
+            <details className={styles.mapCredits}>
+              <summary>ที่มาของภาพแผนที่</summary>
+              <div ref={creditsHostRef} />
+            </details>
           </aside>
 
           <section ref={mapPaneRef} className={styles.mapPane} aria-label="แผนที่ฟาร์มและแปลง">
@@ -645,14 +651,7 @@ export default function FarmDetailPage() {
                 visibleFieldIds={filteredFieldIds}
                 fieldAttention={inspectionOverview.isSuccess ? attentionByFieldId : undefined}
                 changeZones={changeZones.zones}
-                contextLabel={selectedField ? undefined : farm.data.name}
-                contextDetail={
-                  selectedField
-                    ? undefined
-                    : fieldSearch.trim()
-                      ? `${visibleFields.length} จาก ${fields.data?.length ?? 0} แปลง`
-                      : `${fields.data?.length ?? 0} แปลง`
-                }
+                creditsHostRef={creditsHostRef}
                 emptyMessage={fields.data?.length ? undefined : "ยังไม่มีแปลงในฟาร์มนี้"}
                 emptyDetail={
                   fields.data?.length

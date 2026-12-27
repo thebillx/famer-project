@@ -7,9 +7,9 @@ import maplibregl, {
   type Map,
   type StyleSpecification
 } from "maplibre-gl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { friendlyRai, interiorPoint, lowestPoint, wholeFieldExtent, type FieldAttention } from "../lib/fieldAttention";
-import { mapStyle, startWithCreditsClosed } from "../lib/map-style";
+import { SHORT_MAP_CREDIT, mapStyle } from "../lib/map-style";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
 
 /** Server-measured area inside a field where NDVI fell by at least the change threshold. */
@@ -34,8 +34,7 @@ export function FarmOverviewMap({
   visibleFieldIds = null,
   fieldAttention,
   changeZones = EMPTY_CHANGE_ZONES,
-  contextLabel,
-  contextDetail,
+  creditsHostRef,
   emptyMessage,
   emptyDetail
 }: {
@@ -46,8 +45,8 @@ export function FarmOverviewMap({
   visibleFieldIds?: string[] | null;
   fieldAttention?: Record<string, FieldAttention>;
   changeZones?: ChangeZone[];
-  contextLabel?: string;
-  contextDetail?: string;
+  /** Where the full map credits are written; the map itself shows only the short credit. */
+  creditsHostRef: RefObject<HTMLElement | null>;
   emptyMessage?: string;
   emptyDetail?: string;
 }) {
@@ -70,7 +69,6 @@ export function FarmOverviewMap({
   const selected = fields.find((field) => field.id === selectedFieldId) ?? null;
   const priorityFieldCount = fields.filter((field) => fieldAttention?.[field.id] === "attention").length;
   const selectedIsPriority = selected ? fieldAttention?.[selected.id] === "attention" : false;
-  const contextShown = Boolean(contextLabel);
   const selectedVertexCount = selected
     ? Math.max(0, (selected.geometry.coordinates[0]?.length ?? 1) - 1)
     : 0;
@@ -98,12 +96,12 @@ export function FarmOverviewMap({
       style: styleUrl,
       center: firstPoint ? [firstPoint[0], firstPoint[1]] : [100.5232, 13.7367],
       zoom: firstPoint ? 14 : 5.4,
-      attributionControl: { compact: true }
+      attributionControl: false
     });
     map.addControl(new FieldWorkspaceControl(() => {
       cameraTargetRef.current = null;
       fitFields(map, fieldsRef.current, null);
-    }), "top-right");
+    }), "bottom-right");
     map.on("load", () => {
       map.resize();
       quietBasemap(map);
@@ -152,7 +150,6 @@ export function FarmOverviewMap({
         }
       }
     });
-    startWithCreditsClosed(map);
     mapRef.current = map;
     return () => {
       map.remove();
@@ -161,6 +158,16 @@ export function FarmOverviewMap({
       cameraFitKeyRef.current = null;
     };
   }, [styleUrl]);
+
+  // The full imagery credits, written by MapLibre from the live style; the short one stays on the map.
+  useEffect(() => {
+    const map = mapRef.current;
+    const creditsHost = creditsHostRef.current;
+    if (!map || !creditsHost) return;
+    const credits = new maplibregl.AttributionControl({ compact: false });
+    creditsHost.append(credits.onAdd(map));
+    return () => credits.onRemove();
+  }, [creditsHostRef, styleUrl]);
 
   // Zone pins are DOM markers: rounded, readable on any basemap, and independent of map glyphs.
   useEffect(() => {
@@ -231,15 +238,13 @@ export function FarmOverviewMap({
     observer.observe(map.getContainer());
     observer.observe(viewport);
     if (inspector) observer.observe(inspector);
-    // Overlays change the clear area for the camera when they appear, wrap, or hide.
-    viewport.querySelectorAll(`.${styles.mapContext}`).forEach((overlay) => observer.observe(overlay));
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       observer.disconnect();
       window.removeEventListener("scroll", onScroll);
       window.cancelAnimationFrame(frame);
     };
-  }, [contextShown, selectedFieldId, styleUrl]);
+  }, [selectedFieldId, styleUrl]);
 
   return (
     <>
@@ -258,20 +263,13 @@ export function FarmOverviewMap({
         data-selected-field-priority={selected ? String(selectedIsPriority) : undefined}
       />
       <div ref={viewportRef} className={styles.mapViewport}>
-        <div className={styles.mapOverlayStack}>
-          {contextLabel ? (
-            <div className={styles.mapContext} aria-label="บริบทพื้นที่บนแผนที่">
-              <strong>{contextLabel}</strong>
-              {contextDetail ? <span>{contextDetail}</span> : null}
-            </div>
-          ) : null}
-        </div>
         {loaded && !error && fields.length === 0 && emptyMessage ? (
           <div className={styles.mapEmpty} role="status">
             <strong>{emptyMessage}</strong>
             {emptyDetail ? <span>{emptyDetail}</span> : null}
           </div>
         ) : null}
+        {loaded && !error ? <small className={styles.shortCredit}>{SHORT_MAP_CREDIT}</small> : null}
         {!loaded && !error ? <div className={styles.loading} role="status">กำลังโหลดแผนที่...</div> : null}
         {error ? (
           <div className={`${styles.notice} ${fallbackStyleUsed ? styles.noticeCompact : ""}`} role="alert">
@@ -716,28 +714,16 @@ function fitFields(map: Map, fields: FieldBoundary[], selectedFieldId: string | 
   const controls = container.querySelector(".agri-map-controls")?.getBoundingClientRect();
   const marginX = Math.min(76, frame.width * .1);
   const marginY = Math.min(84, visibleHeight * .12);
-  // Keep fields clear of the context card, whichever edge it occupies.
-  let topSpace = 0;
-  let bottomSpace = 0;
-  viewport.querySelectorAll(`.${styles.mapContext}`).forEach((overlay) => {
-    const box = overlay.getBoundingClientRect();
-    if (!box.height || box.bottom <= top || box.top >= bottom) return;
-    if (box.top + box.height / 2 < top + visibleHeight / 2) topSpace = Math.max(topSpace, box.bottom - top + 8);
-    else bottomSpace = Math.max(bottomSpace, bottom - box.top + 8);
-  });
-  // The selected mobile sheet moves attribution to the top left; without a sheet it sits along the bottom.
-  const credits = compact ? container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect() : null;
-  const creditSpace = sheet?.height && credits?.height ? credits.bottom - top + 4 : 0;
-  if (compact && !sheet?.height && credits?.height) bottomSpace = Math.max(bottomSpace, bottom - credits.top);
+  // Clear the corner controls when they stand in this frame: not on phones, nor under an open field panel.
+  const controlsSpace = controls?.width && controls.left < frame.right ? bottom - controls.top + 8 : 0;
   // Two lines of field name hang under the lowest field on every screen.
-  bottomSpace += 44;
-  const rightSpace = controls ? frame.right - controls.left + 8 : 0;
+  const bottomSpace = 44 + controlsSpace;
   // Persistent padding makes zoom buttons and keyboard zoom use the same visible center.
   map.setPadding({
-    top: Math.round(top - rect.top + Math.min(visibleHeight * .45, Math.max(marginY, topSpace, creditSpace))),
+    top: Math.round(top - rect.top + Math.min(visibleHeight * .45, marginY)),
     bottom: Math.round(rect.bottom - bottom + Math.min(visibleHeight * .45, Math.max(marginY, bottomSpace))),
     left: Math.round(frame.left - rect.left + marginX),
-    right: Math.round(rect.right - frame.right + Math.min(frame.width * .45, Math.max(marginX, rightSpace)))
+    right: Math.round(rect.right - frame.right + marginX)
   });
 
   const points = candidates.flatMap((field) => field.geometry.coordinates[0] ?? []);

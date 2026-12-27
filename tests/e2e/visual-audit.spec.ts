@@ -496,6 +496,8 @@ test("[visual-audit] the scan itself reports every planted defect kind", async (
     plant("left:60px;top:210px;width:200px;height:40px", "ป้ายที่ทับ");
     plant("left:0;top:400px;width:1600px;height:10px", "กว้างเกินจอ");
     const credit = document.querySelector(".maplibregl-ctrl-attrib")!;
+    // The farm page keeps its credits in a closed disclosure.
+    credit.parentElement?.closest("details")?.setAttribute("open", "");
     credit.scrollIntoView({ block: "center", inline: "nearest" });
     const box = credit.getBoundingClientRect();
     plant(`position:fixed;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`, "บังเครดิต");

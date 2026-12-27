@@ -1278,7 +1278,7 @@ test("[mocked-api] phones keep the result panel open and show no fold button", a
   await expect(page.getByRole("complementary", { name: "ผลของภาพที่เลือก" })).toBeVisible();
   await expect(page.getByRole("button", { name: "ขยายแผนที่ ›" })).toBeHidden();
   // The top bar stays one row and its last link ends inside the screen.
-  for (const width of [390, 375, 360]) {
+  for (const width of [390, 375, 360, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const header = await page.locator("header").first().evaluate((element) => element.getBoundingClientRect().height);
     expect(header, `top bar at ${width}px`).toBeLessThanOrEqual(64);
