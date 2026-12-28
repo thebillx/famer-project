@@ -466,6 +466,10 @@ test("leaving while the ground's shaders are still compiling raises no page erro
   page.on("pageerror", error => errors.push(error.message));
   await page.goto("/");
   await live(page);
+  // Without this extension the driver compiles in one step, so there is no wait to leave during.
+  const compilesInBackground = await page.evaluate(() =>
+    document.createElement("canvas").getContext("webgl2")?.getExtension("KHR_parallel_shader_compile") != null);
+  test.skip(!compilesInBackground, "this WebGL driver has no background shader compile to interrupt");
   await page.evaluate(() => { (window as unknown as { holdCompile: boolean }).holdCompile = true; });
   await page.keyboard.press("PageDown");
   await expect.poll(() => page.evaluate(() => (window as unknown as { heldCompiles: number }).heldCompiles)).toBeGreaterThan(0);
