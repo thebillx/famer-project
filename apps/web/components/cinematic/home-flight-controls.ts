@@ -82,6 +82,10 @@ export function bindHomeFlight(
   let pageGlide: ReturnType<typeof scrollGlide> | undefined;
   let appliedPixels = 0;
   let lastReplayY = 0;
+  let glideMovedAt = -Infinity;
+  let glidePeakY = 0;
+  let returnTop: number | undefined;
+  let returnTimer = 0;
   let failed = false;
   let scene: HomeScene | undefined;
   let loading: AbortController | undefined;
@@ -110,7 +114,36 @@ export function bindHomeFlight(
     onProgress(progress);
   }
 
+  function cancelReturn() {
+    returnTop = undefined;
+    window.clearTimeout(returnTimer);
+  }
+
+  // The browser can start scrolling back before this page hears the wheel. A last
+  // glide step then lands on top of that scroll and leaves it just short of the
+  // top. Once the scroll is still, finish a return that was meant to reach it.
+  function settleReturn() {
+    window.clearTimeout(returnTimer);
+    returnTimer = window.setTimeout(() => {
+      const reachesTop = returnTop !== undefined && returnTop <= 0;
+      returnTop = undefined;
+      if (reachesTop && window.scrollY > 0 && !modalOpen() && canAnimate()) window.scrollTo({ top: 0, behavior: "smooth" });
+    }, 200);
+  }
+
+  function noteReturn(event: WheelEvent) {
+    if (event.deltaY > 0) { cancelReturn(); return; }
+    if (!event.deltaY || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    if (returnTop === undefined) {
+      if (performance.now() - glideMovedAt > 500) return;
+      returnTop = Math.max(glidePeakY, window.scrollY);
+    }
+    returnTop += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? section.clientHeight : 1);
+    settleReturn();
+  }
+
   function resetFlightInput() {
+    cancelReturn();
     glide = undefined;
     loadingInput = undefined;
     groundTarget = undefined;
@@ -223,7 +256,7 @@ export function bindHomeFlight(
       if (section.dataset.chapter === "landed" && invitation?.getClientRects().length) {
         pageGlide = scrollGlide(0, Math.round(overflow));
         appliedPixels = 0;
-        lastReplayY = window.scrollY;
+        lastReplayY = glidePeakY = window.scrollY;
         overflow = 0;
       }
     }
@@ -231,7 +264,10 @@ export function bindHomeFlight(
     if (pageGlide && window.scrollY < lastReplayY - 1) pageGlide = undefined;
     if (pageGlide) {
       const pixels = Math.round(pageGlide.at(time));
-      if (pixels !== appliedPixels) scrollDocument(pixels - appliedPixels);
+      if (pixels !== appliedPixels) {
+        scrollDocument(pixels - appliedPixels);
+        glideMovedAt = performance.now();
+      }
       appliedPixels = pixels;
       lastReplayY = window.scrollY;
       if (pixels === pageGlide.to) pageGlide = undefined;
@@ -302,6 +338,8 @@ export function bindHomeFlight(
   }
 
   function onScroll() {
+    glidePeakY = Math.max(glidePeakY, window.scrollY);
+    if (returnTop !== undefined) settleReturn();
     if (modalOpen()) return;
     // The first pixel of the handoff is already forward travel.
     if (window.scrollY <= 0) {
@@ -505,12 +543,16 @@ export function bindHomeFlight(
   // A deliberate reversal anywhere on the page interrupts the residual handoff.
   window.addEventListener("wheel", event => {
     if (event.deltaY < 0) pageGlide = undefined;
+    noteReturn(event);
   }, { signal, passive: true, capture: true });
   window.addEventListener("pointerdown", event => {
     if (event.pointerType === "mouse" || (event.target instanceof Element && event.target.closest("a,button,summary"))) {
       pageGlide = undefined;
     }
   }, { signal, passive: true });
+  for (const input of ["pointerdown", "touchstart", "keydown", "popstate", "hashchange"]) {
+    window.addEventListener(input, cancelReturn, { signal, passive: true, capture: true });
+  }
   section.addEventListener("wheel", onWheel, { signal, passive: false });
   section.addEventListener("touchstart", startTouch, { signal, passive: true });
   section.addEventListener("touchmove", moveTouch, { signal, passive: false });
@@ -554,6 +596,7 @@ export function bindHomeFlight(
 
   return () => {
     events.abort();
+    cancelReturn();
     window.cancelAnimationFrame(fragmentFrame);
     stopScene();
   };

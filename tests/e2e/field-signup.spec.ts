@@ -142,6 +142,33 @@ test("Back dismisses signup, Forward opens a fresh form, and explicit close cons
   await expect(page).toHaveURL(/#results$/);
 });
 
+test("a late signup close keeps the section the reader went back to", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#results");
+  await expect(page.locator("#results h2")).toBeFocused();
+  const invitation = page.locator('#results a[href="#start-field"]');
+  await invitation.click();
+  await page.locator('#start-field a[aria-haspopup="dialog"]').click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  // Hold the browser's close event until after the second Back.
+  await page.evaluate(() => document.addEventListener("close", event => {
+    if (!event.isTrusted) return;
+    event.stopImmediatePropagation();
+    document.documentElement.dataset.closeHeld = "true";
+  }, true));
+  await dialog.getByRole("button", { name: "ปิดหน้าต่างสมัครสมาชิก" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-close-held", "true");
+  await page.goBack();
+  await expect(page).toHaveURL(/#results$/);
+  await expect(invitation).toBeFocused();
+  const y = await page.evaluate(() => window.scrollY);
+  await page.evaluate(() => document.querySelector("dialog")!.dispatchEvent(new Event("close")));
+  await expect(invitation).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+});
+
 test("invalid registration in the ending scene stays local and makes no API request", async ({ page }) => {
   const apiRequests: string[] = [];
   await page.route("**/api/v1/**", async (route) => {
@@ -203,4 +230,14 @@ test("a signed-in user can retry logout and the protected page hides its actions
   await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ" })).toBeVisible();
   await expect(logout).toHaveCount(0);
   await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toHaveCount(0);
+});
+
+test("the data page is readable without an account and says what deleting really does", async ({ page }) => {
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/privacy");
+    await expect(page.getByRole("heading", { name: "ข้อมูลของคุณ", level: 1 })).toBeVisible();
+    await expect(page.getByText("แต่ข้อมูลยังอยู่ในระบบ")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  }
 });

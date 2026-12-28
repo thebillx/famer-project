@@ -1,0 +1,16 @@
+**/.env
+**/.env.*
+**/node_modules
+**/.next
+**/__pycache__
+.git
+.venv
+.hermes
+.npm
+.worktrees
+deploy/backups
+deploy/*.env
+deploy/*.log
+output
+test-results
+tests

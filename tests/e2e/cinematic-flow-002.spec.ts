@@ -84,6 +84,55 @@ async function live(page: Page) {
 function cameraFrame(canvas: Locator) {
   return canvas.screenshot({ style: "#viewer figcaption { visibility: hidden !important; }" });
 }
+// A slow software renderer can present a finished pose after the page reports it.
+async function settledFrame(canvas: Locator) {
+  let frame = await cameraFrame(canvas), same = 0;
+  await expect.poll(async () => {
+    const previous = frame;
+    frame = await cameraFrame(canvas);
+    same = frame.equals(previous) ? same + 1 : 0;
+    return same;
+  }, { message: "the camera picture settles", intervals: [250] }).toBe(2);
+  return frame;
+}
+// Every pixel must match. A failure reports where the pictures differ, so a CI log
+// is enough to tell a late frame from a changed one.
+async function expectSameFrame(canvas: Locator, expected: Buffer) {
+  let actual = await cameraFrame(canvas);
+  const start = Date.now();
+  while (!actual.equals(expected) && Date.now() - start < 1_500) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    actual = await cameraFrame(canvas);
+    if (actual.equals(expected)) console.log(`${test.info().title}: the camera picture was ${Date.now() - start} ms late`);
+  }
+  if (actual.equals(expected)) return;
+  await test.info().attach("expected-frame", { body: expected, contentType: "image/png" });
+  await test.info().attach("actual-frame", { body: actual, contentType: "image/png" });
+  const blank = await canvas.page().context().newPage();
+  const difference = await blank.evaluate(async sources => {
+    const [a, b] = await Promise.all(sources.map(async source => {
+      const image = new Image();
+      image.src = "data:image/png;base64," + source;
+      await image.decode();
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height);
+    }));
+    let pixels = 0, largest = 0, left = Infinity, top = Infinity, right = -1, bottom = -1;
+    for (let i = 0; i < a.data.length; i += 4) {
+      const change = Math.max(...[0, 1, 2].map(channel => Math.abs(a.data[i + channel] - b.data[i + channel])));
+      if (!change) continue;
+      const x = i / 4 % a.width, y = Math.floor(i / 4 / a.width);
+      pixels++;
+      largest = Math.max(largest, change);
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = Math.max(bottom, y);
+    }
+    return { pixels, largest, left, top, right, bottom, sizes: [a.width, a.height, b.width, b.height] };
+  }, [expected, actual].map(frame => frame.toString("base64")));
+  await blank.close();
+  throw new Error("The camera picture changed: " + JSON.stringify(difference));
+}
 function progress(page: Page) {
   return page.locator("#journey").evaluate(el => Number(el.style.getPropertyValue("--flight-progress")));
 }
@@ -223,7 +272,7 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       const distance = Math.round(viewport.height * .75);
       await wheel(page, distance);
       await at(page, distance / (3 * viewport.height));
-      const early = await cameraFrame(canvas);
+      const early = await settledFrame(canvas);
       const chapter = await page.locator("#journey").getAttribute("data-chapter");
       await wheel(page, distance * 2);
       await at(page, distance / viewport.height);
@@ -231,12 +280,12 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       expect(await page.evaluate(() => scrollY)).toBe(0);
       await expect(page.locator("#viewer figcaption")).toContainText("ภาพจำลอง");
       await expect(page.getByRole("link", { name: "ดูภาพดาวเทียมจริง" })).toBeInViewport();
-      const held = await cameraFrame(canvas);
+      const held = await settledFrame(canvas);
       await page.waitForTimeout(250);
       expect((await cameraFrame(canvas)).equals(held)).toBe(true);
       await wheel(page, -distance * 2);
       await at(page, distance / (3 * viewport.height));
-      expect((await cameraFrame(canvas)).equals(early)).toBe(true);
+      await expectSameFrame(canvas, early);
       await expect(page.locator("#journey")).toHaveAttribute("data-chapter", chapter!);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
     });
@@ -404,7 +453,7 @@ test("desktop wheel paints intermediate flight frames, reverses in flight, and s
     expect(await paints.jsonValue()).toEqual(settled);
     // Capture before resuming: the held ground keeps its 20 s load timer pending,
     // and a slow software renderer can reach it during the capture.
-    expect((await cameraFrame(canvas)).equals(original)).toBe(true);
+    await expectSameFrame(canvas, original);
     await page.clock.resume();
   } finally { releaseGround(); }
 });
@@ -480,6 +529,31 @@ test("leaving while the ground's shaders are still compiling raises no page erro
   await expect(page).toHaveURL(/\/login/);
   await page.waitForTimeout(300);
   expect(errors).toEqual([]);
+});
+
+test("a page glide step that lands during the scroll back does not leave the page short of the top", async ({ page }) => {
+  await page.goto("/");
+  await live(page);
+  await prepareGround(page);
+  // The browser scrolls back on its own thread, so a late step can follow its first movement.
+  await page.evaluate(() => {
+    let last = scrollY;
+    const push = () => {
+      if (scrollY < last) {
+        removeEventListener("scroll", push);
+        scrollBy({ top: 20, behavior: "instant" });
+        document.documentElement.dataset.latePush = "";
+      }
+      last = scrollY;
+    };
+    addEventListener("scroll", push);
+  });
+  await wheel(page, 900 * 3 + 400);
+  // Turn back while the page is still gliding.
+  await page.waitForFunction(() => scrollY > 0);
+  await wheel(page, -1350);
+  await expect(page.locator("html")).toHaveAttribute("data-late-push", "");
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 
 test("a wheel notch leaves the page in native scroll and moves the cards through intermediate positions", async ({ page }) => {
@@ -576,16 +650,16 @@ test("keyboard progress, reload and orientation retain the camera position", asy
   const canvas = await live(page);
   await page.keyboard.press("PageDown");
   await at(page, .2);
-  const frame = await cameraFrame(canvas);
+  const frame = await settledFrame(canvas);
   await page.keyboard.press("PageDown");
   await at(page, .4);
   await page.keyboard.press("PageUp");
   await at(page, .2);
-  expect((await cameraFrame(canvas)).equals(frame)).toBe(true);
+  await expectSameFrame(canvas, frame);
   await page.reload();
   await live(page);
   await at(page, .2);
-  expect((await cameraFrame(canvas)).equals(frame)).toBe(true);
+  await expectSameFrame(canvas, frame);
   for (const size of [portrait, { width: 844, height: 390 }]) {
     await page.setViewportSize(size);
     await expect.poll(async () => (await canvas.boundingBox())?.height).toBe(size.height);

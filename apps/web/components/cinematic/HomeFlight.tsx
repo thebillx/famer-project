@@ -38,7 +38,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
   const flight = useRef<HTMLCanvasElement>(null);
   const results = useRef<HTMLElement>(null);
   const signup = useRef<HTMLDialogElement>(null);
-  const returnScroll = useRef({ y: 0, height: 0 });
+  const returnScroll = useRef({ y: 0, height: 0, url: "" });
   const closingSignup = useRef(false);
   const pendingRestore = useRef<AbortController | null>(null);
   const signupTrigger = useRef<HTMLAnchorElement>(null);
@@ -88,7 +88,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
     const panel = signup.current;
     if (!panel?.showModal || panel.open) return;
     pendingRestore.current?.abort();
-    returnScroll.current = position;
+    returnScroll.current = { ...position, url: location.href };
     window.scrollTo({ top: position.y, behavior: "instant" });
     panel.showModal();
     setSignupOpen(true);
@@ -138,7 +138,10 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
     if (signup.current?.open) return;
     setSignupOpen(false);
     const trigger = signupTrigger.current;
-    const { y, height } = returnScroll.current;
+    const { y, height, url } = returnScroll.current;
+    // The close event can arrive after the reader has already gone back to
+    // another section. That section owns the focus and scroll position now.
+    if (location.href !== url) return;
     trigger?.focus({ preventScroll: true });
     const restore = () => window.scrollTo({ top: y, behavior: "instant" });
     restore();

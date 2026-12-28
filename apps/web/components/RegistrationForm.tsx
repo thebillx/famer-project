@@ -2,6 +2,7 @@
 
 import { clearTenantAuthCache, emailSchema, schemaResolver } from "../lib/auth-forms";
 import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useForm, type UseFormReturn } from "react-hook-form";
@@ -128,6 +129,9 @@ export function RegistrationFields({ form, onPendingChange, replaceOnSuccess }: 
       >
         สมัครสมาชิก
       </Button>
+      <p className="as-auth-note">
+        ดูว่าเราเก็บข้อมูลอะไรบ้าง <Link href="/privacy" target="_blank" prefetch={false}>ข้อมูลของคุณ</Link>
+      </p>
     </form>
   );
 }
