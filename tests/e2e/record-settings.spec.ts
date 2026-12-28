@@ -153,7 +153,7 @@ test("deleting the last area asks once more, then lands on the empty entry page"
   await page.getByRole("button", { name: "ลบพื้นที่นี้" }).click();
   await page.getByRole("button", { name: "ยืนยันลบพื้นที่" }).click();
   await expect(page).toHaveURL(/\/farms$/);
-  await expect(page.getByText("ยังไม่มีแปลง", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "วาดแปลงแรก แล้วจะรู้ว่าต้องไปดูไหม" })).toBeVisible();
   await expect(page.getByText(farm.name)).toHaveCount(0);
   expect(api.sent).toEqual([{ method: "DELETE", path: `/api/v1/farms/${farm.id}`, body: null }]);
 });

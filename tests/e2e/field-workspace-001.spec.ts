@@ -792,7 +792,7 @@ test("[mocked-api] switching accounts in one document drops the first account's 
   }).toPass({ timeout: 10_000 });
   await expect(page).toHaveURL(/\/farms$/);
   release?.();
-  await expect(page.getByText("ยังไม่มีแปลง", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "วาดแปลงแรก แล้วจะรู้ว่าต้องไปดูไหม" })).toBeVisible();
   await page.waitForTimeout(250);
   await expect(page.getByText(field.name, { exact: true })).toHaveCount(0);
   await expect(page.getByText("0.62", { exact: true })).toHaveCount(0);

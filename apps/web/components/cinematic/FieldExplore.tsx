@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import archive from "../../public/product/mae-hia/manifest.json";
 import { MaeHiaWindowImage } from "../MaeHiaEvidence";
 import { scrollGlide } from "./scroll-glide";
+import { SampleAnswer, SampleFieldPhoto } from "../SampleAnswer";
 import styles from "./field-explore.module.css";
 
 const cards = [
@@ -48,24 +49,6 @@ function ArchivePhotos() {
       <figcaption><time dateTime={observation.date}>{dates[index]}</time></figcaption>
     </figure>)}
   </div>;
-}
-
-function FieldPhoto({ alt }: { alt: string }) {
-  return <img className={styles.fieldPhoto} src="/product/sample-field.webp" width={502} height={365} loading="lazy" alt={alt} />;
-}
-
-/** The same answer the signed-in map gives, on the simulated field. */
-function VisitAnswer() {
-  return <>
-    <FieldPhoto alt="ภาพจำลองแปลงนา ส่วนด้านเหนือของแปลงระบายสีส้ม" />
-    <svg className={styles.changed} viewBox="0 0 502 365" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      <polygon points="125,134 322,51 464,119 445,165 143,165" />
-    </svg>
-    <div className={styles.answer}>
-      <strong>ไปดูด้านเหนือของแปลง</strong>
-      <span>ส่วนสีส้มเขียวน้อยลง ประมาณครึ่งแปลง</span>
-    </div>
-  </>;
 }
 
 // These move the page themselves, so the cards follow without a glide.
@@ -266,9 +249,9 @@ export function FieldExplore() {
             onFocus={event => { if (event.target.matches(":focus-visible")) goToCard(index); }}>
             <article className={styles.cardInner} aria-labelledby={card.id + "-title"}>
               <div className={styles.visual}>
-                {card.id === "your-field" && <FieldPhoto alt="ภาพจำลองแปลงนาจากมุมสูง มีเส้นเชื่อมหมุดล้อมพื้นที่ตามคันนา" />}
+                {card.id === "your-field" && <SampleFieldPhoto alt="ภาพจำลองแปลงนาจากมุมสูง มีเส้นเชื่อมหมุดล้อมพื้นที่ตามคันนา" />}
                 {card.id === "mae-hia-archive" && <ArchivePhotos />}
-                {card.id === "visit-answer" && <VisitAnswer />}
+                {card.id === "visit-answer" && <SampleAnswer />}
               </div>
               <div className={styles.body}>
                 {"label" in card && <p className={styles.label}>{card.label}</p>}

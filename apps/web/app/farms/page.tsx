@@ -1,9 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type React from "react";
 import { buttonClassName } from "../../components/Button";
 import { AppShell } from "../../components/MapWorkspaceShell";
@@ -13,6 +14,11 @@ import { firstArea, useAreaStatuses } from "../../lib/areaSummary";
 import { useFarmListPermissions } from "../../lib/permissions";
 import { isTerminalAuthError, usePurgeOnTerminalAuth } from "../../lib/tenantQueries";
 import type { Farm, User } from "../../lib/types";
+
+// Its map code is only needed here when there is nothing to open.
+const FirstField = dynamic(() => import("../../components/FirstField"), {
+  loading: () => <AppShell><LoadingBlock label="กำลังเปิดหน้าวาดแปลง…" /></AppShell>
+});
 
 const NO_FARMS: Farm[] = [];
 
@@ -112,6 +118,19 @@ export default function FarmsPage() {
   const retryFarms = () => void farms.refetch();
   const retryPermissions = () => void permissions.retry();
 
+  const nothingYet = !terminalAuth && identitySettled && !farms.isError && farmData?.length === 0;
+  const checking = identity.isFetching || farms.isFetching || permissions.isPending || permissions.isFetching;
+  const canDrawFirst = nothingYet && !checking && !permissions.isError && canCreateFarm;
+  // Coming back to the tab checks everything again: keep the page, and its map, until that says otherwise.
+  // A ref, not state: an extra render after the session ends would ask again and lose that message.
+  const drawFirstFor = useRef<string | null>(null);
+  const userId = identity.data?.id ?? null;
+  useEffect(() => {
+    if (!checking) drawFirstFor.current = canDrawFirst ? userId : null;
+  }, [checking, canDrawFirst, userId]);
+  const recheckingFirst = checking && !terminalAuth && userId !== null && drawFirstFor.current === userId;
+  if (canDrawFirst || recheckingFirst) return <FirstField />;
+
   return (
     <AppShell>
       <div className="mx-auto max-w-[1080px] space-y-6 px-5 py-8 sm:px-7">
@@ -158,7 +177,7 @@ export default function FarmsPage() {
 
         {!terminalAuth && identitySettled && hasFarms ? <LoadingBlock label="กำลังเปิดแปลงของคุณ…" /> : null}
 
-        {!terminalAuth && identitySettled && !farms.isError && farmData?.length === 0 && (permissions.isPending || permissions.isFetching) ? (
+        {nothingYet && (permissions.isPending || permissions.isFetching) ? (
           <StatePanel
             role="status"
             title="กำลังตรวจสอบสิทธิ์การสร้างแปลง…"
@@ -166,7 +185,7 @@ export default function FarmsPage() {
           />
         ) : null}
 
-        {!terminalAuth && identitySettled && !farms.isError && farmData?.length === 0 && !permissions.isPending && !permissions.isFetching ? (
+        {nothingYet && !permissions.isPending && !permissions.isFetching ? (
           permissions.isError ? (
             <StatePanel
               role="alert"
@@ -178,12 +197,6 @@ export default function FarmsPage() {
             <StatePanel
               title="บัญชีนี้ยังไม่มีพื้นที่ทำงานขององค์กร"
               description="เมื่อบัญชีได้รับสมาชิกภาพที่ใช้งานอยู่ รายการแปลงที่เข้าถึงได้จะแสดงที่นี่"
-            />
-          ) : canCreateFarm ? (
-            <StatePanel
-              title="ยังไม่มีแปลง"
-              description="วาดแปลงบนแผนที่และตั้งชื่อ แล้วจะบอกได้ว่าต้องไปดูเมื่อไหร่"
-              action={<Link href="/farms/new" className={buttonClassName()}>เพิ่มแปลงแรก</Link>}
             />
           ) : (
             <StatePanel

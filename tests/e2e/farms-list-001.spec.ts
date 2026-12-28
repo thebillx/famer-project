@@ -276,8 +276,8 @@ test("initial loading withholds the add action, and a failed role check keeps it
 test("empty states distinguish manager, viewer, and no organization", async ({ page }) => {
   await mockWorkspace(page, { farmResponse: [], role: "organization_owner" });
   await page.goto("/farms");
-  await expect(page.getByText("ยังไม่มีแปลง", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true })).toHaveAttribute("href", "/farms/new");
+  await expect(page.getByRole("heading", { name: "วาดแปลงแรก แล้วจะรู้ว่าต้องไปดูไหม" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "วาดแปลงแรก", exact: true })).toHaveAttribute("href", "/farms/new");
 
   await page.unrouteAll({ behavior: "wait" });
   await mockWorkspace(page, { farmResponse: [], role: "viewer" });
@@ -289,6 +289,56 @@ test("empty states distinguish manager, viewer, and no organization", async ({ p
   await mockWorkspace(page, { farmResponse: [], organizationsResponse: [] });
   await page.reload();
   await expect(page.getByText("บัญชีนี้ยังไม่มีพื้นที่ทำงานขององค์กร")).toBeVisible();
+});
+
+test("the first-field page works without its map and says the answer shown is an example", async ({ page }) => {
+  await mockWorkspace(page, { farmResponse: [], role: "organization_owner" });
+  await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/farms");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("วาดแปลงแรก แล้วจะรู้ว่าต้องไปดูไหม");
+  await expect(page.getByText("ตัวอย่าง · ภาพจำลอง", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-map-watermark]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "ออกจากระบบ" })).toBeVisible();
+  await page.getByRole("link", { name: "วาดแปลงแรก", exact: true }).click();
+  await expect(page).toHaveURL(/\/farms\/new$/);
+  expect(errors).toEqual([]);
+});
+
+test("coming back to the tab keeps the first-field page until a fresh check says otherwise", async ({ page }) => {
+  await mockWorkspace(page, { farmResponse: [], role: "organization_owner" });
+  await page.goto("/farms");
+  const title = page.getByRole("heading", { name: "วาดแปลงแรก แล้วจะรู้ว่าต้องไปดูไหม" });
+  await expect(title).toBeVisible();
+  await title.evaluate((element) => { (window as unknown as { firstTitle: Element }).firstTitle = element; });
+  const comeBack = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); });
+
+  // Same answer: the page, and so its map, is never taken down.
+  const checked = page.waitForResponse((response) => /\/members/.test(response.url()));
+  await comeBack();
+  await checked;
+  await page.waitForTimeout(300);
+  await expect(title).toBeVisible();
+  expect(await title.evaluate((element) => element === (window as unknown as { firstTitle: Element }).firstTitle)).toBe(true);
+
+  // The role was taken away meanwhile: the drawing action goes.
+  await page.unrouteAll({ behavior: "wait" });
+  await mockWorkspace(page, { farmResponse: [], role: "viewer" });
+  await comeBack();
+  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
+  await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toHaveCount(0);
+});
+
+test("coming back to the first-field page after the session ended asks to sign in", async ({ page }) => {
+  await mockWorkspace(page, { farmResponse: [], role: "organization_owner" });
+  await page.goto("/farms");
+  await expect(page.getByRole("link", { name: "วาดแปลงแรก", exact: true })).toBeVisible();
+  await page.route("http://localhost:8000/api/v1/**", (route) =>
+    json(route, { error: { code: "authentication_required", message: "Authentication required" } }, 401));
+  await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); });
+  await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toHaveCount(0);
 });
 
 test("unknown and disabled memberships fail closed", async ({ page }) => {
@@ -400,7 +450,7 @@ for (const scenario of [
 
     await expect(page.getByRole("alert").filter({ hasText: scenario.title })).toBeVisible();
     await expect(page.getByText("raw detail")).toHaveCount(0);
-    await expect(page.getByText("ยังไม่มีแปลง", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "วาดแปลงแรก แล้วจะรู้ว่าต้องไปดูไหม" })).toHaveCount(0);
     expect(counts.get("/api/v1/farms")).toBe(1);
   });
 }

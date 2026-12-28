@@ -20,7 +20,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
-  await page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true }).click();
+  await page.getByRole("link", { name: "วาดแปลงแรก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms\/new$/);
   await page.getByLabel("ชื่อแปลง").fill("แปลง 1");
   await page.getByLabel("ชื่อพื้นที่").fill("North Farm");
@@ -253,7 +253,7 @@ test("field draft stays recoverable when the base map is unavailable", async ({ 
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
-  await page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true }).click();
+  await page.getByRole("link", { name: "วาดแปลงแรก", exact: true }).click();
   await page.getByLabel("ชื่อแปลง").fill("แปลงสำรอง");
   await page.getByLabel("ชื่อพื้นที่").fill("Fallback Farm");
 
@@ -313,7 +313,7 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
-  await page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true }).click();
+  await page.getByRole("link", { name: "วาดแปลงแรก", exact: true }).click();
   await page.getByLabel("ชื่อพื้นที่").fill("Mobile Farm");
   await page.getByLabel("ชื่อแปลง").fill("แปลงแผนที่");
   await expect(page.getByRole("button", { name: /วาดบนแผนที่/ })).toHaveAttribute("aria-pressed", "true");

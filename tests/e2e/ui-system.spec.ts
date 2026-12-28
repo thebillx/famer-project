@@ -385,7 +385,7 @@ test("reduced motion removes non-essential app transforms and transitions", asyn
   const page = await context.newPage();
   await mockWorkspace(page, "organization_owner");
   await page.goto("/farms");
-  const action = page.getByRole("link", { name: "เพิ่มแปลงแรก" });
+  const action = page.getByRole("link", { name: "วาดแปลงแรก" });
   await action.hover();
   const motion = await action.evaluate((element) => {
     const style = getComputedStyle(element);
