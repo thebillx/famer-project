@@ -163,21 +163,25 @@
         "properties": {
           "email": {
             "type": "string",
-            "format": "email"
+            "format": "email",
+            "pattern": "^[^\\u0000]*$"
           },
           "password": {
             "type": "string",
-            "minLength": 12
+            "minLength": 12,
+            "maxLength": 1024
           },
           "display_name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 160
+            "maxLength": 160,
+            "pattern": "^[^\\u0000]*$"
           },
           "organization_name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^[^\\u0000]*$"
           }
         },
         "example": {
@@ -196,10 +200,12 @@
         "properties": {
           "email": {
             "type": "string",
-            "format": "email"
+            "format": "email",
+            "pattern": "^[^\\u0000]*$"
           },
           "password": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1024
           }
         },
         "example": {
@@ -332,7 +338,8 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^[^\\u0000]*$"
           }
         },
         "example": {
@@ -353,11 +360,13 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^[^\\u0000]*$"
           },
           "province": {
             "type": "string",
             "maxLength": 120,
+            "pattern": "^[^\\u0000]*$",
             "nullable": true
           }
         },
@@ -373,11 +382,13 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^[^\\u0000]*$"
           },
           "province": {
             "type": "string",
             "maxLength": 120,
+            "pattern": "^[^\\u0000]*$",
             "nullable": true
           }
         },
@@ -589,6 +600,7 @@
       },
       "GeoJsonPolygon": {
         "type": "object",
+        "description": "At most 2000 positions, inside a box of at most 512 x 512 cells of 0.00009 degrees (about 5 x 5 km; each side rounds up to whole cells), the largest area the satellite measurement covers. Otherwise 422 invalid_geometry.",
         "required": [
           "type",
           "coordinates"
@@ -655,7 +667,8 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^[^\\u0000]*$"
           },
           "geometry": {
             "$ref": "#/components/schemas/GeoJsonPolygon"
@@ -698,7 +711,8 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^[^\\u0000]*$"
           },
           "geometry": {
             "$ref": "#/components/schemas/GeoJsonPolygon"
@@ -2977,7 +2991,7 @@
         "x-organization-scope": "field lookup joins active membership and farm owner scope before any provider request or rate-limit gate.",
         "x-validation": "persisted field geometry only; browser geometry is ignored; deleted, non-owner, or foreign fields return 404.",
         "x-timeout": "provider timeout returns status temporarily_unavailable without stack traces.",
-        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window.",
+        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window, plus authenticated subject 200 per 24 hours.",
         "x-idempotency": "repeated searches reuse field/provider/item acquisition records.",
         "parameters": [
           {
@@ -3112,7 +3126,7 @@
         "x-organization-scope": "field lookup joins active membership and farm owner scope before acquisition, rate-limit, OAuth, or Process API work.",
         "x-validation": "uses only persisted field geometry and the UTC day of the latest acquisition; fixed agriscope-true-color-v1 evalscript and 768px PNG; foreign fields return 404; zero or insufficient valid pixels return no image.",
         "x-timeout": "bounded OAuth and Process timeouts return a safe temporary-unavailable error.",
-        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window.",
+        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window, plus authenticated subject 200 per 24 hours.",
         "x-idempotency": "safe read-only operation initiated explicitly by the user; no automatic preview request.",
         "parameters": [
           {
@@ -3296,7 +3310,7 @@
         "x-required-role": "field_manager",
         "x-organization-scope": "Active membership and farm-owner scope are checked before provider work; hidden fields return 404.",
         "x-validation": "Complete date or timezone-aware timestamp pair, normalized UTC range no longer than 730 days, and no unknown fields.",
-        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window.",
+        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window, plus authenticated subject 200 per 24 hours.",
         "x-idempotency": "The committed receipt identity includes field, current geometry hash, and normalized UTC range; failed work rolls back and can be retried.",
         "parameters": [
           {
@@ -3430,7 +3444,7 @@
         "x-required-role": "Authenticated active farm owner or organization owner.",
         "x-organization-scope": "Observation must belong to the authorized field.",
         "x-validation": "Field and observation UUIDs, ownership, availability, and valid pixel coverage are validated. view=field (default) returns the field-clipped image. view=context returns a server-computed square frame centred on the field (3x the field's longest side, 600-2000 m, never smaller than the field plus a 10% margin; 10 m pixels up to 512 px); valid pixel coverage is measured only inside the field polygon, and the frame is returned in X-Preview-Bounds.",
-        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window.",
+        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window, plus authenticated subject 200 per 24 hours.",
         "x-idempotency": "Provider-backed safe read with subject and field rate limits.",
         "parameters": [
           {
@@ -3558,7 +3572,7 @@
         "x-required-role": "Authenticated active farm owner or organization owner.",
         "x-organization-scope": "Observation must belong to the authorized field.",
         "x-validation": "Observation ownership, cloud quality, valid pixels, finite NDVI values, and bounded processing are validated.",
-        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10.",
+        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10, plus subject 200 per 24 hours.",
         "x-idempotency": "Lazy compute once and reuse the observation analysis cache.",
         "parameters": [
           {
@@ -3651,7 +3665,7 @@
         "x-required-role": "Authenticated active farm owner or organization owner.",
         "x-organization-scope": "Observation must belong to the authorized field.",
         "x-validation": "Observation ownership, quality, numeric range, CRS, dimensions, and cache identity are validated.",
-        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10.",
+        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10, plus subject 200 per 24 hours.",
         "x-idempotency": "Reuses cached numeric GeoTIFF.",
         "parameters": [
           {
@@ -3723,7 +3737,7 @@
         "x-required-role": "Authenticated active farm owner or organization owner.",
         "x-organization-scope": "Observation must belong to the authorized field.",
         "x-validation": "Observation ownership and the cached numeric raster are validated before rendering.",
-        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10.",
+        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10, plus subject 200 per 24 hours.",
         "x-idempotency": "Derived from cached numeric GeoTIFF.",
         "parameters": [
           {
@@ -3933,7 +3947,7 @@
         "x-required-role": "Authenticated active farm owner or organization owner.",
         "x-organization-scope": "Both observations must belong to the same authorized field.",
         "x-validation": "Distinct ordered observation IDs, ownership, quality, finite values, aligned grids, common field-grid support, geometry and algorithm lineage, and valid output geometry are validated; insufficient common support returns NOT_ASSESSABLE with null derived values.",
-        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10.",
+        "x-rate-limit": "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served from stored analysis; a read that must compute a missing analysis also spends the provider budget of subject 20 and subject plus HMAC(field ID) 10, plus subject 200 per 24 hours.",
         "x-idempotency": "Safe read using cached observation analyses.",
         "parameters": [
           {
@@ -4015,7 +4029,7 @@
         "x-organization-scope": "field lookup joins active membership and farm owner scope before acquisition, rate-limit, OAuth, or Statistical API work.",
         "x-validation": "uses only persisted field geometry in CRS84 and the UTC day of the latest persisted acquisition; fixed 0.00009 degree sampling, a maximum 262144-cell bounding grid enforced before OAuth, and agriscope-ndvi-summary-v1 evalscript; legacy scalar comparison is NOT_ASSESSABLE because common spatial support is not proven; foreign and non-owner fields return 404; an oversized grid or zero/insufficient valid samples returns no summary.",
         "x-timeout": "bounded OAuth and Statistical API timeouts return a safe temporary-unavailable error.",
-        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window.",
+        "x-rate-limit": "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window, plus authenticated subject 200 per 24 hours.",
         "x-idempotency": "safe read-only operation initiated explicitly by the user; no automatic summary request.",
         "parameters": [
           {

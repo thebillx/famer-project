@@ -30,6 +30,8 @@ ADR-0019. Everything runs from the `deploy` folder with Docker Compose. The owne
 secrets, approves the start, and first gets an approved security review of the exact commit.
 
 1. Use an x86-64 server. Point the address at it and allow only ports 22, 80 and 443 in its firewall.
+   Use an IPv4 (A) record only: over IPv6 Docker shows every visitor as one address, so they
+   would all share one abuse limit.
 2. `cp pilot.env.example pilot.env`, fill it in on the server, `chmod 600 pilot.env`.
 3. `./start.sh` builds and starts everything. Run it again after an update; it backs up first.
 4. `./backup.sh`, then `./restore.sh backups/FILE.dump` to prove the backup opens.

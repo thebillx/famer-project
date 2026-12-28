@@ -1,5 +1,9 @@
 {$SITE_HOST} {
 	encode zstd gzip
+	# The largest real request is a field outline. Without this, one huge request fills the memory.
+	request_body {
+		max_size 256KB
+	}
 	header {
 		-Server
 		X-Content-Type-Options nosniff

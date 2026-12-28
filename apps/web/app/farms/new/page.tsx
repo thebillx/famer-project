@@ -9,6 +9,7 @@ import { FieldMap } from "../../../components/FieldMap";
 import { AppShell } from "../../../components/MapWorkspaceShell";
 import { EmptyState, FormInput, LoadingBlock } from "../../../components/Primitives";
 import { apiFetch } from "../../../lib/api";
+import { fieldTooLarge } from "../../../lib/fieldSize";
 import { useFarmListPermissions } from "../../../lib/permissions";
 import { isTerminalAuthError, usePurgeOnTerminalAuth } from "../../../lib/tenantQueries";
 import type { Farm, FieldBoundary, GeoJsonPolygon, User } from "../../../lib/types";
@@ -110,6 +111,7 @@ function NewField() {
   const missing = pointCount < 3
     ? pointCount === 0 ? "แตะมุมแปลงบนแผนที่ทีละจุด" : `แตะเพิ่มอีก ${3 - pointCount} จุด`
     : !geometry ? "เส้นขอบแปลงตัดกัน ลองขยับจุด"
+    : fieldTooLarge(geometry) ? "แปลงใหญ่เกินไป ซูมเข้าใกล้แปลงแล้ววาดใหม่"
     : mapStatus === "loading" ? "กำลังเตรียมแผนที่…"
     : !name.trim() ? "ตั้งชื่อแปลงก่อน"
     : isNewArea && !areaName.trim() ? "ตั้งชื่อพื้นที่ก่อน"

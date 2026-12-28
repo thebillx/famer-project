@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import ROUND_CEILING, Decimal
 import hashlib
 import json
 from typing import Any
@@ -12,6 +13,11 @@ THAILAND_WEST = 97.34
 THAILAND_SOUTH = 5.61
 THAILAND_EAST = 105.64
 THAILAND_NORTH = 20.47
+MAX_FIELD_POSITIONS = 2_000
+# The satellite measurement covers at most this many cells (about 5 x 5 km), counted as in
+# cdse_process.py, so a larger outline could be saved but never measured.
+MEASUREMENT_CELL_DEGREES = Decimal("0.00009")
+MAX_MEASUREMENT_CELLS = 512 * 512
 
 
 @dataclass(frozen=True)
@@ -54,6 +60,8 @@ def validate_field_polygon(geometry: dict[str, Any]) -> GeometryValidationResult
     if exterior[0] != exterior[-1]:
         raise ValueError("polygon exterior ring must be closed")
 
+    if sum(len(ring) for ring in coordinates if isinstance(ring, list)) > MAX_FIELD_POSITIONS:
+        raise ValueError("polygon has too many positions")
     for ring in coordinates:
         if not isinstance(ring, list) or len(ring) < 4:
             raise ValueError("polygon rings must have at least 4 positions")
@@ -88,7 +96,14 @@ def validate_field_polygon(geometry: dict[str, Any]) -> GeometryValidationResult
             raise ValueError("polygon must not self-intersect")
         if _shoelace_area(exterior) <= 0:
             raise ValueError("polygon area must be greater than zero")
+    if _box_cells(exterior, 0) * _box_cells(exterior, 1) > MAX_MEASUREMENT_CELLS:
+        raise ValueError("field is too large to measure")
     return GeometryValidationResult(geometry=geometry)
+
+
+def _box_cells(ring: list[Any], axis: int) -> int:
+    values = [Decimal(str(position[axis])) for position in ring]
+    return int(((max(values) - min(values)) / MEASUREMENT_CELL_DEGREES).to_integral_value(rounding=ROUND_CEILING))
 
 
 def _shoelace_area(ring: list[list[float]]) -> float:

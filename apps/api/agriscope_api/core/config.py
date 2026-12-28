@@ -78,6 +78,8 @@ class SettingsSnapshot:
     rate_limit_mutation_subject: int = 60
     rate_limit_satellite_subject: int = 20
     rate_limit_satellite_field: int = 10
+    # One person's share of the daily satellite work that everyone has in common.
+    rate_limit_satellite_daily_subject: int = 200
     # Reads served from stored analysis never call the provider, so they get their own, larger budget.
     rate_limit_satellite_read_subject: int = 240
     rate_limit_satellite_read_field: int = 120
@@ -162,6 +164,7 @@ def settings_from_env(environ: dict[str, str] | None = None) -> SettingsSnapshot
         rate_limit_mutation_subject=int(env.get("RATE_LIMIT_MUTATION_SUBJECT", "60")),
         rate_limit_satellite_subject=int(env.get("RATE_LIMIT_SATELLITE_SUBJECT", "20")),
         rate_limit_satellite_field=int(env.get("RATE_LIMIT_SATELLITE_FIELD", "10")),
+        rate_limit_satellite_daily_subject=int(env.get("RATE_LIMIT_SATELLITE_DAILY_SUBJECT", "200")),
         rate_limit_satellite_read_subject=int(env.get("RATE_LIMIT_SATELLITE_READ_SUBJECT", "240")),
         rate_limit_satellite_read_field=int(env.get("RATE_LIMIT_SATELLITE_READ_FIELD", "120")),
         trusted_proxy_cidrs=tuple(
@@ -243,6 +246,7 @@ def validate_settings(settings: SettingsSnapshot) -> list[SettingsValidationIssu
         ("RATE_LIMIT_MUTATION_SUBJECT", settings.rate_limit_mutation_subject),
         ("RATE_LIMIT_SATELLITE_SUBJECT", settings.rate_limit_satellite_subject),
         ("RATE_LIMIT_SATELLITE_FIELD", settings.rate_limit_satellite_field),
+        ("RATE_LIMIT_SATELLITE_DAILY_SUBJECT", settings.rate_limit_satellite_daily_subject),
         ("RATE_LIMIT_SATELLITE_READ_SUBJECT", settings.rate_limit_satellite_read_subject),
         ("RATE_LIMIT_SATELLITE_READ_FIELD", settings.rate_limit_satellite_read_field),
     )

@@ -325,14 +325,34 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
   expect(box).not.toBeNull();
   if (!box) return;
 
-  for (const position of [
+  const corners = [
     { x: box.width * 0.35, y: box.height * 0.35 },
     { x: box.width * 0.65, y: box.height * 0.35 },
     { x: box.width * 0.65, y: box.height * 0.65 },
     { x: box.width * 0.35, y: box.height * 0.65 }
-  ]) {
-    await map.click({ position });
-  }
+  ];
+  const draw = async () => {
+    for (const position of corners) await map.click({ position });
+  };
+
+  // The map opens on the whole country, where the same four taps outline half of it.
+  await draw();
+  await expect(page.getByText("แปลงใหญ่เกินไป ซูมเข้าใกล้แปลงแล้ววาดใหม่", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeDisabled();
+  await page.getByRole("button", { name: /ล้าง/ }).click();
+  await expect(mapContainer).toHaveAttribute("data-vertex-count", "0");
+  await expect(async () => {
+    const clear = page.getByRole("button", { name: /ล้าง/ });
+    if (await clear.isVisible()) await clear.click();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let turn = 0; turn < 6; turn++) {
+      await page.mouse.wheel(0, -500);
+      await page.waitForTimeout(100);
+    }
+    await page.waitForTimeout(500);
+    await draw();
+    await expect(page.getByText("พร้อมบันทึก", { exact: true })).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
 
   await expect(mapContainer).toHaveAttribute("data-vertex-count", "4");
   await expect(page.getByText("พร้อมบันทึก", { exact: true })).toBeVisible();

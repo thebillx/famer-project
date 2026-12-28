@@ -8,6 +8,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from apps.api.agriscope_api.api.v1.satellite import NdviGuidanceResponse, _guidance_response
+from apps.api.agriscope_api.core.security import NO_NUL
 from packages.geospatial.agriscope_geospatial.ndvi_guidance import (
     ndvi_level_guidance,
     overview_change_guidance,
@@ -32,13 +33,13 @@ except Exception:  # pragma: no cover
 
 class FarmCreateRequest(BaseModel):
     organization_id: UUID
-    name: str = Field(min_length=1, max_length=200)
-    province: str | None = Field(default=None, max_length=120)
+    name: str = Field(min_length=1, max_length=200, pattern=NO_NUL)
+    province: str | None = Field(default=None, max_length=120, pattern=NO_NUL)
 
 
 class FarmUpdateRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
-    province: str | None = Field(default=None, max_length=120)
+    name: str | None = Field(default=None, min_length=1, max_length=200, pattern=NO_NUL)
+    province: str | None = Field(default=None, max_length=120, pattern=NO_NUL)
 
 
 class FarmResponse(BaseModel):
@@ -52,12 +53,12 @@ class FarmResponse(BaseModel):
 
 
 class FieldCreateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=200, pattern=NO_NUL)
     geometry: dict[str, Any]
 
 
 class FieldUpdateRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: str | None = Field(default=None, min_length=1, max_length=200, pattern=NO_NUL)
     geometry: dict[str, Any] | None = None
 
 
