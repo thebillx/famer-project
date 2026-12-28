@@ -61,6 +61,7 @@ export function FieldExplore() {
   const stage = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLUListElement>(null);
   const stops = useRef<number[]>([]);
+  const follow = useRef<() => void>(undefined);
   const [position, setPosition] = useState<RailPosition | null>(null);
 
   useLayoutEffect(() => {
@@ -185,6 +186,7 @@ export function FieldExplore() {
       if (pinnedIndex !== undefined) items[pinnedIndex].scrollIntoView({ block: "center", behavior: "instant" });
     }
 
+    follow.current = () => synchronize();
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
@@ -194,6 +196,7 @@ export function FieldExplore() {
     window.addEventListener("scroll", onScroll, { passive: true });
     eligible.addEventListener("change", measure);
     return () => {
+      follow.current = undefined;
       observer.disconnect();
       window.removeEventListener("resize", measure);
       section.removeEventListener("wheel", noteWheel);
@@ -210,6 +213,8 @@ export function FieldExplore() {
     const distance = stops.current[index];
     if (distance === undefined) return;
     window.scrollTo({ top: window.scrollY + section.getBoundingClientRect().top + distance, behavior });
+    // An instant jump that interrupts a smooth scroll can arrive without a scroll event.
+    if (behavior === "instant") follow.current?.();
   }
 
   function onTrackKey(event: KeyboardEvent<HTMLUListElement>) {
