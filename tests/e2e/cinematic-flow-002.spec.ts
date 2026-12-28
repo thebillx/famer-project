@@ -531,6 +531,31 @@ test("leaving while the ground's shaders are still compiling raises no page erro
   expect(errors).toEqual([]);
 });
 
+test("a page glide step that lands during the scroll back does not leave the page short of the top", async ({ page }) => {
+  await page.goto("/");
+  await live(page);
+  await prepareGround(page);
+  // The browser scrolls back on its own thread, so a late step can follow its first movement.
+  await page.evaluate(() => {
+    let last = scrollY;
+    const push = () => {
+      if (scrollY < last) {
+        removeEventListener("scroll", push);
+        scrollBy({ top: 20, behavior: "instant" });
+        document.documentElement.dataset.latePush = "";
+      }
+      last = scrollY;
+    };
+    addEventListener("scroll", push);
+  });
+  await wheel(page, 900 * 3 + 400);
+  // Turn back while the page is still gliding.
+  await page.waitForFunction(() => scrollY > 0);
+  await wheel(page, -1350);
+  await expect(page.locator("html")).toHaveAttribute("data-late-push", "");
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
+
 test("a wheel notch leaves the page in native scroll and moves the cards through intermediate positions", async ({ page }) => {
   await page.setViewportSize(desktop);
   await page.goto("/#explore-field");
