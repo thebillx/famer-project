@@ -137,7 +137,17 @@ function NewField() {
               {areas.length ? (
                 <label className="block">
                   <span className="as-label">อยู่ในพื้นที่ไหน</span>
-                  <select className="as-input" value={area} onChange={(event) => setPickedArea(event.target.value)}>
+                  <select
+                    className="as-input"
+                    value={area}
+                    // Resetting during a save would free the save button for a second one.
+                    disabled={save.isPending || save.isSuccess}
+                    onChange={(event) => {
+                      setPickedArea(event.target.value);
+                      // The last failure was about the area picked before.
+                      save.reset();
+                    }}
+                  >
                     {areas.map((farm) => <option key={farm.id} value={farm.id}>{farm.name}</option>)}
                     <option value={NEW_AREA}>+ พื้นที่ใหม่</option>
                   </select>

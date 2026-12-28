@@ -206,6 +206,61 @@ for (const [name, options, text] of [
   });
 }
 
+test("a failed save names the step that failed, keeps the made area, and clears when another area is picked", async ({ page }) => {
+  await mockWorkspace(page);
+  const posts: string[] = [];
+  let areaFails = true;
+  let held: Promise<void> | undefined;
+  await page.route("http://localhost:8000/api/v1/auth/csrf", (route) => json(route, { csrf_token: "test-csrf" }));
+  await page.route(/\/api\/v1\/farms(\/[^/]+\/fields)?$/, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const path = new URL(route.request().url()).pathname;
+    posts.push(path);
+    await held;
+    if (path.endsWith("/farms") && !areaFails) return json(route, { ...farms[0], id: "made-area", name: "สวนใหม่" }, 201);
+    return json(route, { error: { code: "invalid_request", message: "Rejected" } }, 422);
+  });
+  await page.goto(`/farms/new?farm=${farms[0].id}`);
+  await page.getByLabel("ชื่อแปลง").fill("แปลงทดสอบ");
+  const area = page.getByLabel("อยู่ในพื้นที่ไหน");
+  await area.selectOption({ label: "+ พื้นที่ใหม่" });
+  await page.getByLabel("ชื่อพื้นที่").fill("สวนใหม่");
+  await page.getByRole("button", { name: /กรอกพิกัด/ }).click();
+  for (const [index, [lat, lng]] of [["18.7901", "98.9801"], ["18.7911", "98.9811"], ["18.7911", "98.9801"]].entries()) {
+    await page.getByLabel("ละติจูด").fill(lat);
+    await page.getByLabel("ลองจิจูด").fill(lng);
+    await page.getByRole("button", { name: `เพิ่มจุดที่ ${index + 1}`, exact: true }).click();
+  }
+  const save = page.getByRole("button", { name: "บันทึกแปลง" });
+  const areaError = page.getByText("สร้างพื้นที่ไม่สำเร็จ กรุณาลองอีกครั้ง");
+  const fieldError = page.getByText("บันทึกแปลงไม่สำเร็จ กรุณาตรวจสอบขอบเขตและลองอีกครั้ง");
+  await save.click();
+  await expect(areaError).toBeVisible();
+
+  areaFails = false;
+  await save.click();
+  await expect(fieldError).toBeVisible();
+  await expect(areaError).toHaveCount(0);
+  await expect(area).toHaveValue("made-area");
+  // Trying again sends only the field: the area is already made.
+  let release: (() => void) | undefined;
+  held = new Promise<void>((resolve) => { release = resolve; });
+  await save.click();
+  // While it is being sent, neither the area nor the button can start another.
+  await expect(area).toBeDisabled();
+  await expect(page.locator("button[aria-busy=true], button:disabled").filter({ hasText: /บันทึก/ })).toBeVisible();
+  release?.();
+  await expect.poll(() => posts.length).toBe(4);
+  await expect(fieldError).toBeVisible();
+  expect(posts).toEqual(["/api/v1/farms", "/api/v1/farms", "/api/v1/farms/made-area/fields", "/api/v1/farms/made-area/fields"]);
+
+  // The old failure is not about the area picked next.
+  await area.selectOption({ label: "+ พื้นที่ใหม่" });
+  await expect(areaError).toHaveCount(0);
+  await expect(fieldError).toHaveCount(0);
+  await expect(page.getByLabel("ชื่อแปลง")).toHaveValue("แปลงทดสอบ");
+});
+
 test("initial loading withholds the add action, and a failed role check keeps it closed", async ({ page }) => {
   let release: (() => void) | undefined;
   const delayFarms = new Promise<void>((resolve) => { release = resolve; });

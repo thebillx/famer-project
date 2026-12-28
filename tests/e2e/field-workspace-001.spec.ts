@@ -783,10 +783,13 @@ test("[mocked-api] switching accounts in one document drops the first account's 
   if (isMobile) await page.locator('button[aria-controls="field-list"]').click();
   await page.getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect(page).toHaveURL(/\/login\?mode=login$/);
-  await page.getByLabel("อีเมล").fill(userB.email);
-  await page.getByLabel("รหัสผ่าน").fill("correct-horse-battery-staple");
-  await page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).last().click();
-  await expect.poll(() => calls.login).toBe(1);
+  // Text typed before the page is interactive is dropped, so fill again until the sign-in is sent.
+  await expect(async () => {
+    await page.getByLabel("อีเมล").fill(userB.email, { timeout: 1000 });
+    await page.getByLabel("รหัสผ่าน").fill("correct-horse-battery-staple", { timeout: 1000 });
+    await page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).last().click({ timeout: 1000 });
+    await expect.poll(() => calls.login, { timeout: 2000 }).toBe(1);
+  }).toPass({ timeout: 10_000 });
   await expect(page).toHaveURL(/\/farms$/);
   release?.();
   await expect(page.getByText("ยังไม่มีแปลง", { exact: true })).toBeVisible();
