@@ -38,8 +38,6 @@ secrets, approves the start, and first gets an approved security review of the e
 
 Day to day:
 
-- Invite link: `https://SITE_HOST/login?mode=register#invite=THE_CODE`. To stop new sign-ups,
-  change the code in `pilot.env` and run `./start.sh`.
 - Forgotten password: `./account.sh reset-password EMAIL`. Give the new password to that person
   privately. The app has no page for changing it yet.
 - Delete a person and their data: `./account.sh delete EMAIL --yes`. Backups made before that

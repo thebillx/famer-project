@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hmac
-
 try:
     from fastapi import APIRouter, Depends, Request, Response, status
     from pydantic import BaseModel, Field
@@ -29,7 +27,6 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=12)
     display_name: str = Field(min_length=1, max_length=160)
     organization_name: str = Field(min_length=1, max_length=200)
-    invite_code: str | None = Field(default=None, max_length=64)
 
 
 class LoginRequest(BaseModel):
@@ -60,14 +57,6 @@ class RegisterResponse(BaseModel):
 
 
 router = APIRouter(prefix="/auth", tags=["auth"]) if APIRouter else None
-
-
-def _require_invite(expected: str, received: str | None) -> None:
-    """Refuse before any account lookup, so an outsider learns nothing about who is registered."""
-    if not expected:
-        return
-    if not hmac.compare_digest(expected.encode(), (received or "").strip().encode()):
-        raise ApiException("invite_required", "A valid invite code is required", 403)
 
 
 def _rate_email(value: str) -> str:
@@ -209,7 +198,6 @@ if router:
                 ),
             ],
         )
-        _require_invite(settings.registration_invite_code, payload.invite_code)
         service = AuthService(settings)
         user, organization, access_token, refresh_token = await service.register(
             session,

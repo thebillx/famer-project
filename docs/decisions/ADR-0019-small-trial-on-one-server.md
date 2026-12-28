@@ -1,7 +1,7 @@
 # ADR-0019: Small trial on one server
 
 Status: Accepted for a local feature branch. On 2026-12-28 the owner chose to start with a trial
-for about 20 people, after a plan that listed the invite code, owner-run password reset, the data
+for about 20 people, after a plan that listed controlled sign-up, owner-run password reset, the data
 page, backups and a local rehearsal. Starting it on the server is a separate owner decision.
 Date: 2026-12-28
 
@@ -15,10 +15,9 @@ anything that can cost money.
 
 1. **One server, Docker Compose, Caddy for https.** Only Caddy listens publicly. PostgreSQL sits
    on an internal network. The API stays one process, because the abuse limiter counts in memory.
-2. **One shared invite code.** `REGISTRATION_INVITE_CODE` is empty by default, so local and test
-   use stay open. When it is set, `POST /api/v1/auth/register` answers `403 invite_required`
-   without a matching `invite_code`, before any account lookup. The invite link carries the code
-   after `#`, so it does not reach server logs.
+2. **Open sign-up.** The owner decided on 2026-12-28 that people register from the web page
+   like any normal user, without an invite code. The existing per-address and per-email
+   registration limits stay, and the daily CDSE limit (ADR-0016) is shared by everyone.
 3. **Account help is a command, not an endpoint.** The owner can reset a password, which signs
    that person out within 15 minutes, or delete an account with all its data. An account that shares an
    organization is refused.
@@ -29,7 +28,10 @@ anything that can cost money.
 
 ## Consequences
 
-- A shared code can be passed on. Changing it stops new sign-ups but not existing accounts.
+- Anyone who finds the address can register, so accounts can pass 20. More fields then wait
+  for later days once the shared satellite limit is reached.
+- People need a way to reach the owner for a password reset or deletion. The web page names
+  the AgriScope caretaker but no address; the owner must choose one before the trial opens.
 - The owner briefly knows a reset password, and there is no page for changing it yet.
 - Going to about 100 people needs password reset by email, monitoring and a load test first.
 - An access token already issued stays valid for up to 15 minutes after a reset.

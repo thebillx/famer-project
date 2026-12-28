@@ -3410,37 +3410,6 @@ def test_demo_seed_renames_the_old_demo_field_in_place():
     assert rows == [(first_id, REAL_DEMO_FIELD_NAME)]
 
 
-def _register_with(client: TestClient, **extra) -> object:
-    _prime_csrf(client)
-    return client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": "invited@example.com",
-            "password": "StrongPass12345",
-            "display_name": "Invited",
-            "organization_name": "Invited Farm",
-            **extra,
-        },
-    )
-
-
-def test_registration_needs_the_invite_code_only_where_one_is_set(monkeypatch):
-    monkeypatch.setenv("REGISTRATION_INVITE_CODE", "pilot-2026-rice")
-    with TestClient(create_app()) as client:
-        for extra in ({}, {"invite_code": "wrong-code"}, {"invite_code": "รหัสผิด"}):
-            refused = _register_with(client, **extra)
-            assert refused.status_code == 403, refused.text
-            assert refused.json()["error"]["code"] == "invite_required"
-        assert "agriscope_access" not in client.cookies
-        with _connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT count(*) FROM users")
-            assert cur.fetchone()[0] == 0
-        accepted = _register_with(client, invite_code=" pilot-2026-rice ")
-        assert accepted.status_code == 201, accepted.text
-        # An outsider cannot use the form to find out who is registered.
-        assert _register_with(client).json()["error"]["code"] == "invite_required"
-
-
 def _run_account_job(*arguments: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, "-m", "apps.api.agriscope_api.jobs.accounts", *arguments],

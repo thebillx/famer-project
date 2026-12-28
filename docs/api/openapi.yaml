@@ -178,12 +178,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
-          },
-          "invite_code": {
-            "type": "string",
-            "maxLength": 64,
-            "nullable": true,
-            "description": "Needed only where the deployment sets REGISTRATION_INVITE_CODE."
           }
         },
         "example": {
@@ -1869,7 +1863,7 @@
             }
           },
           "403": {
-            "description": "CSRF token or Origin validation failed, or invite_required: the deployment needs a valid invite code.",
+            "description": "CSRF token or Origin validation failed.",
             "content": {
               "application/json": {
                 "schema": {
