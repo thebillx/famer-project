@@ -198,11 +198,30 @@ async function mockWorkspaceWithMapCredits(page: Page) {
 async function expectShortCreditVisible(page: Page) {
   const credit = page.getByText("© OpenStreetMap contributors", { exact: false }).first();
   await expect(credit).toBeInViewport({ ratio: 1 });
+  const corner = await credit.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return { left: box.left, bottom: window.innerHeight - box.bottom };
+  });
+  expect(corner.left).toBeLessThanOrEqual(12);
+  expect(corner.bottom).toBeLessThanOrEqual(12);
   expect(await credit.evaluate((element) => {
     const box = element.getBoundingClientRect();
     const panels = [...document.querySelectorAll("aside")].map((panel) => panel.getBoundingClientRect()).filter((panel) => panel.width);
     return panels.some((panel) => box.left < panel.right && box.right > panel.left && box.top < panel.bottom && box.bottom > panel.top);
   })).toBe(false);
+}
+
+for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 560 }, { width: 900, height: 800 }]) {
+  test(`the map credit stays in the bottom-left corner of the screen at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await mockWorkspace(page);
+    await page.goto(`/farms/${farm.id}`);
+    await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true");
+    await expectShortCreditVisible(page);
+    await page.getByRole("button", { name: /A02/ }).click();
+    await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
+    await expectShortCreditVisible(page);
+  });
 }
 
 test("field selection synchronizes hierarchy, map, inspector, search, and keyboard states", async ({ page }) => {
