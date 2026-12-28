@@ -1,4 +1,4 @@
-import { expect, test as base, type CDPSession, type Page } from "@playwright/test";
+import { expect, test as base, type CDPSession, type Locator, type Page } from "@playwright/test";
 import archive from "../../apps/web/public/product/mae-hia/manifest.json";
 
 const test = base.extend<{ sceneRequests: string[] }>({
@@ -79,6 +79,11 @@ async function live(page: Page) {
   return canvas;
 }
 
+// The rendered camera only. The caption's progress track is a DOM overlay whose
+// scaled edge pixel can rasterize differently after a reversal.
+function cameraFrame(canvas: Locator) {
+  return canvas.screenshot({ style: "#viewer figcaption { visibility: hidden !important; }" });
+}
 function progress(page: Page) {
   return page.locator("#journey").evaluate(el => Number(el.style.getPropertyValue("--flight-progress")));
 }
@@ -218,20 +223,20 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       const distance = Math.round(viewport.height * .75);
       await wheel(page, distance);
       await at(page, distance / (3 * viewport.height));
-      const early = await canvas.screenshot();
+      const early = await cameraFrame(canvas);
       const chapter = await page.locator("#journey").getAttribute("data-chapter");
       await wheel(page, distance * 2);
       await at(page, distance / viewport.height);
-      expect((await canvas.screenshot()).equals(early)).toBe(false);
+      expect((await cameraFrame(canvas)).equals(early)).toBe(false);
       expect(await page.evaluate(() => scrollY)).toBe(0);
       await expect(page.locator("#viewer figcaption")).toContainText("ภาพจำลอง");
       await expect(page.getByRole("link", { name: "ดูภาพดาวเทียมจริง" })).toBeInViewport();
-      const held = await canvas.screenshot();
+      const held = await cameraFrame(canvas);
       await page.waitForTimeout(250);
-      expect((await canvas.screenshot()).equals(held)).toBe(true);
+      expect((await cameraFrame(canvas)).equals(held)).toBe(true);
       await wheel(page, -distance * 2);
       await at(page, distance / (3 * viewport.height));
-      expect((await canvas.screenshot()).equals(early)).toBe(true);
+      expect((await cameraFrame(canvas)).equals(early)).toBe(true);
       await expect(page.locator("#journey")).toHaveAttribute("data-chapter", chapter!);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
     });
@@ -365,10 +370,7 @@ test("desktop wheel paints intermediate flight frames, reverses in flight, and s
     const canvas = await live(page);
     await page.keyboard.press("PageDown");
     await at(page, .2);
-    // Compare the rendered camera only. The caption's progress track is a DOM
-    // overlay whose scaled edge pixel can rasterize differently after a reversal.
-    const cameraFrame = () => canvas.screenshot({ style: "#viewer figcaption { visibility: hidden !important; }" });
-    const original = await cameraFrame();
+    const original = await cameraFrame(canvas);
     await page.clock.pauseAt(Date.now() + 1_000);
 
     // The scene publishes draw counts after each render, even at an identical pose.
@@ -402,7 +404,7 @@ test("desktop wheel paints intermediate flight frames, reverses in flight, and s
     expect(await paints.jsonValue()).toEqual(settled);
     // Capture before resuming: the held ground keeps its 20 s load timer pending,
     // and a slow software renderer can reach it during the capture.
-    expect((await cameraFrame()).equals(original)).toBe(true);
+    expect((await cameraFrame(canvas)).equals(original)).toBe(true);
     await page.clock.resume();
   } finally { releaseGround(); }
 });
@@ -574,16 +576,16 @@ test("keyboard progress, reload and orientation retain the camera position", asy
   const canvas = await live(page);
   await page.keyboard.press("PageDown");
   await at(page, .2);
-  const frame = await canvas.screenshot();
+  const frame = await cameraFrame(canvas);
   await page.keyboard.press("PageDown");
   await at(page, .4);
   await page.keyboard.press("PageUp");
   await at(page, .2);
-  expect((await canvas.screenshot()).equals(frame)).toBe(true);
+  expect((await cameraFrame(canvas)).equals(frame)).toBe(true);
   await page.reload();
   await live(page);
   await at(page, .2);
-  expect((await canvas.screenshot()).equals(frame)).toBe(true);
+  expect((await cameraFrame(canvas)).equals(frame)).toBe(true);
   for (const size of [portrait, { width: 844, height: 390 }]) {
     await page.setViewportSize(size);
     await expect.poll(async () => (await canvas.boundingBox())?.height).toBe(size.height);
@@ -668,6 +670,23 @@ test("keyboard and named previous/next controls reach every card and stop at the
   await expect(previousCard(page)).toBeEnabled();
   await track.press("ArrowLeft");
   await expect(previousCard(page)).toBeDisabled();
+});
+
+test("a jump to the last card shows it even when the browser reports no scroll", async ({ page }) => {
+  // Chromium can drop the scroll event of a jump that interrupts a smooth scroll.
+  await page.addInitScript(() => {
+    window.addEventListener("scroll", event => {
+      if (document.documentElement.dataset.dropScroll) event.stopImmediatePropagation();
+    }, { capture: true });
+  });
+  await page.setViewportSize(desktop);
+  await page.goto("/#explore-field");
+  await expect(exploreHeading(page)).toBeFocused();
+  await expect(nextCard(page)).toBeEnabled();
+  await page.evaluate(() => { document.documentElement.dataset.dropScroll = "1"; });
+  await cardTrack(page).press("End");
+  await expect(cards(page).getByRole("heading").last()).toBeInViewport({ ratio: .99 });
+  await expect(nextCard(page)).toBeDisabled();
 });
 
 test.describe("native touch card input", () => {
@@ -993,7 +1012,7 @@ for (const action of ["continue", "reverse", "skip", "expire", "held-input"] as 
       await at(page, .518);
       await expect(page.getByRole("status")).toContainText("กำลังโหลดภาพพื้นดิน");
       await expect(canvas).toBeInViewport();
-      const orbitFrame = () => canvas.screenshot({ style: "#viewer figcaption { visibility: hidden !important; }" });
+      const orbitFrame = () => cameraFrame(canvas);
       const frame = await orbitFrame();
       await expect(page.locator("#journey h1")).not.toHaveText("แปลงนาริมคลอง");
       if (action === "continue") {
