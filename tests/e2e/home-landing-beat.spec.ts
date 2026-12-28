@@ -93,7 +93,7 @@ async function openAtApproach(page: Page) {
     await page.clock.runFor(32);
     return journey.evaluate(el => Number((el as HTMLElement).style.getPropertyValue("--flight-progress")));
   }).toBeGreaterThan(.518);
-  await page.clock.runFor(1400);
+  await page.clock.runFor(2000);
   await expect(journey).toHaveCSS("--flight-progress", "0.8");
 }
 

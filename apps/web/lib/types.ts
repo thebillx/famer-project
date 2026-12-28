@@ -113,31 +113,6 @@ export type NdviGuidance = {
   policy_version: "agriscope-ndvi-guidance-v1";
 };
 
-export type SatelliteNdviSummary = {
-  field_id: string;
-  acquired_at: string;
-  period_basis: "utc_day";
-  algorithm_version: "agriscope-ndvi-summary-v1";
-  ndvi_mean: number;
-  ndvi_min: number;
-  ndvi_max: number;
-  ndvi_stddev: number;
-  sample_count: number;
-  valid_sample_count: number;
-  valid_pixel_ratio: number;
-  comparison: SatelliteNdviComparison | null;
-  comparison_status: "NOT_ASSESSABLE";
-  comparison_reason: "NO_PREVIOUS_OBSERVATION" | "COMMON_SPATIAL_SUPPORT_NOT_PROVEN";
-  guidance: NdviGuidance;
-};
-
-export type SatelliteNdviComparison = {
-  previous_acquired_at: string;
-  previous_ndvi_mean: number;
-  ndvi_mean_delta: number;
-  direction: "increased" | "decreased" | "unchanged";
-};
-
 export type Observation = {
   observation_id: string;
   field_id: string;

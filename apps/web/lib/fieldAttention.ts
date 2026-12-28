@@ -26,10 +26,9 @@ export function fieldAttentionLabel(item: FarmInspectionOverviewItem | undefined
   if (!item) return "กำลังอ่านผล…";
   switch (item.status) {
     case "NEEDS_INSPECTION":
-      if (item.visited_at) return "ไปดูแล้ว";
-      return item.changed_area_rai === null ? "ควรไปดู" : `ควรไปดู · ${friendlyRai(item.changed_area_rai)}`;
+      return item.visited_at ? "ไปดูแล้ว" : "ควรไปดู";
     case "MEASURED":
-      return "ยังไม่ต้องไปดู";
+      return "ยังไม่ต้องไป";
     case "NOT_ASSESSABLE":
       return "ยังบอกไม่ได้";
     case "FIRST_OBSERVATION":
@@ -109,6 +108,24 @@ export function wholeFieldExtent(changedRai: number | null, areaRai: string): "�
   if (changedRai === null || !(total > 0)) return null;
   const share = changedRai / total;
   return share >= 0.99 ? "ทั้งแปลง" : share >= 0.9 ? "เกือบทั้งแปลง" : null;
+}
+
+/** How much of the field the drop covers, in words; null when the sizes are not known. */
+export function changedShare(changedRai: number | null, areaRai: string): string | null {
+  const whole = wholeFieldExtent(changedRai, areaRai);
+  if (whole) return whole;
+  if (changedRai === null) return null;
+  const share = changedRai / Number(areaRai);
+  return share >= 0.4 && share <= 0.6 ? "ประมาณครึ่งแปลง" : `${friendlyRai(changedRai)} จากทั้งหมด ${fieldRai(areaRai)}`;
+}
+
+/** The headline for a field to visit: it names the place when the server's zone gives one. */
+export function visitHeadline(extent: string | null, places: readonly string[]): string {
+  if (extent) return `ไปดู${extent}`;
+  if (!places.length) return "ควรไปดูแปลงนี้";
+  if (places.length > 2) return `ไปดู ${places.length} จุดในแปลง`;
+  const last = places[places.length - 1];
+  return `ไปดู${places.join("และ")}${last === "กลางแปลง" ? "" : "ของแปลง"}`;
 }
 
 /** Even-odd test against every ring of one polygon, so a point in a hole is outside. */

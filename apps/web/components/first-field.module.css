@@ -1,0 +1,107 @@
+/* The page for someone with no fields yet: one glass card over the satellite map.
+   Doubled, so it wins over .workspace whichever stylesheet loads first. */
+.page.page {
+  display: grid;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--farm-gap) var(--farm-gap) 40px;
+  background: #14251c;
+  /* The sign-out button must rise above the shade behind the logo. */
+  isolation: auto;
+}
+
+/* Reaches up behind the logo, as the main map does. */
+.map { position: absolute; inset: calc(-1 * var(--farm-header-bleed)) 0 0; opacity: 0; }
+/* Whole and at once, not square by square. */
+.map[data-ready="true"] { opacity: 1; transition: opacity .5s ease-out; }
+@media (prefers-reduced-motion: reduce) { .map[data-ready="true"] { transition: none; } }
+.map > div { width: 100%; height: 100%; }
+
+.bar {
+  position: absolute;
+  top: calc(10px - var(--farm-header-bleed));
+  right: calc(var(--farm-gap) + 4px);
+  z-index: 21;
+}
+.bar > span { display: none; }
+.bar button { color: #fff; font-size: 14px; text-shadow: 0 1px 3px rgb(9 26 19 / .6); }
+.bar button:hover { color: #fff; }
+.bar p { top: 100%; right: 0; width: max-content; }
+
+.card,
+.bar {
+  --edge: 1px solid var(--farm-glass-edge, #c8d3ce);
+}
+.card {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template: "words sample" 1fr "action sample" auto "credits sample" 1fr / minmax(0, 1fr) minmax(0, 1.05fr);
+  column-gap: 28px;
+  width: min(840px, 100%);
+  border: var(--edge);
+  border-radius: 26px;
+  background: var(--farm-glass, #eef3f0);
+  -webkit-backdrop-filter: var(--farm-glass-filter, none);
+  backdrop-filter: var(--farm-glass-filter, none);
+  box-shadow: var(--farm-glass-shadow, 0 5px 18px -6px rgb(20 46 42 / .2));
+  padding: 26px;
+}
+.words { grid-area: words; align-self: end; }
+.words h1 { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.4; }
+.words h1 span { display: block; }
+.words p { margin: 8px 0 0; color: var(--agri-ink-muted); font-size: 16px; line-height: 1.6; }
+.action { grid-area: action; width: 100%; margin-top: 18px; }
+.credits { grid-area: credits; align-self: end; }
+.sample { grid-area: sample; position: relative; min-height: 290px; overflow: hidden; border-radius: 16px; }
+.sample small {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  border-radius: 99px;
+  background: rgb(20 37 28 / .82);
+  padding: 3px 11px;
+  color: #fff;
+  font-size: 12.5px;
+}
+
+@media (max-width: 720px) {
+  .page.page {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+    height: auto;
+    min-height: 100dvh;
+    padding: calc(10px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+  .bar {
+    position: relative;
+    inset: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    border: var(--edge);
+    border-radius: 18px;
+    background: var(--farm-glass, #eef3f0);
+    -webkit-backdrop-filter: var(--farm-glass-filter, none);
+    backdrop-filter: var(--farm-glass-filter, none);
+    box-shadow: var(--farm-glass-shadow, none);
+    padding: 2px 16px;
+  }
+  .bar > span { display: inline; font-size: 16px; font-weight: 680; }
+  .bar button, .bar button:hover { color: var(--agri-ink-muted); text-shadow: none; }
+  .card { display: flex; flex-direction: column; padding: 20px 18px 8px; }
+  .words { align-self: auto; }
+  .words h1 { font-size: 24px; line-height: 1.35; }
+  .words p { margin-top: 4px; font-size: 15px; }
+  .sample { flex: none; height: clamp(170px, 26dvh, 230px); min-height: 0; margin-top: 14px; }
+  .action { margin-top: 14px; }
+  .credits { align-self: auto; }
+}
+
+@media (forced-colors: active) {
+  .bar button { color: LinkText; text-shadow: none; }
+  .sample small { border: 1px solid CanvasText; }
+}

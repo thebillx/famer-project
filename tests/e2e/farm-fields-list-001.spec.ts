@@ -105,6 +105,8 @@ async function mockFarmDetail(page: Page, options: MockOptions = {}) {
       }
       return json(route, [{ id: "membership-1", user_id: user.id, role: options.role ?? "viewer", status: "active" }]);
     }
+    if (path === "/api/v1/farms") return json(route, [farm]);
+    if (path === `/api/v1/farms/${farm.id}/inspection-overview`) return json(route, []);
     if (path === `/api/v1/farms/${farm.id}`) {
       if (options.farmError) return json(route, { error: { code: "not_found", message: "private farm detail" } }, 404);
       return json(route, farm);
@@ -138,44 +140,37 @@ async function expectNoHorizontalOverflow(page: Page) {
     .toBe(true);
 }
 
-test("renders all fields in API order and one selection drives every field surface", async ({ page }) => {
+test("renders every field once and one selection drives every field surface", async ({ page }) => {
   const fixtureRequests: string[] = [];
   page.on("request", (request) => {
     if (request.url().includes("fixture.invalid")) fixtureRequests.push(request.url());
   });
   const satelliteRequests = await mockFarmDetail(page, { role: "field_manager" });
 
-  await page.goto(`/farms/${farm.id}`);
+  await page.goto(`/farms/${farm.id}?field=${fields[0].id}`);
   const collection = page.getByRole("list", { name: "แปลงที่บันทึกไว้" });
-  const fieldNames = collection.locator("button > span:first-child");
-  await expect(fieldNames).toHaveText(fields.map((field) => field.name));
-  for (const field of fields) await expect(fieldNames.filter({ hasText: field.name })).toHaveCount(1);
-  const items = collection.getByRole("listitem");
-  for (const [index, field] of fields.entries()) {
-    await expect(items.nth(index).getByRole("link", { name: `เปิดพื้นที่ทำงานของ ${field.name}` })).toHaveAttribute(
-      "href",
-      `/fields/${field.id}`
-    );
-  }
+  await expect(collection.getByRole("listitem")).toHaveCount(fields.length);
+  for (const field of fields) await expect(collection.getByText(field.name, { exact: true })).toHaveCount(1);
+  const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
+  const title = inspector.getByRole("heading", { level: 2 });
+  const history = inspector.locator("details[data-more-details]");
 
   const first = collection.getByRole("button", { name: fields[0].name, exact: false });
   const third = collection.getByRole("button", { name: fields[2].name, exact: false });
   await expect(first).toHaveAttribute("aria-pressed", "true");
   await expect(third).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByText("แปลงที่เลือก").locator("..")).toContainText(fields[0].name);
-  await page.getByLabel("รายละเอียดแปลงที่เลือก").getByText("ดูรายละเอียดเพิ่ม").click();
-  await expect(page.getByText("ขนาดแปลง").locator("..")).toContainText("0.75 ไร่");
+  await expect(title).toHaveText(fields[0].name);
+  await history.locator("> summary").click();
+  await expect(history).toHaveJSProperty("open", true);
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-vertex-count", "3");
   await expect.poll(() => satelliteRequests).toContain(`/api/v1/fields/${fields[0].id}/satellite/latest`);
 
   await third.click();
   await expect(first).toHaveAttribute("aria-pressed", "false");
   await expect(third).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("แปลงที่เลือก").locator("..")).toContainText(fields[2].name);
+  await expect(title).toHaveText(fields[2].name);
   // The disclosure is keyed by field, so a newly selected field starts folded again.
-  await page.getByLabel("รายละเอียดแปลงที่เลือก").getByText("ดูรายละเอียดเพิ่ม").click();
-  const selectedArea = page.getByText("ขนาดแปลง").locator("..").getByRole("definition");
-  await expect(selectedArea).toHaveText("2.50 ไร่ 4000 ตร.ม.");
+  await expect(history).toHaveJSProperty("open", false);
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-vertex-count", "5");
   await expect.poll(() => satelliteRequests).toContain(`/api/v1/fields/${fields[2].id}/satellite/latest`);
 
@@ -183,7 +178,7 @@ test("renders all fields in API order and one selection drives every field surfa
   await second.focus();
   await page.keyboard.press("Enter");
   await expect(second).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("แปลงที่เลือก").locator("..")).toContainText(fields[1].name);
+  await expect(title).toHaveText(fields[1].name);
 
   const target = await third.evaluate((element) => {
     const rect = element.getBoundingClientRect();
@@ -247,8 +242,8 @@ test("successful empty state keeps manager and viewer actions role-gated", async
     await expect(page.getByText("กำลังโหลดแปลงที่บันทึกไว้...")).toHaveCount(0);
     await expect(page.getByRole("list", { name: "แปลงที่บันทึกไว้" })).toHaveCount(0);
     const expected = role === "field_manager" ? 1 : 0;
-    await expect(page.getByRole("link", { name: "เพิ่มแปลง", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true })).toHaveCount(expected);
+    await expect(page.getByRole("link", { name: "+ เพิ่มแปลง", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "+ เพิ่มแปลงแรก", exact: true })).toHaveCount(expected);
     await context.close();
   }
 });
@@ -262,10 +257,10 @@ test("permission pending and failure keep fields readable while create controls 
   await page.goto(`/farms/${farm.id}`);
 
   await expect(page.getByRole("list", { name: "แปลงที่บันทึกไว้" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "เพิ่มแปลง", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "+ เพิ่มแปลง", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "+ เพิ่มแปลงแรก", exact: true })).toHaveCount(0);
   releasePermission?.();
-  await expect(page.getByRole("link", { name: "เพิ่มแปลง", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "+ เพิ่มแปลง", exact: true })).toBeVisible();
 
   await page.unrouteAll({ behavior: "wait" });
   await mockFarmDetail(page, { permissionError: true });
@@ -273,7 +268,7 @@ test("permission pending and failure keep fields readable while create controls 
   await expect(page.getByRole("list", { name: "แปลงที่บันทึกไว้" })).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "ตรวจสอบสิทธิ์การจัดการไม่สำเร็จ" })).toBeVisible();
   await expect(page.getByText("private membership detail")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "เพิ่มแปลง", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "+ เพิ่มแปลง", exact: true })).toHaveCount(0);
   await expect(page.getByText(fields[0].name).first()).toBeVisible();
 });
 

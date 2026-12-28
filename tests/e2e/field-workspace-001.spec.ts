@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import archive from "../../apps/web/public/product/mae-hia/manifest.json";
-import type { NdviGuidance, FieldBoundary, FieldChange, Observation, ObservationNdviSummary, ObservationRaster, User } from "../../apps/web/lib/types";
+import type { Farm, FarmInspectionOverviewItem, NdviGuidance, FieldBoundary, FieldChange, Observation, ObservationNdviSummary, ObservationRaster, User } from "../../apps/web/lib/types";
 
 const analysisVersion = "agriscope-ndvi-summary-v1+agriscope-ndvi-raster-v1";
 const field: FieldBoundary = {
@@ -14,6 +14,16 @@ const field: FieldBoundary = {
   },
   area_sqm: "5440",
   area_rai: "3.40",
+  status: "active",
+  created_at: "2026-08-01T00:00:00Z",
+  updated_at: "2026-08-01T00:00:00Z"
+};
+
+const farm: Farm = {
+  id: field.farm_id,
+  organization_id: field.organization_id,
+  name: "สวนเหนือ",
+  province: "เชียงใหม่",
   status: "active",
   created_at: "2026-08-01T00:00:00Z",
   updated_at: "2026-08-01T00:00:00Z"
@@ -102,21 +112,8 @@ const unavailable: Observation = {
   comparison_eligible: false
 };
 
-// Dark fixture with a cyan square exactly at the image center. The corresponding
-// change fixture is a ring around the geographic center, so the browser can measure
-// real rendered landmark registration instead of trusting data attributes.
 const previewPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAS0lEQVR4nGMU0RD5zzCAgGkgLR91wKgDRh0w6oBRBwwKB7CQo+nN9ddYxUU0RUk2a8BDYNQBow5gHG2SjTpg1AGjDhh1wKgDBtoBANapBd8qNoQFAAAAAElFTkSuQmCC",
-  "base64"
-);
-
-const ndviBeforePng = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGMQafrwHx9mGBkKAMT2oUH/iZdxAAAAAElFTkSuQmCC",
-  "base64"
-);
-
-const ndviAfterPng = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGN4FiD3Hx9mGBkKALVclMFhB9qwAAAAAElFTkSuQmCC",
   "base64"
 );
 
@@ -242,18 +239,30 @@ type Operation = "preview" | "ndvi-summary" | "ndvi-raster" | "ndvi-raster/image
 type MockOptions = {
   observations?: Observation[];
   rasterBounds?: ObservationRaster["bounds"];
-  rasterImages?: Record<string, Buffer>;
   summaryStats?: Record<string, Partial<Pick<ObservationNdviSummary, "ndvi_mean" | "ndvi_min" | "ndvi_max" | "ndvi_stddev" | "guidance">>>;
   requestGates?: Map<string, Promise<void>>;
   summaryErrors?: Record<string, ErrorResponse>;
+  previewBounds?: string | null;
   previewErrors?: Record<string, ErrorResponse>;
   changeResponse?: FieldChange | ErrorResponse;
   changeGate?: Promise<void>;
-  styleError?: () => boolean;
+  overview?: () => Partial<FarmInspectionOverviewItem>;
   userResponse?: () => User;
   fieldResponse?: () => FieldBoundary | ErrorResponse;
+  /** What the summary and raster answers claim to be about, for identity checks. */
+  tamper?: Partial<ObservationNdviSummary & ObservationRaster>;
+  imageError?: () => boolean;
   onLogin?: () => void;
 };
+
+const measuredOverview: FarmInspectionOverviewItem = {
+  field_id: field.id, status: "MEASURED", needs_inspection: false,
+  latest_observation_id: after.observation_id, latest_acquired_at: after.acquired_at, latest_ndvi_mean: 0.62,
+  previous_observation_id: before.observation_id, previous_acquired_at: before.acquired_at, previous_ndvi_mean: 0.75,
+  ndvi_delta: -0.13, direction: "decreased", changed_area_rai: 0.5125, common_support_ratio: 0.9,
+  visited_at: null, level_guidance: null, change_guidance: null
+};
+const flagged = () => ({ status: "NEEDS_INSPECTION", needs_inspection: true } as const);
 
 // A 600 m frame around the field, in the server's six-decimal header format.
 const PREVIEW_BOUNDS = "98.982158,18.792286,98.987842,18.797714";
@@ -281,10 +290,10 @@ async function mockFieldWorkspace(page: Page, options: MockOptions = {}) {
     raster: {} as Record<string, number>,
     image: {} as Record<string, number>,
     change: 0,
+    overview: 0,
     login: 0
   };
   await page.route("https://tiles.openfreemap.org/**", async (route) => {
-    if (options.styleError?.()) return json(route, { error: "style unavailable" }, 503);
     return json(route, { version: 8, sources: {}, layers: [] });
   });
   await page.route("http://localhost:8000/api/v1/**", async (route) => {
@@ -298,8 +307,21 @@ async function mockFieldWorkspace(page: Page, options: MockOptions = {}) {
       return route.fulfill({ status: 204, body: "" });
     }
     if (path === "/api/v1/auth/csrf") return json(route, { csrf_token: "e2e-csrf" });
-    if (path === "/api/v1/farms") return json(route, []);
-    if (path === "/api/v1/organizations") return json(route, []);
+    const owner = (options.userResponse?.() ?? user).id === user.id;
+    if (path === "/api/v1/farms") return json(route, owner ? [farm] : []);
+    if (path === "/api/v1/organizations") return json(route, [{ id: farm.organization_id, name: "สหกรณ์", slug: "coop", status: "active" }]);
+    if (path === `/api/v1/organizations/${farm.organization_id}/members`) {
+      return json(route, [{ id: "member-1", user_id: (options.userResponse?.() ?? user).id, role: "organization_owner", status: "active" }]);
+    }
+    if (owner && path === `/api/v1/farms/${farm.id}`) return json(route, farm);
+    if (owner && path === `/api/v1/farms/${farm.id}/fields`) return json(route, [options.fieldResponse?.() ?? field]);
+    if (owner && path === `/api/v1/farms/${farm.id}/inspection-overview`) {
+      calls.overview += 1;
+      return json(route, [{ ...measuredOverview, ...options.overview?.() }]);
+    }
+    if (path === `/api/v1/fields/${field.id}/satellite/latest`) {
+      return json(route, { field_id: field.id, status: "not_searched", acquisition: null, searched_at: null, message_th: "ยังไม่มีผลการค้นหาดาวเทียมที่บันทึกไว้" });
+    }
     if (path === `/api/v1/fields/${field.id}`) {
       const response = options.fieldResponse?.() ?? field;
       return isErrorResponse(response) ? apiError(route, response) : json(route, response);
@@ -324,18 +346,21 @@ async function mockFieldWorkspace(page: Page, options: MockOptions = {}) {
           status: 200,
           contentType: "image/png",
           body: previewPng,
-          headers: { "X-Preview-Bounds": PREVIEW_BOUNDS, "Access-Control-Expose-Headers": "X-Preview-Bounds" }
+          headers: options.previewBounds === null
+            ? {}
+            : { "X-Preview-Bounds": options.previewBounds ?? PREVIEW_BOUNDS, "Access-Control-Expose-Headers": "X-Preview-Bounds" }
         });
       }
-      if (operation === "ndvi-raster/image") return route.fulfill({ status: 200, contentType: "image/png", body: options.rasterImages?.[observationId] ?? previewPng });
+      if (operation === "ndvi-raster/image" && options.imageError?.()) return apiError(route, { status: 503, code: "unavailable", message: "raw image detail" });
+      if (operation === "ndvi-raster/image") return route.fulfill({ status: 200, contentType: "image/png", body: previewPng });
       if (operation === "ndvi-summary") {
         const error = options.summaryErrors?.[observationId];
         if (error) return apiError(route, error);
         const observation = (options.observations ?? [poorQuality, after, before, legacy, unavailable]).find((item) => item.observation_id === observationId);
-        return observation ? json(route, { ...ndviSummary(observation), ...options.summaryStats?.[observationId] }) : apiError(route, { status: 404, code: "not_found", message: "not found" });
+        return observation ? json(route, { ...ndviSummary(observation), ...options.summaryStats?.[observationId], ...options.tamper }) : apiError(route, { status: 404, code: "not_found", message: "not found" });
       }
       const observation = (options.observations ?? [poorQuality, after, before, legacy, unavailable]).find((item) => item.observation_id === observationId);
-      return observation ? json(route, raster(observation, options.rasterBounds)) : apiError(route, { status: 404, code: "not_found", message: "not found" });
+      return observation ? json(route, { ...raster(observation, options.rasterBounds), ...options.tamper }) : apiError(route, { status: 404, code: "not_found", message: "not found" });
     }
     if (path === `/api/v1/fields/${field.id}/change`) {
       calls.change += 1;
@@ -348,955 +373,463 @@ async function mockFieldWorkspace(page: Page, options: MockOptions = {}) {
   return calls;
 }
 
-function map(page: Page) {
-  return page.locator(`[role="img"][data-field-id="${field.id}"]`);
+const measuredAfter: Observation = { ...after, analysis_ready: true };
+const panel = (page: Page) => page.getByLabel("รายละเอียดแปลงที่เลือก");
+const details = (page: Page) => panel(page).locator("details[data-more-details]");
+const dates = (page: Page) => details(page).getByRole("group", { name: "เลือกวันที่ของภาพ" });
+const dateButton = (page: Page, item: Observation) => dates(page).locator(`[data-observation-id="${item.observation_id}"]`);
+const number = (page: Page, label: string) => details(page).locator("dl > div").filter({ hasText: label }).locator("dd");
+const drop = (page: Page) => page.getByTestId("ndvi-decrease-area");
+
+/** Old field links lead to the main page with that field open; every test comes in that way. */
+async function openField(page: Page) {
+  await page.goto(`/fields/${field.id}`);
+  await expect(page).toHaveURL(new RegExp(`/farms/${farm.id}\\?field=${field.id}$`));
+  await expect(panel(page).getByRole("heading", { level: 2, name: field.name })).toBeVisible();
 }
 
-async function captureVisual(page: Page, name: string) {
-  const directory = process.env.MAP_VISUAL_ARTIFACT_DIR;
-  if (!directory) return;
-  await page.screenshot({ path: `${directory}/${test.info().project.name}-${name}.png`, fullPage: true });
+async function openHistory(page: Page) {
+  await openField(page);
+  await details(page).locator("> summary").click();
 }
 
-async function renderedLandmarks(page: Page) {
-  return map(page).locator("canvas[data-evidence-canvas='true']").evaluate((canvas) => {
-    const context = canvas.getContext("2d");
-    if (!context) return { cyan: null, clay: null, cyanCount: 0, clayCount: 0 };
-    const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
-    let cyanX = 0; let cyanY = 0; let cyanCount = 0;
-    let clayX = 0; let clayY = 0; let clayCount = 0;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const offset = (y * width + x) * 4;
-        const r = data[offset]; const g = data[offset + 1]; const b = data[offset + 2]; const a = data[offset + 3];
-        if (a > 0 && r < 90 && g > 165 && b > 165) { cyanX += x; cyanY += y; cyanCount += 1; }
-        if (a > 0 && r > 135 && r > g * 1.25 && g < 145 && b < 115) { clayX += x; clayY += y; clayCount += 1; }
-      }
-    }
-    return {
-      cyan: cyanCount ? { x: cyanX / cyanCount, y: cyanY / cyanCount } : null,
-      clay: clayCount ? { x: clayX / clayCount, y: clayY / clayCount } : null,
-      cyanCount,
-      clayCount
-    };
-  });
-}
-
-function distance(left: { x: number; y: number }, right: { x: number; y: number }) {
-  return Math.hypot(left.x - right.x, left.y - right.y);
-}
-
-async function renderedPixel(page: Page, horizontalRatio: number) {
-  return map(page).locator("canvas[data-evidence-canvas='true']").evaluate((node, ratio) => {
-    const canvas = node as HTMLCanvasElement;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("evidence canvas context unavailable");
-    const x = Math.min(canvas.width - 1, Math.max(0, Math.floor(canvas.width * ratio)));
-    const y = Math.floor(canvas.height * 0.5);
-    const pixel = context.getImageData(x, y, 1, 1).data;
-    return [pixel[0], pixel[1], pixel[2], pixel[3]];
-  }, horizontalRatio);
-}
-
-test("[mocked-api] acquired, eligible, measured, poor-quality, cold-cache, and last-good states stay distinct", async ({ page }) => {
-  let releaseSummary: (() => void) | undefined;
-  const summaryGate = new Promise<void>((resolve) => { releaseSummary = resolve; });
-  const calls = await mockFieldWorkspace(page, {
-    requestGates: new Map([[requestGateKey(after.observation_id, "ndvi-summary"), summaryGate]])
-  });
-  await page.goto(`/fields/${field.id}`);
-
-  await expect(page.getByText("ภาพล่าสุดที่ได้มา").locator("..")).toContainText("27 ส.ค.");
-  await expect(page.getByText("ล่าสุดที่พร้อมประเมิน").locator("..")).toContainText("22 ส.ค.");
-  await expect(page.getByText("ล่าสุดที่วัด NDVI สำเร็จ").locator("..")).toContainText("17 ส.ค.");
-
-  await page.locator(`[data-observation-id="${legacy.observation_id}"]`).click();
-  await expect(page.getByText("ยังยืนยันขอบเขตและแหล่งที่มาของภาพวันที่นี้ไม่ได้ จึงยังประเมิน NDVI ไม่ได้")).toBeVisible();
-  await expect(page.getByText("ล่าสุดที่พร้อมประเมิน").locator("..")).toContainText("22 ส.ค.");
-
-  await page.locator(`[data-observation-id="${poorQuality.observation_id}"]`).click();
-  await expect(page.getByText("ภาพวันที่เลือกมีเมฆปกคลุมสูง (84%) ยังไม่ใช้คำนวณ NDVI")).toBeVisible();
-  await captureVisual(page, "field-poor-quality");
-  expect(calls.preview[poorQuality.observation_id] ?? 0).toBe(0);
-  expect(calls.summary[poorQuality.observation_id] ?? 0).toBe(0);
-
-  const selectedAfter = page.locator(`[data-observation-id="${after.observation_id}"]`);
-  await selectedAfter.click();
-  await expect(selectedAfter).toHaveAttribute("data-current", "true");
-  await expect(page.getByText("กำลังประเมิน")).toBeVisible();
-  await expect.poll(() => calls.summary[after.observation_id]).toBe(1);
-  await expect.poll(() => calls.raster[after.observation_id]).toBe(1);
-  await expect.poll(() => calls.change).toBe(1);
-  releaseSummary?.();
-  await expect(page.getByText("0.62", { exact: true })).toBeVisible();
-  await expect(page.getByText("ล่าสุดที่วัด NDVI สำเร็จ").locator("..")).toContainText("22 ส.ค.");
-  await expect(page.getByText("วัดสำเร็จและบันทึกแล้ว")).toBeVisible();
-
-  const summaryCalls = calls.summary[after.observation_id];
-  const rasterCalls = calls.raster[after.observation_id];
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  await expect.poll(() => calls.image[after.observation_id]).toBe(1);
-  await expect(map(page)).toHaveAttribute("data-image-ready", "true");
-  await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  expect(calls.summary[after.observation_id]).toBe(summaryCalls);
-  expect(calls.raster[after.observation_id]).toBe(rasterCalls);
-  expect(calls.image[after.observation_id]).toBe(1);
-  await captureVisual(page, "field-ndvi-cold-cache");
+test("[mocked-api] old links open the main page: field, compare, edit field, edit area and add field", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [measuredAfter, before] });
+  await openField(page);
+  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
+  await expect(page).toHaveURL(new RegExp(`/farms/${farm.id}\\?field=${field.id}$`));
+  await page.goto(`/fields/${field.id}/settings`);
+  await expect(page.getByRole("dialog", { name: "แก้ไขแปลง" }).getByLabel("ชื่อแปลง")).toHaveValue(field.name);
+  await page.goto(`/farms/${farm.id}/settings`);
+  await expect(page.getByRole("dialog", { name: "แก้ไขพื้นที่" }).getByLabel("ชื่อพื้นที่")).toHaveValue(farm.name);
+  await page.goto(`/farms/${farm.id}/fields/new`);
+  await expect(page).toHaveURL(new RegExp(`/farms/new\\?farm=${farm.id}$`));
+  await expect(page.getByLabel("อยู่ในพื้นที่ไหน")).toHaveValue(farm.id);
 });
 
-test("[mocked-api] failed current analysis preserves the last-good measured observation", async ({ page }) => {
-  await mockFieldWorkspace(page, {
-    observations: [after, before],
-    summaryErrors: { [after.observation_id]: { status: 422, code: "satellite_insufficient_quality", message: "current attempt failed" } }
-  });
-  await page.goto(`/fields/${field.id}`);
-
-  await expect(page.getByText("การประเมินครั้งล่าสุดไม่สำเร็จ")).toBeVisible();
-  await expect(page.getByText("ล่าสุดที่วัด NDVI สำเร็จ").locator("..")).toContainText("17 ส.ค.");
-  await expect(page.getByText("current attempt failed")).toHaveCount(0);
-});
-
-test("[mocked-api] legacy observation never claims analytical readiness and requests no preview", async ({ page }) => {
-  const calls = await mockFieldWorkspace(page, { observations: [legacy] });
-  await page.goto(`/fields/${field.id}`);
-
-  await expect(page.getByText("ยังยืนยันขอบเขตและแหล่งที่มาของภาพวันที่นี้ไม่ได้ จึงยังประเมิน NDVI ไม่ได้")).toBeVisible();
-  await expect(page.getByText("ล่าสุดที่พร้อมประเมิน").locator("..")).toContainText("ยังไม่มี");
-  await expect(page.getByText("ล่าสุดที่วัด NDVI สำเร็จ").locator("..")).toContainText("ยังไม่มี");
-  await expect(map(page)).toHaveAttribute("data-map-ready", "true");
-  expect(calls.preview[legacy.observation_id] ?? 0).toBe(0);
-  expect(calls.summary[legacy.observation_id] ?? 0).toBe(0);
-  expect(calls.raster[legacy.observation_id] ?? 0).toBe(0);
-});
-
-test("[mocked-api] selection transition never exposes fully-loaded A assets or comparison under delayed B", async ({ page }) => {
-  let releaseSummary: (() => void) | undefined;
-  let releaseRaster: (() => void) | undefined;
-  const summaryGate = new Promise<void>((resolve) => { releaseSummary = resolve; });
-  const rasterGate = new Promise<void>((resolve) => { releaseRaster = resolve; });
-  const calls = await mockFieldWorkspace(page, {
-    observations: [after, before],
-    requestGates: new Map([
-      [requestGateKey(before.observation_id, "ndvi-summary"), summaryGate],
-      [requestGateKey(before.observation_id, "ndvi-raster"), rasterGate]
-    ])
-  });
-  await page.goto(`/fields/${field.id}`);
-  await expect(page.getByText("0.62", { exact: true })).toBeVisible();
-  await expect(page.getByText("↓ 0.13", { exact: true })).toBeVisible();
-
-  await page.evaluate((beforeId) => {
-    const scope = window as typeof window & { __agriscopeLeakSnapshots?: string[]; __agriscopeLeakObserver?: MutationObserver };
-    scope.__agriscopeLeakSnapshots = [];
-    scope.__agriscopeLeakObserver = new MutationObserver(() => {
-      const selected = document.querySelector(`[data-observation-id="${beforeId}"][data-current="true"]`);
-      if (!selected) return;
-      const text = document.body.innerText;
-      if (text.includes("0.62") || text.includes("↓ 0.13") || text.includes("0.51 ไร่")) scope.__agriscopeLeakSnapshots?.push(text);
-    });
-    scope.__agriscopeLeakObserver.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
-  }, before.observation_id);
-
-  const selectedBefore = page.locator(`[data-observation-id="${before.observation_id}"]`);
-  await selectedBefore.click();
-  await expect(selectedBefore).toHaveAttribute("data-current", "true");
-  await expect.poll(() => calls.summary[before.observation_id]).toBe(1);
-  await expect.poll(() => calls.raster[before.observation_id]).toBe(1);
-  await expect(page.getByText("0.62", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("↓ 0.13", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("0.51 ไร่", { exact: true })).toHaveCount(0);
-  const transitionLeaks = await page.evaluate(() => (window as typeof window & { __agriscopeLeakSnapshots?: string[] }).__agriscopeLeakSnapshots ?? []);
-  expect(transitionLeaks).toEqual([]);
-
-  releaseSummary?.(); releaseRaster?.();
-  await expect(page.getByText("0.75", { exact: true })).toBeVisible();
-  await page.evaluate(() => (window as typeof window & { __agriscopeLeakObserver?: MutationObserver }).__agriscopeLeakObserver?.disconnect());
-});
-
-test("[mocked-api] late A summary, raster, and change responses cannot overwrite B", async ({ page }) => {
-  let releaseSummary: (() => void) | undefined;
-  let releaseRaster: (() => void) | undefined;
-  let releaseChange: (() => void) | undefined;
-  const summaryGate = new Promise<void>((resolve) => { releaseSummary = resolve; });
-  const rasterGate = new Promise<void>((resolve) => { releaseRaster = resolve; });
-  const changeGate = new Promise<void>((resolve) => { releaseChange = resolve; });
-  const calls = await mockFieldWorkspace(page, {
-    observations: [after, before],
-    requestGates: new Map([
-      [requestGateKey(after.observation_id, "ndvi-summary"), summaryGate],
-      [requestGateKey(after.observation_id, "ndvi-raster"), rasterGate]
-    ]),
-    changeGate
-  });
-  await page.goto(`/fields/${field.id}`);
-  await expect.poll(() => calls.summary[after.observation_id]).toBe(1);
-  await expect.poll(() => calls.raster[after.observation_id]).toBe(1);
-  await expect.poll(() => calls.change).toBe(1);
-
-  const selectedBefore = page.locator(`[data-observation-id="${before.observation_id}"]`);
-  await selectedBefore.click();
-  await expect(selectedBefore).toHaveAttribute("data-current", "true");
-  releaseSummary?.(); releaseRaster?.(); releaseChange?.();
-  await page.waitForTimeout(250);
-  await expect(selectedBefore).toHaveAttribute("data-current", "true");
-  await expect(page.getByText("0.62", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("↓ 0.13", { exact: true })).toHaveCount(0);
-  await expect(map(page)).toHaveAttribute("data-render-key", new RegExp(before.observation_id));
-});
-
-test("[mocked-api] trend-first workspace opens measurable decrease evidence first", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before] });
-  await page.goto(`/fields/${field.id}`);
-
-  await expect(page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" })).toHaveAttribute("aria-pressed", "true");
-  const trend = page.locator('[data-trend-state="INSPECT"]');
-  await expect(trend).toContainText("แนวโน้มล่าสุด");
-  await expect(trend).toContainText("พบพื้นที่ควรตรวจ");
-  await expect(trend).toContainText("0.51 ไร่");
-  await expect(page.getByRole("link", { name: "เปรียบเทียบภาพ" })).toBeVisible();
-});
-
-test("[mocked-api] trend-first workspace reports measured increase without inventing priority", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: increasedNoDecreaseArea });
-  await page.goto(`/fields/${field.id}`);
-
-  const trend = page.locator('[data-trend-state="INCREASED"]');
-  await expect(trend).toContainText("NDVI เพิ่มขึ้นจากครั้งก่อน");
-  await expect(trend).toContainText("0.04");
-  await expect(trend).not.toContainText("พบพื้นที่ควรตรวจ");
-});
-
-test("[mocked-api] failed trend request stays distinct from absent evidence and can retry", async ({ page }) => {
-  const options: MockOptions = {
-    observations: [after, before],
-    changeResponse: { status: 503, code: "satellite_temporarily_unavailable", message: "unavailable" }
-  };
-  const calls = await mockFieldWorkspace(page, options);
-  await page.goto(`/fields/${field.id}`);
-  await expect(page.locator('[data-trend-state="ERROR"]')).toContainText("โหลดแนวโน้มไม่สำเร็จ");
-  await expect(page.locator('[data-trend-state="NO_COMPARISON"]')).toHaveCount(0);
-  await captureVisual(page, "field-trend-error");
-  options.changeResponse = change;
-  await page.getByRole("button", { name: "ลองโหลดแนวโน้มอีกครั้ง" }).click();
-  await expect(page.locator('[data-trend-state="INSPECT"]')).toContainText("พบพื้นที่ควรตรวจ");
-  expect(calls.change).toBe(2);
-});
-
-test("[mocked-api] malformed usable comparison fails closed instead of treating missing values as zero", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: malformedUsableChange });
-  await page.goto(`/fields/${field.id}`);
-
-  const trend = page.locator('[data-trend-state="NO_COMPARISON"]');
-  await expect(trend).toContainText("ยังสรุปแนวโน้มไม่ได้");
-  await expect(trend).toContainText("ข้อมูลไม่ครบ");
-  await expect(page.getByText(/^0(?:\.0+)? ไร่$/)).toHaveCount(0);
-  await expect(page.getByText("→ 0.00", { exact: true })).toHaveCount(0);
-});
-
-test("[mocked-api] not-assessable comparison never renders unchanged or zero changed area", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: notAssessable });
-  await page.goto(`/fields/${field.id}`);
-
-  await expect(page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator('[data-trend-state="NOT_ASSESSABLE"]')).toContainText("ข้อมูลยังไม่พอสำหรับสรุปแนวโน้ม");
-  await expect(page.getByText(/พื้นที่ร่วมที่ใช้วัดได้ 20\.0%/)).toBeVisible();
-  await expect(page.getByText(/^0(?:\.0+)? ไร่$/)).toHaveCount(0);
-  await expect(page.getByText("→ 0.00", { exact: true })).toHaveCount(0);
-});
-
-test("[mocked-api] insufficient field change layer is explicit in the first viewport", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: notAssessable });
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 844 });
+test("[mocked-api] an old link to a field that is gone, or answers as another field, opens nothing", async ({ page }) => {
+  let response: FieldBoundary | ErrorResponse = { status: 404, code: "not_found", message: "private field detail" };
+  await mockFieldWorkspace(page, { fieldResponse: () => response });
+  for (const next of [response, { ...field, id: "00000000-0000-0000-0000-000000000099" }]) {
+    response = next;
     await page.goto(`/fields/${field.id}`);
-    const notice = page.locator('[data-change-state="insufficient"]');
-    await expect(notice).toBeVisible();
-    await expect(notice).toContainText("ข้อมูลไม่พอที่จะวัดพื้นที่ลดลง");
-    await expect(notice).toContainText("20.0%");
-    await expect(page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" })).toHaveAttribute("aria-pressed", "true");
-    const canvas = page.getByRole("region", { name: "ภาพวิเคราะห์แปลง" });
-    const canvasBox = await canvas.boundingBox();
-    const noticeBox = await notice.boundingBox();
-    if (!canvasBox || !noticeBox) throw new Error("insufficient change state is not laid over the field map");
-    expect(noticeBox.y).toBeGreaterThanOrEqual(canvasBox.y);
-    expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(canvasBox.y + canvasBox.height);
-    await expect(page.getByText(/^0(?:\.0+)? ไร่$/)).toHaveCount(0);
-    await captureVisual(page, `field-change-insufficient-${width}`);
+    await expect(page.getByRole("alert").filter({ hasText: "เปิดแปลงนี้ไม่ได้" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "ไปแปลงของฉัน" })).toHaveAttribute("href", "/farms");
+    await expect(page.getByText("private field detail")).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/fields/${field.id}$`));
   }
 });
 
-test("[mocked-api] measured zero field change is status, not an alert", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: increasedNoDecreaseArea });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/fields/${field.id}`);
-
-  const notice = page.locator('[data-change-state="zero"]');
-  await expect(notice).toBeVisible();
-  await expect(notice).toContainText("ไม่พบพื้นที่ที่ NDVI ลดลงถึงเกณฑ์");
-  // The headline says it all; no technical coverage line under it.
-  await expect(notice).not.toContainText("90.0%");
-  await expect(notice).toHaveAttribute("role", "status");
+test("[mocked-api] a field to visit shows both dates at once, with the drop only on the latest", async ({ page }) => {
+  const calls = await mockFieldWorkspace(page, { observations: [measuredAfter, before], overview: flagged });
+  await openField(page);
+  await expect(panel(page).getByRole("heading", { name: "ไปดูกลางแปลง" })).toBeVisible();
+  const pair = panel(page).getByRole("region", { name: "ภาพเทียบสองวัน" });
+  const [first, last] = [pair.getByRole("figure", { name: /^ครั้งก่อน 17 ส\.ค\./ }), pair.getByRole("figure", { name: /^ล่าสุด 22 ส\.ค\./ })];
+  for (const figure of [first, last]) {
+    const image = figure.locator("image");
+    await expect(image).toHaveCount(1);
+    // The image covers the raster's own bounds, which here are exactly the field's box.
+    const [art, frame] = await Promise.all([image.boundingBox(), figure.getByRole("img").boundingBox()]);
+    expect(art!.width).toBeGreaterThan(40);
+    expect(art!.x).toBeGreaterThanOrEqual(frame!.x - 1);
+    expect(art!.x + art!.width).toBeLessThanOrEqual(frame!.x + frame!.width + 1);
+  }
+  await expect(first.getByTestId("ndvi-decrease-area")).toHaveCount(0);
+  await expect(last.getByTestId("ndvi-decrease-area")).toHaveCount(1);
+  // The two pictures sit side by side and never overlap.
+  const [a, b] = await Promise.all([first.boundingBox(), last.boundingBox()]);
+  expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x);
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
+  await expect(panel(page).getByText("ดาวเทียมไม่รู้สาเหตุ ต้องไปดูด้วยตาเอง")).toBeVisible();
+  // Reading saved results is all this page does on its own.
+  expect(calls.preview).toEqual({});
+  expect(calls.change).toBe(1);
 });
 
-test("[mocked-api] nonzero small measured area stays a measurable change", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: smallMeasuredDecrease });
-  await page.goto(`/fields/${field.id}`);
-
-  await expect(page.locator('[data-trend-state="INSPECT"]')).toContainText("พบพื้นที่ควรตรวจ");
-  await expect(page.locator('[data-trend-state="INSPECT"]')).toContainText("<0.01 ไร่");
-  await expect(page.locator('[data-change-state="zero"]')).toHaveCount(0);
+test("[mocked-api] a comparison picture loads behind a skeleton, and a failed one says so and can be retried", async ({ page }) => {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let broken = true;
+  const calls = await mockFieldWorkspace(page, {
+    observations: [measuredAfter, before], overview: flagged, imageError: () => broken,
+    requestGates: new Map([[requestGateKey(after.observation_id, "ndvi-raster/image"), gate], [requestGateKey(before.observation_id, "ndvi-raster/image"), gate]])
+  });
+  await openField(page);
+  const pair = panel(page).getByRole("region", { name: "ภาพเทียบสองวัน" });
+  await expect(pair.getByRole("status")).toHaveCount(2);
+  release?.();
+  await expect(pair.getByRole("alert")).toHaveText(["โหลดภาพไม่สำเร็จ", "โหลดภาพไม่สำเร็จ"]);
+  await expect(pair.locator("image")).toHaveCount(0);
+  await expect(page.getByText("raw image detail")).toHaveCount(0);
+  broken = false;
+  await pair.getByRole("button", { name: "ลองโหลดภาพอีกครั้ง" }).click();
+  await expect(pair.locator("image")).toHaveCount(2);
+  expect(calls.image).toEqual({ [before.observation_id]: 2, [after.observation_id]: 2 });
 });
 
-test("[mocked-api] trend-first workspace opens NDVI, not satellite, when no comparable observation exists", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [before] });
-  await page.goto(`/fields/${field.id}`);
+test("[mocked-api] an unmeasured date waits for a press, then is measured once", async ({ page }) => {
+  const calls = await mockFieldWorkspace(page);
+  await openField(page);
+  // Nothing is read until the person opens the history.
+  await expect(details(page)).not.toHaveAttribute("open");
+  await page.waitForTimeout(300);
+  expect(calls.summary).toEqual({});
+  await details(page).locator("> summary").click();
 
-  await expect(page.getByRole("button", { name: "NDVI", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "ภาพดาวเทียม" })).toHaveCount(0);
-  const trend = page.locator('[data-trend-state="NO_COMPARISON"]');
-  await expect(trend).toContainText("ยังสรุปแนวโน้มไม่ได้");
-  await expect(trend).toContainText("อย่างน้อยสองครั้ง");
+  await expect(dates(page).getByRole("button")).toHaveText([/27 ส\.ค\..*ใช้ไม่ได้/, /26 ส\.ค\..*ใช้ไม่ได้/, /25 ส\.ค\..*เมฆมาก/, /22 ส\.ค\..*ยังไม่ได้วัด/, /17 ส\.ค\..*วัดแล้ว/]);
+  await expect(dateButton(page, after)).toHaveAttribute("aria-pressed", "true");
+  await expect(details(page).getByText("ยังไม่ได้วัดภาพนี้")).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(calls.summary[after.observation_id] ?? 0).toBe(0);
+  expect(calls.change).toBe(0);
+
+  await details(page).getByRole("button", { name: "วัดความเขียวของภาพนี้" }).click();
+  await expect(number(page, "ค่าความเขียว")).toHaveText("0.62");
+  await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText("\u22120.13");
+  await expect(number(page, "ส่วนที่เขียวน้อยลง")).toHaveText("0.51 ไร่");
+  await expect(number(page, "ขนาดแปลง")).toHaveText("3.4 ไร่");
+  await expect(dateButton(page, after)).toContainText("วัดแล้ว");
+  // The first measurement can change the answer above, so that is read again.
+  await expect.poll(() => calls.overview).toBeGreaterThan(1);
+  await dateButton(page, before).click();
+  await expect(number(page, "ค่าความเขียว")).toHaveText("0.75");
+  await dateButton(page, after).click();
+  await expect(number(page, "ค่าความเขียว")).toHaveText("0.62");
+  expect([calls.summary[after.observation_id], calls.raster[after.observation_id], calls.image[after.observation_id], calls.change]).toEqual([1, 1, 1, 1]);
 });
 
-test("[mocked-api] single observation change layer explains missing comparison without changing the selected mode", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [before] });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/fields/${field.id}`);
-  await page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" }).click();
-
-  const notice = page.locator('[data-change-state="insufficient"]');
-  await expect(notice).toBeVisible();
-  await expect(notice).toContainText("ข้อมูลไม่พอที่จะวัดพื้นที่ลดลง");
-  await expect(notice).toContainText("อย่างน้อยสองช่วงเวลา");
-  await expect(page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("แสดงแผนที่ฐาน · ยังไม่มีภาพถ่ายดาวเทียมสำหรับวันที่เลือก")).toHaveCount(0);
+test("[mocked-api] dates that cannot be measured say why and ask for nothing", async ({ page }) => {
+  const calls = await mockFieldWorkspace(page);
+  await openHistory(page);
+  for (const [item, reason] of [
+    [poorQuality, "ภาพ 25 ส.ค. มีเมฆมาก (84%) จึงวัดความเขียวไม่ได้"],
+    [legacy, "ภาพ 26 ส.ค. ใช้วัดความเขียวไม่ได้"],
+    [unavailable, "ภาพ 27 ส.ค. ยังไม่พร้อมใช้"]
+  ] as const) {
+    await dateButton(page, item).click();
+    await expect(details(page).getByText(reason)).toBeVisible();
+    await expect(number(page, "ค่าความเขียว")).toHaveCount(0);
+    await expect(details(page).locator("image")).toHaveCount(0);
+    expect(calls.summary[item.observation_id] ?? 0).toBe(0);
+    expect(calls.raster[item.observation_id] ?? 0).toBe(0);
+    expect(calls.preview[item.observation_id] ?? 0).toBe(0);
+  }
 });
 
-test("[mocked-api] mobile trend workspace keeps context compact and controls touch-sized", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await mockFieldWorkspace(page, { observations: [after, before] });
-  await page.goto(`/fields/${field.id}`);
-
-  await expect(page.locator('[data-trend-state="INSPECT"]')).toContainText("พบพื้นที่ควรตรวจ");
-
-  const fieldRail = page.getByRole("heading", { level: 1, name: `แปลง ${field.name}` }).locator("..");
-  const canvas = page.getByRole("region", { name: "ภาพวิเคราะห์แปลง" });
-  const mode = page.getByRole("button", { name: "พื้นที่ NDVI ลดลง" });
-  const timeline = page.locator(`[data-observation-id="${after.observation_id}"]`);
-
-  const railBox = await fieldRail.boundingBox();
-  const canvasBox = await canvas.boundingBox();
-  const modeBox = await mode.boundingBox();
-  const timelineBox = await timeline.boundingBox();
-
-  expect(railBox?.height ?? 999).toBeLessThan(100);
-  expect(canvasBox?.height ?? 0).toBeGreaterThanOrEqual(400);
-  expect(canvasBox?.y ?? 999).toBeLessThan(180);
-  expect(modeBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-  expect(timelineBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-  await expect(page.locator("body")).not.toHaveCSS("overflow-x", "scroll");
-});
-
-for (const width of [390, 920]) {
-test(`[mocked-api] NDVI compare at ${width}px shows both dates without overlap`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 844 });
-  await mockFieldWorkspace(page, { observations: [after, before] });
-  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  await expect(page.getByRole("heading", { name: "เทียบสองวัน" })).toBeVisible();
-  const earlier = page.getByLabel(/^ก่อน /);
-  const latest = page.getByLabel(/^ล่าสุด /);
-  await expect(earlier.locator("output")).toHaveText("0.75");
-  await expect(latest.locator("output")).toHaveText("0.62");
-  await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("\u22120.13");
-  const earlierBox = await earlier.boundingBox();
-  const latestBox = await latest.boundingBox();
-  if (!earlierBox || !latestBox) throw new Error("NDVI panels missing");
-  expect(earlierBox.x + earlierBox.width).toBeLessThanOrEqual(width);
-  expect(latestBox.x + latestBox.width).toBeLessThanOrEqual(width);
-  const overlap = earlierBox.x < latestBox.x + latestBox.width && latestBox.x < earlierBox.x + earlierBox.width
-    && earlierBox.y < latestBox.y + latestBox.height && latestBox.y < earlierBox.y + earlierBox.height;
-  expect(overlap).toBe(false);
-  // Both dates share one row, on phones too, so they are seen together.
-  expect(Math.abs(earlierBox.y - latestBox.y)).toBeLessThanOrEqual(1);
-  await captureVisual(page, `field-compare-layout-${width}`);
-});
+for (const [name, code, message] of [
+  ["a failed measurement", "satellite_insufficient_quality", "โหลดภาพไม่สำเร็จ"],
+  ["a used-up daily quota", "provider_quota_exhausted", "ใช้โควต้าประมวลผลภาพดาวเทียมของวันนี้ครบแล้ว"]
+] as const) {
+  test(`[mocked-api] ${name} says so, shows no numbers and leaves other dates usable`, async ({ page }) => {
+    const calls = await mockFieldWorkspace(page, {
+      observations: [after, before],
+      summaryErrors: { [after.observation_id]: { status: 422, code, message: "current attempt failed" } }
+    });
+    await openHistory(page);
+    await details(page).getByRole("button", { name: "วัดความเขียวของภาพนี้" }).click();
+    await expect(details(page).getByRole("alert").filter({ hasText: message })).toBeVisible();
+    await expect(number(page, "ค่าความเขียว")).toHaveText("—");
+    await expect(page.getByText("current attempt failed")).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(calls.summary[after.observation_id]).toBe(1);
+    await dateButton(page, before).click();
+    await expect(number(page, "ค่าความเขียว")).toHaveText("0.75");
+  });
 }
 
-test("[mocked-api] non-uniform NDVI rasters are drawn in both panels without true-colour previews", async ({ page }) => {
-  const rasterBefore = { ...before, imagery_available: false, source: "ข้อมูลสาธิต" as const };
-  const rasterAfter = { ...after, imagery_available: false, source: "ข้อมูลสาธิต" as const };
+test("[mocked-api] picking date B never shows date A's numbers or comparison while B is loading", async ({ page }) => {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  // An older date that nothing has read yet, so its answers can be held back.
+  const oldest: Observation = { ...before, observation_id: "00000000-0000-0000-0000-000000000040", acquired_at: "2026-08-12T03:00:00Z" };
   const calls = await mockFieldWorkspace(page, {
-    observations: [rasterAfter, rasterBefore],
-    rasterImages: {
-      [rasterBefore.observation_id]: ndviBeforePng,
-      [rasterAfter.observation_id]: ndviAfterPng
-    }
+    observations: [measuredAfter, before, oldest],
+    summaryStats: { [oldest.observation_id]: { ndvi_mean: 0.31 } },
+    requestGates: new Map([[requestGateKey(oldest.observation_id, "ndvi-summary"), gate]])
   });
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/fields/${field.id}/compare?before=${rasterBefore.observation_id}&after=${rasterAfter.observation_id}`);
-  await expect.poll(() => calls.image[rasterBefore.observation_id] ?? 0).toBe(1);
-  await expect.poll(() => calls.image[rasterAfter.observation_id] ?? 0).toBe(1);
-  await expect(page.locator("svg image")).toHaveCount(2);
-  expect(calls.preview[rasterBefore.observation_id] ?? 0).toBe(0);
-  expect(calls.preview[rasterAfter.observation_id] ?? 0).toBe(0);
+  await openHistory(page);
+  await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText("\u22120.13");
+  await page.evaluate((id) => {
+    const scope = window as typeof window & { __leaks?: string[] };
+    scope.__leaks = [];
+    new MutationObserver(() => {
+      if (!document.querySelector(`[data-observation-id="${id}"][aria-pressed="true"]`)) return;
+      const text = document.querySelector("details[data-more-details] dl")?.textContent ?? "";
+      if (/0\.62|0\.13|0\.51/.test(text)) scope.__leaks?.push(text);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+  }, oldest.observation_id);
+  await dateButton(page, oldest).click();
+  await expect.poll(() => calls.summary[oldest.observation_id]).toBe(1);
+  await expect(number(page, "ค่าความเขียว")).toHaveText("—");
+  await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText("—");
+  await expect(drop(page)).toHaveCount(0);
+  release?.();
+  await expect(number(page, "ค่าความเขียว")).toHaveText("0.31");
+  await expect(details(page).getByText("ไม่มีภาพก่อนหน้านี้ให้เทียบ")).toBeVisible();
+  expect(await page.evaluate(() => (window as typeof window & { __leaks?: string[] }).__leaks)).toEqual([]);
 });
 
-test("[mocked-api] uniform demo rasters show measured values and delta without a satellite toggle", async ({ page }) => {
-  const demoBefore = { ...before, imagery_available: false, source: "ข้อมูลสาธิต" as const };
-  const demoAfter = { ...after, imagery_available: false, source: "ข้อมูลสาธิต" as const };
+test("[mocked-api] late answers for date A cannot overwrite date B", async ({ page }) => {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
   const calls = await mockFieldWorkspace(page, {
-    observations: [demoAfter, demoBefore],
-    summaryStats: {
-      [demoBefore.observation_id]: { ndvi_mean: 0.75, ndvi_min: 0.75, ndvi_max: 0.75, ndvi_stddev: 0 },
-      [demoAfter.observation_id]: { ndvi_mean: 0.62, ndvi_min: 0.62, ndvi_max: 0.62, ndvi_stddev: 0 }
-    },
-    rasterImages: {
-      [demoBefore.observation_id]: ndviBeforePng,
-      [demoAfter.observation_id]: ndviAfterPng
-    }
+    observations: [measuredAfter, before],
+    requestGates: new Map([[requestGateKey(after.observation_id, "ndvi-summary"), gate]])
   });
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/fields/${field.id}/compare?before=${demoBefore.observation_id}&after=${demoAfter.observation_id}`);
-  await expect(page.getByLabel(/^ก่อน /).locator("output")).toHaveText("0.75");
-  await expect(page.getByLabel(/^ล่าสุด /).locator("output")).toHaveText("0.62");
-  await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("\u22120.13");
-  await expect(page.getByRole("button", { name: "ภาพดาวเทียม" })).toHaveCount(0);
-  await expect.poll(() => calls.image[demoBefore.observation_id] ?? 0).toBe(1);
-  await expect.poll(() => calls.image[demoAfter.observation_id] ?? 0).toBe(1);
-  expect(calls.preview[demoBefore.observation_id] ?? 0).toBe(0);
-  expect(calls.preview[demoAfter.observation_id] ?? 0).toBe(0);
-  await captureVisual(page, "field-compare-uniform-demo");
+  await openHistory(page);
+  await expect.poll(() => calls.summary[after.observation_id]).toBe(1);
+  await dateButton(page, before).click();
+  await expect(number(page, "ค่าความเขียว")).toHaveText("0.75");
+  release?.();
+  await page.waitForTimeout(400);
+  await expect(dateButton(page, before)).toHaveAttribute("aria-pressed", "true");
+  await expect(number(page, "ค่าความเขียว")).toHaveText("0.75");
+  await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText("—");
 });
 
-test("[mocked-api] NDVI comparison shows both dates side by side and asks for the comparison once", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before] });
-  let changeRequests = 0;
-  page.on("request", (request) => { if (request.url().includes("/change?")) changeRequests += 1; });
-  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  await expect(page.getByRole("heading", { name: "เทียบสองวัน" })).toBeVisible();
-  await expect(page.getByLabel(/^ก่อน /)).toBeVisible();
-  await expect(page.getByLabel(/^ล่าสุด /)).toBeVisible();
-  await expect(page.getByRole("button", { name: "ภาพดาวเทียม" })).toHaveCount(0);
-  await expect.poll(() => changeRequests).toBe(1);
+test("[mocked-api] a failed comparison is an error, not a zero, and can be retried", async ({ page }) => {
+  const options: MockOptions = {
+    observations: [measuredAfter, before],
+    changeResponse: { status: 503, code: "satellite_temporarily_unavailable", message: "raw change detail" }
+  };
+  const calls = await mockFieldWorkspace(page, options);
+  await openHistory(page);
+  await expect(details(page).getByRole("alert").filter({ hasText: "โหลดผลเทียบไม่สำเร็จ" })).toBeVisible();
+  await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText("—");
+  await expect(page.getByText("raw change detail")).toHaveCount(0);
+  options.changeResponse = change;
+  await details(page).getByRole("button", { name: "ลองโหลดอีกครั้ง" }).click();
+  await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText("\u22120.13");
+  expect(calls.change).toBe(2);
 });
 
-const highGuidance: NdviGuidance = {
-  code: "HIGH",
-  tone: "positive",
-  title: "พืชเขียวดี",
-  meaning: "พืชเขียวและคลุมดินได้ดี",
-  actions: ["ดูแลตามปกติ"],
-  caution: "ดาวเทียมบอกได้แค่ความเขียว ไม่บอกสาเหตุ ควรดูแปลงจริงก่อนตัดสินใจ",
-  policy_version: "agriscope-ndvi-guidance-v1"
-};
-
-const inspectGuidance: NdviGuidance = {
-  code: "INSPECT",
-  tone: "watch",
-  title: "มีจุดที่เขียวลดลงชัด",
-  meaning: "บางบริเวณเขียวน้อยลงมากเมื่อเทียบกับครั้งก่อน",
-  actions: ["ไปดูจุดที่ไฮไลต์ก่อน", "ถ้าเพิ่งเก็บเกี่ยวหรือไถ ถือว่าปกติ"],
-  caution: highGuidance.caution,
-  policy_version: "agriscope-ndvi-guidance-v1"
-};
-
-const notAssessableGuidance: NdviGuidance = {
-  code: "NOT_ASSESSABLE",
-  tone: "insufficient",
-  title: "ยังเทียบไม่ได้",
-  meaning: "ภาพสองครั้งนี้ยังนำมาเทียบกันไม่ได้ จึงยังบอกไม่ได้ว่าแปลงเป็นอย่างไร",
-  actions: ["รอภาพครั้งหน้า หรือไปดูแปลงเอง"],
-  caution: highGuidance.caution,
-  policy_version: "agriscope-ndvi-guidance-v1"
-};
-
-test("[mocked-api] field inspector explains the selected NDVI value and the comparison in plain words", async ({ page }) => {
-  await mockFieldWorkspace(page, {
-    observations: [after, before],
-    summaryStats: { [after.observation_id]: { guidance: highGuidance } },
-    changeResponse: { ...change, guidance: inspectGuidance }
+for (const [name, response] of [
+  ["not-assessable", notAssessable],
+  ["malformed", malformedUsableChange],
+  ["for another pair of dates", { ...change, before_observation_id: legacy.observation_id }],
+  ["for another field", { ...change, field_id: "00000000-0000-0000-0000-000000000099" }]
+] as const) {
+  test(`[mocked-api] a comparison that is ${name} never reads as unchanged or as zero area`, async ({ page }) => {
+    await mockFieldWorkspace(page, { observations: [measuredAfter, before], changeResponse: response });
+    await openHistory(page);
+    await expect(details(page).getByText("ภาพสองวันนี้ยังเทียบกันไม่ได้")).toBeVisible();
+    await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText("—");
+    await expect(number(page, "ส่วนที่เขียวน้อยลง")).toHaveText("—");
+    await expect(drop(page)).toHaveCount(0);
+    await expect(details(page)).not.toContainText(/ปกติ|ไม่มีส่วนไหน/);
   });
-  await page.goto(`/fields/${field.id}`);
-  // The trend headline already says what happened, so the comparison note shows only next steps.
-  const comparison = page.getByLabel("ควรทำ: มีจุดที่เขียวลดลงชัด");
-  await expect(comparison).toContainText("ไปดูจุดที่ไฮไลต์ก่อน");
-  await expect(comparison).not.toContainText(inspectGuidance.meaning);
-  await expect(comparison).toHaveAttribute("data-tone", "watch");
-  const level = page.getByLabel(/^ค่า NDVI นี้: /);
-  await expect(level).toContainText("พืชเขียวดี");
-  await expect(level).toContainText("ไม่บอกสาเหตุ");
-  // The caution is said once on the page.
-  await expect(page.getByText("ไม่บอกสาเหตุ")).toHaveCount(1);
-  await expect(level).toHaveAttribute("data-tone", "positive");
-  await captureVisual(page, "field-guidance");
+}
+
+for (const [name, response, delta, area] of [
+  ["a rise with no drop", increasedNoDecreaseArea, "+0.04", "ไม่มี"],
+  ["a very small drop", smallMeasuredDecrease, "\u22120.13", "ไม่ถึง 0.01 ไร่"],
+  // The server compares only what both dates measured; it wins over the two field means (0.75 to 0.62).
+  ["the common-area result", { ...increasedNoDecreaseArea, ndvi_delta: 0.05 }, "+0.05", "ไม่มี"],
+  ["a change too small for two decimals", { ...increasedNoDecreaseArea, ndvi_delta: -0.002 }, "\u22120.002", "ไม่มี"],
+  ["no change", { ...increasedNoDecreaseArea, ndvi_delta: 0 }, "0.000", "ไม่มี"],
+  ["a change that rounds to nothing", { ...increasedNoDecreaseArea, ndvi_delta: -0.0003 }, "0.000", "ไม่มี"]
+] as const) {
+  test(`[mocked-api] ${name} is written as ${delta} and ${area}`, async ({ page }) => {
+    await mockFieldWorkspace(page, { observations: [measuredAfter, before], changeResponse: response });
+    await openHistory(page);
+    await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText(delta);
+    await expect(number(page, "ส่วนที่เขียวน้อยลง")).toHaveText(area);
+  });
+}
+
+test("[mocked-api] a single image says there is nothing to compare with", async ({ page }) => {
+  const calls = await mockFieldWorkspace(page, {
+    observations: [measuredAfter],
+    overview: () => ({ status: "FIRST_OBSERVATION", previous_observation_id: null, previous_acquired_at: null, previous_ndvi_mean: null, ndvi_delta: null, direction: null, changed_area_rai: null })
+  });
+  await openHistory(page);
+  await expect(panel(page).getByRole("region", { name: "สรุปแปลงนี้" })).toContainText("มีภาพ 22 ส.ค. ภาพเดียว รออีกภาพมาเทียบ");
+  await expect(details(page).getByText("ไม่มีภาพก่อนหน้านี้ให้เทียบ")).toBeVisible();
+  await expect(number(page, "ค่าความเขียว")).toHaveText("0.62");
+  await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText("—");
+  expect(calls.change).toBe(0);
 });
 
-test("[mocked-api] a tiny rise the server calls stable never headlines as an increase", async ({ page }) => {
-  const stableGuidance: NdviGuidance = {
-    code: "STABLE",
-    tone: "neutral",
-    title: "เขียวเท่าเดิม",
-    meaning: "เปลี่ยนน้อยมาก ไม่ถึง 0.03",
-    actions: ["ดูแลตามปกติ"],
-    caution: highGuidance.caution,
-    policy_version: "agriscope-ndvi-guidance-v1"
+test("[mocked-api] the numbers explain the value but never give advice against the answer above", async ({ page }) => {
+  const guidance: NdviGuidance = {
+    code: "HIGH", tone: "positive", title: "พืชเขียวดี", meaning: "พืชเขียวและคลุมดินได้ดี",
+    actions: ["ดูแลตามปกติ"], caution: "ดาวเทียมบอกได้แค่ความเขียว ไม่บอกสาเหตุ", policy_version: "agriscope-ndvi-guidance-v1"
   };
   await mockFieldWorkspace(page, {
-    observations: [after, before],
-    changeResponse: { ...increasedNoDecreaseArea, ndvi_delta: 0.017, guidance: stableGuidance }
+    observations: [measuredAfter, before], overview: flagged,
+    summaryStats: { [after.observation_id]: { guidance } }
   });
-  await page.goto(`/fields/${field.id}`);
-  const trend = page.getByRole("region", { name: "แนวโน้มล่าสุด" }).or(page.locator("[data-trend-state]")).first();
-  await expect(page.locator("[data-trend-state]")).toHaveAttribute("data-trend-state", "UNCHANGED");
-  await expect(trend).toContainText("NDVI ใกล้เคียงครั้งก่อน");
-  await expect(trend).toContainText("เพิ่มขึ้นเพียง 0.02");
-  await expect(trend).not.toContainText("NDVI เพิ่มขึ้นจากครั้งก่อน");
+  await openHistory(page);
+  await expect(details(page).getByText(/^ค่านี้แปลว่าพืชเขียวดี/)).toBeVisible();
+  await expect(panel(page)).not.toContainText("ดูแลตามปกติ");
+  // The pair is already shown above, so opening the history does not repeat it.
+  await expect(panel(page).locator("image")).toHaveCount(2);
 });
-
-test("[mocked-api] compare page shows comparison guidance and what the latest value means", async ({ page }) => {
-  await mockFieldWorkspace(page, {
-    observations: [after, before],
-    summaryStats: { [after.observation_id]: { guidance: highGuidance } },
-    changeResponse: { ...change, guidance: inspectGuidance }
-  });
-  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  const comparison = page.getByLabel(/^เทียบสองครั้ง: /);
-  await expect(comparison).toContainText("มีจุดที่เขียวลดลงชัด");
-  await expect(comparison).toContainText("ไปดูจุดที่ไฮไลต์ก่อน");
-  await expect(page.getByLabel(/^ค่า NDVI ล่าสุด: /)).toContainText("พืชเขียวดี");
-  await expect(page.getByText("ไม่บอกสาเหตุ")).toHaveCount(1);
-  await expect(page.getByLabel(/^ล่าสุด /).getByTestId("ndvi-decrease-area")).toHaveCount(1);
-  await expect(page.getByLabel(/^ก่อน /).getByTestId("ndvi-decrease-area")).toHaveCount(0);
-  await expect(page.getByText("กรอบสีส้ม = จุดที่ควรไปดู")).toBeVisible();
-  await captureVisual(page, "compare-guidance");
-});
-
-test("[mocked-api] not-assessable comparison guidance never reads as normal", async ({ page }) => {
-  await mockFieldWorkspace(page, {
-    observations: [after, before],
-    changeResponse: { ...notAssessable, guidance: notAssessableGuidance }
-  });
-  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  const comparison = page.getByLabel(/^เทียบสองครั้ง: /);
-  await expect(comparison).toContainText("ยังเทียบไม่ได้");
-  await expect(comparison).toHaveAttribute("data-tone", "insufficient");
-  await expect(comparison).not.toContainText("ดูแลตามปกติ");
-  // No level note here, so the caution comes from the comparison, still shown once.
-  await expect(page.getByText("ไม่บอกสาเหตุ")).toHaveCount(1);
-  // Both dates still have field means, but an unassessable comparison shows no delta or decrease area.
-  await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("—");
-  // The verdict says it once; the change figure does not repeat it.
-  await expect(page.getByText(/เทียบไม่ได้/)).toHaveCount(1);
-  await expect(page.getByTestId("ndvi-decrease-area")).toHaveCount(0);
-});
-
-test("[mocked-api] compare delta follows the common-area comparison, not the two field means", async ({ page }) => {
-  // Field means rise (0.60 -> 0.64) while the common measured area falls; the server comparison wins.
-  await mockFieldWorkspace(page, {
-    observations: [after, before],
-    summaryStats: { [before.observation_id]: { ndvi_mean: 0.6 }, [after.observation_id]: { ndvi_mean: 0.64 } },
-    changeResponse: { ...increasedNoDecreaseArea, ndvi_delta: -0.05 }
-  });
-  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("\u22120.05");
-  await expect(page.getByLabel("ผลต่าง NDVI").locator("small")).toHaveCount(0);
-});
-
-
-test("[mocked-api] a change too small for two decimals is shown with three", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], summaryStats: {
-    [before.observation_id]: { ndvi_mean: 0.476 },
-    [after.observation_id]: { ndvi_mean: 0.474 }
-  }, changeResponse: { ...increasedNoDecreaseArea, ndvi_delta: -0.002 } });
-  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("\u22120.002");
-});
-
-for (const [delta, earlierMean] of [[0, 0.476], [-0.0003, 0.4763]] as const) {
-  test(`[mocked-api] a change of ${delta} reads as an unsigned 0.000`, async ({ page }) => {
-    await mockFieldWorkspace(page, { observations: [after, before], summaryStats: {
-      [before.observation_id]: { ndvi_mean: earlierMean },
-      [after.observation_id]: { ndvi_mean: 0.476 }
-    }, changeResponse: { ...increasedNoDecreaseArea, ndvi_delta: delta } });
-    await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-    await expect(page.getByLabel("ผลต่าง NDVI").locator("strong")).toHaveText("0.000");
-  });
-}
 
 test.describe("archived sample on a device far from Thailand", () => {
   test.use({ timezoneId: "America/Los_Angeles" });
 
-  test("[mocked-api] archived sample keeps its UTC date and 10 m credit on the field and compare pages", async ({ page }) => {
-    const note = "1 จุด = 10 ม. · Contains modified Copernicus Sentinel data (2025)";
-    const cached = { imagery_available: false, source: "Sentinel-2 · เก็บไว้ล่วงหน้า" };
+  test("[mocked-api] archived photos keep their UTC date, year and credit, and ask no provider", async ({ page }) => {
+    const cached = { imagery_available: true, source: "Sentinel-2 · เก็บไว้ล่วงหน้า", analysis_ready: true };
     const first = { ...before, ...cached, acquired_at: "2025-02-02T03:48:59.024Z" };
     const second = { ...after, ...cached, acquired_at: "2025-02-12T03:47:59.024Z" };
-    const sample = { ...field, geometry: archive.geometry } as FieldBoundary;
     const calls = await mockFieldWorkspace(page, {
-      fieldResponse: () => sample, observations: [second, first], changeResponse: increasedNoDecreaseArea
+      fieldResponse: () => ({ ...field, geometry: archive.geometry } as FieldBoundary),
+      observations: [second, first], changeResponse: increasedNoDecreaseArea,
+      overview: () => ({ latest_acquired_at: second.acquired_at, previous_acquired_at: first.acquired_at })
     });
-
-    await page.goto(`/fields/${field.id}`);
-    for (const layer of ["NDVI", "พื้นที่ NDVI ลดลง"]) {
-      await page.getByRole("button", { name: layer, exact: true }).click();
-      await expect(page.getByText(note)).toBeVisible();
+    await openHistory(page);
+    await expect(dates(page).locator("strong")).toHaveText(["12 ก.พ. 2568", "2 ก.พ. 2568"]);
+    await expect(details(page).locator("[data-shot-state] figcaption")).toHaveText(["ก่อนหน้า · 2 ก.พ. 2568", "วันที่เลือก · 12 ก.พ. 2568"]);
+    await expect(details(page)).toContainText("1 จุด = 10 ม. · Contains modified Copernicus Sentinel data (2025)");
+    for (const image of await details(page).locator("[data-shot-state] img").all()) {
+      await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(112);
     }
-    await expect(page.getByText("12 ก.พ. 2568 · เมฆ", { exact: false })).toBeVisible();
-    await expect(page.getByText(/11 ก\.พ\./)).toHaveCount(0);
-
-    await page.goto(`/fields/${field.id}/compare?before=${first.observation_id}&after=${second.observation_id}`);
-    await expect(page.getByLabel(/^ก่อน 2 ก\.พ\. 2568/)).toBeVisible();
-    await expect(page.getByLabel(/^ล่าสุด 12 ก\.พ\. 2568/)).toBeVisible();
-    await expect(page.getByText(note)).toBeVisible();
+    await expect(page.getByText(/11 ก\.พ\.|(?<!\d)1 ก\.พ\./)).toHaveCount(0);
     expect(calls.preview).toEqual({});
   });
 });
 
-
-test("[mocked-api] the field page offers no history search, with or without images", async ({ page }) => {
-  const options: MockOptions = { observations: [after, before] };
-  await mockFieldWorkspace(page, options);
-  await page.goto(`/fields/${field.id}`);
-  await expect(page.locator(`[data-observation-id="${after.observation_id}"]`)).toBeVisible();
-  await expect(page.getByText("ค้นหาภาพย้อนหลัง")).toHaveCount(0);
-  await expect(page.locator('input[type="date"]')).toHaveCount(0);
-  options.observations = [];
-  await page.reload();
-  await expect(page.getByText("ยังไม่มีประวัติภาพสำหรับแปลงนี้")).toBeVisible();
-  await expect(page.locator('input[type="date"]')).toHaveCount(0);
-});
-
-test("[mocked-api] true-colour layer loads only on request, keeps its image, and explains a failed date", async ({ page }) => {
-  const calls = await mockFieldWorkspace(page, {
-    observations: [after, before],
-    previewErrors: { [before.observation_id]: { status: 422, code: "satellite_no_data", message: "no pixels" } }
-  });
-  await page.goto(`/fields/${field.id}`);
-  await expect(map(page)).toHaveAttribute("data-map-ready", "true");
+test("[mocked-api] real photos load only when asked, sit under the field's own outline and explain a failed date", async ({ page }) => {
+  const options: MockOptions = {
+    observations: [measuredAfter, before],
+    previewBounds: "98.980000,18.780000,99.010000,18.809000",
+    previewErrors: { [after.observation_id]: { status: 429, code: "rate_limited", message: "slow down" } }
+  };
+  const calls = await mockFieldWorkspace(page, options);
+  await openHistory(page);
+  await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText("\u22120.13");
+  await page.waitForTimeout(300);
   expect(calls.preview).toEqual({});
 
-  const photo = page.getByRole("button", { name: "ภาพจริง", exact: true });
-  await photo.click();
-  await expect(photo).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("ภาพจริง 22 ส.ค. 2569", { exact: true })).toBeVisible();
-  expect(calls.preview[after.observation_id]).toBe(1);
-  // The credit is a watermark on the map, with no box or button; the full text is in the panel.
-  await expect(map(page).locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
-  await expect(page.locator('[aria-label="ภาพวิเคราะห์แปลง"] small', { hasText: "© OpenStreetMap contributors" })).toContainText("Contains modified Copernicus Sentinel data 2026");
-  await page.getByText("ที่มาของภาพแผนที่").click();
-  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("Contains modified Copernicus Sentinel data 2026");
+  await details(page).getByRole("button", { name: "ดูภาพถ่ายจริงของสองวันนี้" }).click();
+  await expect(details(page).getByRole("img", { name: /ภาพดาวเทียมสีจริง.*ก่อนหน้า · 17 ส\.ค\./ })).toBeVisible();
+  await expect(details(page).getByRole("alert")).toHaveText("ขอภาพบ่อยเกินไป ลองใหม่อีกสักครู่");
+  expect(calls.preview).toEqual({ [before.observation_id]: 1, [after.observation_id]: 1 });
+  // The field's polygon placed by the returned frame: 98.99 is a third of the way across, 18.79 is 65.517% down.
+  await expect(details(page).locator("[data-field-outline] path").first()).toHaveAttribute("d", "M0.000 65.517L33.333 65.517L33.333 31.034L0.000 31.034L0.000 65.517Z");
+  options.previewErrors = {};
+  await details(page).getByRole("button", { name: "ลองโหลดภาพอีกครั้ง" }).click();
+  await expect(details(page).getByRole("img", { name: /วันที่เลือก · 22 ส\.ค\./ })).toBeVisible();
+  await expect(details(page)).toContainText("Contains modified Copernicus Sentinel data");
+  const asked = { ...calls.preview };
 
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  await photo.click();
-  await expect(page.getByText("ภาพจริง 22 ส.ค. 2569", { exact: true })).toBeVisible();
-  expect(calls.preview[after.observation_id]).toBe(1);
-
-  await page.locator(`[data-observation-id="${before.observation_id}"]`).click();
-  await expect(page.getByRole("alert").filter({ hasText: "วันนั้นภาพไม่ชัดพอ เช่น มีเมฆบัง" })).toBeVisible();
-  await expect(page.getByText(/^ภาพจริง \d/)).toHaveCount(0);
+  // A background refresh, and coming back to this pair, never ask the provider by themselves.
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(500);
+  expect(calls.preview).toEqual(asked);
 });
 
-test("[mocked-api] true-colour layer uses the shipped demo photo without asking the provider", async ({ page }) => {
-  const cached = { imagery_available: false, source: "Sentinel-2 · เก็บไว้ล่วงหน้า" };
-  const sampleAfter = { ...after, ...cached, acquired_at: "2025-02-12T03:47:59.024Z" };
-  const sample = { ...field, geometry: archive.geometry } as FieldBoundary;
-  const calls = await mockFieldWorkspace(page, { fieldResponse: () => sample, observations: [sampleAfter] });
-  await page.goto(`/fields/${field.id}`);
-  await page.getByRole("button", { name: "ภาพจริง", exact: true }).click();
-  await expect(page.getByText("ภาพจริง 12 ก.พ. 2568", { exact: true })).toBeVisible();
-  expect(calls.preview).toEqual({});
+test("[mocked-api] a real photo without a valid frame is not shown at all", async ({ page }) => {
+  for (const previewBounds of [null, "99.010000,18.780000,98.980000,18.809000"]) {
+    await page.unrouteAll({ behavior: "wait" });
+    await mockFieldWorkspace(page, { observations: [measuredAfter, before], previewBounds });
+    await openHistory(page);
+    await details(page).getByRole("button", { name: "ดูภาพถ่ายจริงของสองวันนี้" }).click();
+    await expect(details(page).getByRole("alert")).toHaveText(["โหลดภาพไม่สำเร็จ", "โหลดภาพไม่สำเร็จ"]);
+    await expect(details(page).locator("[data-field-outline]")).toHaveCount(0);
+  }
 });
 
-test("[mocked-api] an expired session on the true-colour request hides the field", async ({ page }) => {
-  await mockFieldWorkspace(page, {
-    observations: [after],
-    previewErrors: { [after.observation_id]: { status: 401, code: "invalid_refresh_token", message: "private auth detail" } }
+test("[mocked-api] demo data without real photos says so and offers no retry", async ({ page }) => {
+  const none = { status: 422, code: "demo_preview_unavailable", message: "synthetic" };
+  await mockFieldWorkspace(page, { observations: [measuredAfter, before], previewErrors: { [before.observation_id]: none, [after.observation_id]: none } });
+  await openHistory(page);
+  await details(page).getByRole("button", { name: "ดูภาพถ่ายจริงของสองวันนี้" }).click();
+  await expect(details(page).getByText("ข้อมูลตัวอย่างนี้ไม่มีภาพสีจริง")).toBeVisible();
+  await expect(details(page).getByRole("button", { name: "ลองโหลดภาพอีกครั้ง" })).toHaveCount(0);
+  await expect(details(page)).not.toContainText("Copernicus");
+});
+
+test("[mocked-api] an empty history says so and offers no date search", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [] });
+  await openHistory(page);
+  await expect(details(page).getByText("ยังไม่มีภาพของแปลงนี้", { exact: true })).toBeVisible();
+  await expect(page.locator('input[type="date"]')).toHaveCount(0);
+  await expect(details(page).locator("image")).toHaveCount(0);
+});
+
+for (const [name, options, act] of [
+  ["a measurement", { summaryErrors: { [after.observation_id]: { status: 401, code: "invalid_refresh_token", message: "private auth detail" } } }, null],
+  ["a real photo", { previewErrors: { [after.observation_id]: { status: 401, code: "invalid_refresh_token", message: "private auth detail" } } }, "ดูภาพถ่ายจริงของสองวันนี้"]
+] as const) {
+  test(`[mocked-api] a session that ends on ${name} hides the field`, async ({ page }) => {
+    await mockFieldWorkspace(page, { observations: [measuredAfter, before], ...options });
+    await openHistory(page);
+    if (act) await details(page).getByRole("button", { name: act }).click();
+    await expect(page.getByRole("heading", { name: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page.getByLabel("Field map")).toHaveCount(0);
+    await expect(page.getByText(field.name, { exact: true })).toHaveCount(0);
+    await expect(page.getByText("private auth detail")).toHaveCount(0);
   });
-  await page.goto(`/fields/${field.id}`);
-  await page.getByRole("button", { name: "ภาพจริง", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
-  await expect(map(page)).toHaveCount(0);
-  await expect(page.getByText("private auth detail")).toHaveCount(0);
-});
+}
 
-test("[mocked-api] map initialization errors remain visible until a real retry succeeds", async ({ page }) => {
-  let styleFailed = true;
-  await mockFieldWorkspace(page, { styleError: () => styleFailed });
-  await page.goto(`/fields/${field.id}`);
-  await expect(page.getByText("แผนที่โหลดไม่สำเร็จ")).toBeVisible();
-  await expect(page.getByText("กำลังโหลดข้อมูลวันที่เลือก…")).toHaveCount(0);
-  await captureVisual(page, "field-map-error");
-  styleFailed = false;
-  await page.getByRole("button", { name: "ลองแผนที่อีกครั้ง" }).click();
-  await expect(map(page)).toHaveAttribute("data-map-ready", "true");
-  await expect(page.getByText("แผนที่โหลดไม่สำเร็จ")).toHaveCount(0);
-});
-
-
-
-test("[mocked-api] empty history and terminal auth keep protected field content out of the UI", async ({ browser }) => {
-  const emptyContext = await browser.newContext();
-  const emptyPage = await emptyContext.newPage();
-  await mockFieldWorkspace(emptyPage, { observations: [] });
-  await emptyPage.goto(`/fields/${field.id}`);
-  await expect(emptyPage.getByText("ยังไม่มีประวัติภาพสำหรับแปลงนี้")).toBeVisible();
-  await expect(map(emptyPage)).toHaveCount(0);
-  await emptyContext.close();
-
-  const authContext = await browser.newContext();
-  const authPage = await authContext.newPage();
-  await mockFieldWorkspace(authPage, {
-    observations: [after],
-    summaryErrors: { [after.observation_id]: { status: 401, code: "invalid_refresh_token", message: "private auth detail" } }
-  });
-  await authPage.goto(`/fields/${field.id}`);
-  await expect(authPage.getByRole("heading", { name: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
-  await expect(map(authPage)).toHaveCount(0);
-  await expect(authPage.getByText("private auth detail")).toHaveCount(0);
-  await authContext.close();
-});
-
-test("[mocked-api] principal switch uses one document lifecycle and rejects pending principal-A work", async ({ page }) => {
+test("[mocked-api] switching accounts in one document drops the first account's pending work", async ({ page, isMobile }) => {
   let principal: "a" | "b" = "a";
-  let releaseSummary: (() => void) | undefined;
-  const pendingSummary = new Promise<void>((resolve) => { releaseSummary = resolve; });
+  let release: (() => void) | undefined;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
   const calls = await mockFieldWorkspace(page, {
-    observations: [after],
-    requestGates: new Map([[requestGateKey(after.observation_id, "ndvi-summary"), pendingSummary]]),
+    observations: [measuredAfter],
+    requestGates: new Map([[requestGateKey(after.observation_id, "ndvi-summary"), pending]]),
     userResponse: () => principal === "a" ? user : userB,
     fieldResponse: () => principal === "a" ? field : { status: 404, code: "not_found", message: "private principal detail" },
     onLogin: () => { principal = "b"; }
   });
-  await page.goto(`/fields/${field.id}`);
-  await expect(page.getByRole("heading", { level: 1, name: `แปลง ${field.name}` })).toBeVisible();
+  await page.route("http://localhost:8000/api/v1/auth/logout", (route) => route.fulfill({ status: 204 }));
+  await openHistory(page);
   await expect.poll(() => calls.summary[after.observation_id]).toBe(1);
-  const lifecycle = await page.evaluate(() => {
-    const scope = window as typeof window & { __agriscopeDocumentSentinel?: string };
-    scope.__agriscopeDocumentSentinel = "principal-switch-same-document";
-    return { sentinel: scope.__agriscopeDocumentSentinel, navigationEntries: performance.getEntriesByType("navigation").length };
-  });
-
-  await page.getByRole("link", { name: "เปลี่ยนบัญชี" }).click();
+  if (isMobile) await page.locator('button[aria-controls="field-list"]').click();
+  await page.getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect(page).toHaveURL(/\/login\?mode=login$/);
-  await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ" })).toBeVisible();
-  await page.getByLabel("อีเมล").fill(userB.email);
-  await page.getByLabel("รหัสผ่าน").fill("correct-horse-battery-staple");
-  await page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).last().click();
-  await expect.poll(() => calls.login).toBe(1);
+  // Text typed before the page is interactive is dropped, so fill again until the sign-in is sent.
+  await expect(async () => {
+    await page.getByLabel("อีเมล").fill(userB.email, { timeout: 1000 });
+    await page.getByLabel("รหัสผ่าน").fill("correct-horse-battery-staple", { timeout: 1000 });
+    await page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).last().click({ timeout: 1000 });
+    await expect.poll(() => calls.login, { timeout: 2000 }).toBe(1);
+  }).toPass({ timeout: 10_000 });
   await expect(page).toHaveURL(/\/farms$/);
-  const afterSwitch = await page.evaluate(() => {
-    const scope = window as typeof window & { __agriscopeDocumentSentinel?: string };
-    return { sentinel: scope.__agriscopeDocumentSentinel, navigationEntries: performance.getEntriesByType("navigation").length };
-  });
-  expect(afterSwitch).toEqual(lifecycle);
-
-  releaseSummary?.();
+  release?.();
+  await expect(page.getByRole("heading", { name: "วาดแปลงแรก แล้วจะรู้ว่าต้องไปดูไหม" })).toBeVisible();
   await page.waitForTimeout(250);
   await expect(page.getByText(field.name, { exact: true })).toHaveCount(0);
   await expect(page.getByText("0.62", { exact: true })).toHaveCount(0);
   await expect(page.getByText("private principal detail")).toHaveCount(0);
-  await expect(map(page)).toHaveCount(0);
 });
 
-test("[mocked-api] field and observation response identity mismatches fail closed", async ({ page }) => {
-  const wrongField = { ...field, id: "00000000-0000-0000-0000-000000000099" };
-  await mockFieldWorkspace(page, { observations: [{ ...after, field_id: wrongField.id }] });
-  await page.goto(`/fields/${field.id}`);
-  await expect(page.getByText("ข้อมูลตอบกลับไม่ตรงกับแปลงที่เลือก")).toBeVisible();
-  await expect(map(page)).toHaveCount(0);
-});
-
-/** Floating overlays on the field map must never sit on top of each other, at any width. */
-async function overlappingOverlays(page: import("@playwright/test").Page) {
-  return page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').evaluate((canvas) => {
-    // The map itself is the base layer; everything else, the credit watermark included, floats over it.
-    const candidates = [...canvas.children].filter((el) => !el.classList.contains("maplibregl-map"));
-    const overlays = candidates.filter((el) => {
-      const style = getComputedStyle(el);
-      const box = el.getBoundingClientRect();
-      return style.position === "absolute" && style.display !== "none" && box.width > 4 && box.height > 4
-        && (el as HTMLElement).innerText.trim().length > 0;
-    });
-    const hits: string[] = [];
-    for (let i = 0; i < overlays.length; i++) for (let j = i + 1; j < overlays.length; j++) {
-      const a = overlays[i].getBoundingClientRect(), b = overlays[j].getBoundingClientRect();
-      const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-      const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-      if (w > 2 && h > 2) hits.push(`${(overlays[i] as HTMLElement).innerText.slice(0, 30)} × ${(overlays[j] as HTMLElement).innerText.slice(0, 30)}`);
-    }
-    return hits;
-  });
-}
-
-for (const width of [1280, 1000, 390]) {
-  test(`[mocked-api] field map overlays never overlap and the date timeline stays on screen at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 768 });
-    await mockFieldWorkspace(page, { observations: [after, before], changeResponse: increasedNoDecreaseArea });
-    await page.goto(`/fields/${field.id}`);
-    await expect(page.locator("[data-trend-state]")).not.toHaveAttribute("data-trend-state", "PENDING");
-    for (const mode of ["พื้นที่ NDVI ลดลง", "NDVI"]) {
-      await page.getByRole("button", { name: mode, exact: true }).click();
-      await expect(page.locator(`section[data-mode="${mode === "NDVI" ? "ndvi" : "change"}"]`)).toBeVisible();
-      await expect.poll(() => overlappingOverlays(page)).toEqual([]);
-    }
-    await expect(map(page)).toHaveAttribute("data-image-ready", "true");
-    await expect(page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').getByText("0.2　0.4　0.6　0.8+")).toBeVisible();
-    expect(await overlappingOverlays(page)).toEqual([]);
-    if (width >= 1000) {
-      const timeline = await page.getByLabel("ช่วงเวลาที่ใช้วิเคราะห์").getByRole("button").first().boundingBox();
-      expect(timeline!.y + timeline!.height).toBeLessThanOrEqual(768);
-    }
-  });
-}
-
-test("[mocked-api] NDVI legend never shares the mobile map bottom with a quality note", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 });
-  await mockFieldWorkspace(page, { observations: [poorQuality, legacy, after, before], changeResponse: change });
-  await page.goto(`/fields/${field.id}`);
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  for (const observation of [legacy, poorQuality]) {
-    await page.locator(`[data-observation-id="${observation.observation_id}"]`).click();
-    await expect(page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').getByText(/ภาพวันที่เลือก|ยังยืนยันขอบเขต/)).toBeVisible();
-    expect(await overlappingOverlays(page)).toEqual([]);
-    // The note sits directly under the layer switch, inside the map, never pushed off it.
-    const mapBox = (await map(page).boundingBox())!;
-    const switchBox = (await page.getByRole("group", { name: "ชั้นข้อมูล" }).boundingBox())!;
-    const noteBox = (await page.locator('[aria-label="ภาพวิเคราะห์แปลง"]').getByText(/ภาพวันที่เลือก|ยังยืนยันขอบเขต/).boundingBox())!;
-    expect(noteBox.y).toBeGreaterThanOrEqual(switchBox.y + switchBox.height);
-    expect(noteBox.y + noteBox.height).toBeLessThanOrEqual(mapBox.y + mapBox.height / 2);
+test("[mocked-api] answers about another field, date or boundary are refused", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [{ ...measuredAfter, field_id: "00000000-0000-0000-0000-000000000099" }] });
+  await openHistory(page);
+  await expect(details(page).getByRole("alert").filter({ hasText: "โหลดภาพย้อนหลังไม่สำเร็จ" })).toBeVisible();
+  await expect(dates(page)).toHaveCount(0);
+  for (const tamper of [
+    { field_id: "00000000-0000-0000-0000-000000000099" },
+    { observation_id: legacy.observation_id },
+    { acquired_at: "2026-08-01T03:00:00Z" },
+    { geometry_hash: "b".repeat(64) },
+    { algorithm_version: "other" }
+  ]) {
+    await page.unrouteAll({ behavior: "wait" });
+    await mockFieldWorkspace(page, { observations: [measuredAfter, before], tamper });
+    await openHistory(page);
+    await expect(details(page).getByRole("alert").first()).toHaveText("โหลดภาพไม่สำเร็จ");
+    await expect(number(page, "ค่าความเขียว")).toHaveText("—");
+    await expect(details(page).locator("image")).toHaveCount(0);
   }
 });
 
-test("[mocked-api] NDVI legend stays hidden when the NDVI image cannot be drawn", async ({ page }) => {
-  await page.addInitScript(() => {
-    const original = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
-      if (type === "2d" && this.dataset.evidenceCanvas === "true") return null;
-      return (original as (...args: unknown[]) => unknown).call(this, type, ...rest);
-    } as typeof original;
-  });
-  const calls = await mockFieldWorkspace(page, { observations: [after, before], changeResponse: change });
-  await page.goto(`/fields/${field.id}`);
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  await expect.poll(() => calls.image[after.observation_id] ?? 0).toBeGreaterThan(0);
-  const canvas = page.locator('[aria-label="ภาพวิเคราะห์แปลง"]');
-  await expect(canvas.getByRole("alert")).toContainText("แสดงภาพบนแผนที่ไม่สำเร็จ");
-  await expect(map(page)).toHaveAttribute("data-image-ready", "false");
-  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toHaveCount(0);
-  await expect(canvas.getByText("กำลังโหลดภาพ NDVI")).toHaveCount(0);
-});
-
-test("[mocked-api] a failed NDVI image request shows an error, not a stuck skeleton", async ({ page }) => {
-  await mockFieldWorkspace(page, {
-    observations: [after, before],
-    changeResponse: change,
-    summaryErrors: { [after.observation_id]: { status: 503, code: "upstream_unavailable", message: "unavailable" } }
-  });
-  await page.goto(`/fields/${field.id}`);
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  const canvas = page.locator('[aria-label="ภาพวิเคราะห์แปลง"]');
-  await expect(canvas.getByRole("alert")).toContainText("ยังแสดงภาพ NDVI ของวันที่นี้ไม่ได้");
-  await expect(canvas.getByRole("status")).toHaveText("");
-  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toHaveCount(0);
-});
-
-test("[mocked-api] a late NDVI summary failure hides an already drawn image and its legend", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 });
-  let releaseSummary: (() => void) | undefined;
-  const summaryGate = new Promise<void>((resolve) => { releaseSummary = resolve; });
-  await mockFieldWorkspace(page, {
-    observations: [after, before],
-    changeResponse: change,
-    summaryErrors: { [after.observation_id]: { status: 503, code: "upstream_unavailable", message: "unavailable" } },
-    requestGates: new Map([[requestGateKey(after.observation_id, "ndvi-summary"), summaryGate]])
-  });
-  await page.goto(`/fields/${field.id}`);
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  const canvas = page.locator('[aria-label="ภาพวิเคราะห์แปลง"]');
-  await expect(map(page)).toHaveAttribute("data-image-ready", "true");
-  releaseSummary?.();
-  await expect(canvas.getByRole("alert")).toContainText("ยังแสดงภาพ NDVI ของวันที่นี้ไม่ได้");
-  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toHaveCount(0);
-  await expect(map(page)).toHaveAttribute("data-image-ready", "false");
-  await expect.poll(() => overlappingOverlays(page)).toEqual([]);
-});
-
-test("[mocked-api] NDVI skeleton gives way to the map error when the basemap never loads", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: change, styleError: () => true });
-  await page.goto(`/fields/${field.id}`);
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  const canvas = page.locator('[aria-label="ภาพวิเคราะห์แปลง"]');
-  await expect(canvas.getByRole("alert")).toContainText("แผนที่โหลดไม่สำเร็จ");
-  await expect(canvas.getByRole("status")).toHaveText("");
-  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toHaveCount(0);
-});
-
-test("[mocked-api] NDVI map shows a skeleton until the image is drawn, then the legend", async ({ page }) => {
-  let releaseImage: (() => void) | undefined;
-  const imageGate = new Promise<void>((resolve) => { releaseImage = resolve; });
-  await mockFieldWorkspace(page, {
-    observations: [after, before],
-    changeResponse: change,
-    requestGates: new Map([[requestGateKey(after.observation_id, "ndvi-raster/image"), imageGate]])
-  });
-  await page.goto(`/fields/${field.id}`);
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  const canvas = page.locator('[aria-label="ภาพวิเคราะห์แปลง"]');
-  await expect(canvas.getByRole("status")).toHaveText("กำลังโหลดภาพ NDVI");
-  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toHaveCount(0);
-  expect(await overlappingOverlays(page)).toEqual([]);
-  releaseImage?.();
-  await expect(map(page)).toHaveAttribute("data-image-ready", "true");
-  await expect(canvas.getByText("0.2　0.4　0.6　0.8+")).toBeVisible();
-  await expect(canvas.getByText("กำลังโหลดภาพ NDVI")).toHaveCount(0);
-});
-
-test("[mocked-api] compare back link is a visible link below the site header", async ({ page }) => {
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: change });
-  await page.goto(`/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`);
-  const back = page.getByRole("link", { name: "← กลับไปแปลง" });
-  await expect(back).toBeVisible();
-  const box = await back.boundingBox();
-  const header = await page.locator("header").first().boundingBox();
-  expect(box!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
-  await expect(back).toHaveAttribute("href", `/fields/${field.id}`);
-});
-
-test("[mocked-api] the result panel folds away to give the map the full width, and comes back", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: change });
-  await page.goto(`/fields/${field.id}`);
-  const panel = page.getByRole("complementary", { name: "ผลของภาพที่เลือก" });
-  await expect(panel).toBeVisible();
-  const narrow = (await map(page).boundingBox())!.width;
-
-  await page.getByRole("button", { name: "ขยายแผนที่ ›" }).click();
-  await expect(panel).toBeHidden();
-  await expect(page.getByRole("heading", { level: 1, name: `แปลง ${field.name}` })).toBeHidden();
-  await expect.poll(async () => (await map(page).boundingBox())!.width).toBeGreaterThan(narrow + 300);
-  const reopen = page.getByRole("button", { name: "‹ แสดงผลวิเคราะห์" });
-  await expect(reopen).toHaveAttribute("aria-expanded", "false");
-
-  await reopen.click();
-  await expect(panel).toBeVisible();
-  await expect(page.getByRole("button", { name: "ขยายแผนที่ ›" })).toHaveAttribute("aria-expanded", "true");
-});
-
-test("[mocked-api] phones keep the result panel open and show no fold button", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await mockFieldWorkspace(page, { observations: [after, before], changeResponse: change });
-  await page.goto(`/fields/${field.id}`);
-  await expect(page.getByRole("complementary", { name: "ผลของภาพที่เลือก" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "ขยายแผนที่ ›" })).toBeHidden();
-  // The top bar stays one row and its last link ends inside the screen.
-  for (const width of [390, 375, 360, 320]) {
-    await page.setViewportSize({ width, height: 844 });
-    const header = await page.locator("header").first().evaluate((element) => element.getBoundingClientRect().height);
-    expect(header, `top bar at ${width}px`).toBeLessThanOrEqual(64);
-    const right = await page.getByRole("link", { name: "เปลี่ยนบัญชี" }).evaluate((element) => element.getBoundingClientRect().right);
-    expect(right, `account switch at ${width}px`).toBeLessThanOrEqual(width);
-  }
+test("[mocked-api] the panel folds to its headline to give the map room, and comes back", async ({ page }) => {
+  await mockFieldWorkspace(page, { observations: [measuredAfter, before], overview: flagged });
+  await openField(page);
+  const open = await panel(page).boundingBox();
+  await page.getByRole("button", { name: "ย่อเพื่อดูแผนที่" }).click();
+  await expect(panel(page).getByRole("region", { name: "ภาพเทียบสองวัน" })).toBeHidden();
+  await expect(panel(page).getByRole("heading", { level: 2, name: field.name })).toBeVisible();
+  await expect.poll(async () => (await panel(page).boundingBox())!.height).toBeLessThan(open!.height / 2);
+  const expand = page.getByRole("button", { name: "ขยายรายละเอียด" });
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expand.click();
+  await expect(panel(page).getByRole("region", { name: "ภาพเทียบสองวัน" })).toBeVisible();
 });

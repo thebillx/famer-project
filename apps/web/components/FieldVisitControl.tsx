@@ -70,7 +70,7 @@ export function FieldVisitControl({
         disabled={save.isPending}
         onClick={() => save.mutate(visited)}
       >
-        {save.isPending ? "กำลังบันทึก…" : visited ? "ยกเลิก ยังไม่ได้ไปดู" : <><span aria-hidden="true">✓</span> ไปดูแล้ว</>}
+        {save.isPending ? "กำลังบันทึก…" : visited ? "ยกเลิก ยังไม่ได้ไป" : "กดเมื่อไปดูมาแล้ว"}
       </button>
       {save.isError ? <p role="alert">{visitProblem(save.error)}</p> : null}
     </div>

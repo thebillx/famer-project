@@ -139,12 +139,24 @@ export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
       const result = await createGroundScene({ renderer, signal: active, regionalTexture: orbit.regionalTexture, onAssetLoaded });
       if (active.aborted) { result.dispose(); active.throwIfAborted(); }
       ground = result;
-      // Compile the screen variants, then submit the actual blend offscreen.
-      // The one-pixel read waits for uploads and drawing without blocking input.
-      renderer.compile(ground.scene, ground.camera);
-      renderer.compile(composite, flatCamera);
+      // The camera is usually moving by now. Let the driver compile every variant
+      // in the background and hand textures over one per frame, so none of this
+      // stops the flight. Then submit the actual blend offscreen: the one-pixel
+      // read waits for uploads and drawing without blocking input.
       const warmup = new THREE.WebGLRenderTarget(1, 1);
       try {
+        const orbitCamera = orbit.update(shown, width / height, null);
+        await Promise.all([
+          compileFor(null, ground.scene, ground.camera), compileFor(null, composite, flatCamera),
+          compileFor(warmup, ground.scene, ground.camera), compileFor(warmup, composite, flatCamera),
+          compileFor(blendTarget(), orbitalScene, orbitCamera),
+        ]);
+        active.throwIfAborted();
+        for (const texture of ground.textures) {
+          renderer.initTexture(texture);
+          await new Promise(resolve => setTimeout(resolve, 32));
+          active.throwIfAborted();
+        }
         let uploaded;
         try {
           render(.57, warmup);
@@ -158,6 +170,30 @@ export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
       } finally {
         warmup.dispose();
       }
+    }
+
+    // Three's compileAsync keeps polling after its materials are disposed. This
+    // stops with the scene, and also waits for each render target's own variant.
+    async function compileFor(output, scene, camera) {
+      let programs;
+      renderer.setRenderTarget(output);
+      try {
+        programs = [...renderer.compile(scene, camera)].map(material => renderer.properties.get(material).currentProgram);
+      } finally { renderer.setRenderTarget(null); }
+      while (!programs.every(program => program.isReady())) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        active.throwIfAborted();
+      }
+    }
+    function blendTarget() {
+      if (!target) {
+        target = new THREE.WebGLRenderTarget(buffer.x, buffer.y, {
+          type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
+          minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+        });
+        uniforms.orbital.value = target.texture;
+      }
+      return target;
     }
 
     const uniforms = { orbital: { value: null }, opacity: { value: 1 } };
@@ -174,11 +210,12 @@ export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
     plane.frustumCulled = false;
     composite.add(plane);
     const flatCamera = new THREE.Camera();
-    let width = 0, height = 0, scale = 0;
+    let width = 0, height = 0, scale = 0, shown = 0;
     const buffer = new THREE.Vector2();
     function render(value, output = null) {
       if (disposed) return;
       const progress = THREE.MathUtils.clamp(value, 0, groundReady || output ? 1 : CAMERA_JOIN);
+      if (!output) shown = progress;
       const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(2100000 / (w * h)));
       if (!output && (w !== width || h !== height || dpr !== scale)) {
@@ -193,14 +230,7 @@ export async function mountHomeScene(canvas, { signal, onAssetLoaded }) {
       if (progress > CAMERA_JOIN) ground.update(progress, aspect);
       if (groundWeight < 1) {
         const camera = orbit.update(progress, aspect, progress > CAMERA_JOIN ? ground.camera : null);
-        if (groundWeight > 0 && !target) {
-          target = new THREE.WebGLRenderTarget(buffer.x, buffer.y, {
-            type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
-            minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
-          });
-          uniforms.orbital.value = target.texture;
-        }
-        renderer.setRenderTarget(groundWeight > 0 ? target : output);
+        renderer.setRenderTarget(groundWeight > 0 ? blendTarget() : output);
         renderer.render(orbitalScene, camera);
       }
       if (groundWeight > 0) {

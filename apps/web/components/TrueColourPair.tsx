@@ -3,12 +3,11 @@
 import { useEffect, useState } from "react";
 import { ApiError, apiFetchContextPreview, isQuotaExhausted, QUOTA_EXHAUSTED_MESSAGE, type PreviewBounds } from "../lib/api";
 import { ARCHIVE_NOTE, contextFrame, type ArchivedPhoto } from "../lib/archivedPhoto";
+import { imageDate } from "../lib/imageDate";
 import type { GeoJsonPolygon } from "../lib/types";
 import { mapWorkspaceStyles as styles } from "./MapWorkspaceShell";
 
-export type TodayTone = "attention" | "visited" | "clear" | "unsure" | "none";
-
-export type TodayImagery = {
+export type PairImagery = {
   fieldId: string;
   fieldName: string;
   geometry: GeoJsonPolygon;
@@ -19,9 +18,6 @@ export type TodayImagery = {
 };
 
 const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
-
-const shortDate = (value: string) =>
-  new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(value));
 
 /** Demo observations never have a true-colour image, so asking again cannot help. */
 function hasNoImagery(error: unknown): boolean {
@@ -54,7 +50,7 @@ export function outlinePath(geometry: GeoJsonPolygon, [west, south, east, north]
 }
 
 /** The archived pair, cropped to the field's surroundings. Dates carry the year: they are not recent. */
-function ArchivedImages({ imagery, archive }: { imagery: TodayImagery; archive: NonNullable<TodayImagery["archive"]> }) {
+function ArchivedImages({ imagery, archive }: { imagery: PairImagery; archive: NonNullable<PairImagery["archive"]> }) {
   const frame = contextFrame(imagery.geometry);
   const [west, south, east, north] = frame;
   const percent = (value: number) => `${(value * 100).toFixed(3)}%`;
@@ -63,8 +59,8 @@ function ArchivedImages({ imagery, archive }: { imagery: TodayImagery; archive: 
       <div className={styles.todayPair}>
         {(["before", "after"] as const).map((key) => {
           const photo = archive[key];
-          const date = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(photo.date));
-          const label = `${key === "before" ? "ครั้งก่อน" : "ล่าสุด"} · ${date}`;
+          const date = imageDate(photo.date);
+          const label = `${key === "before" ? "ก่อนหน้า" : "วันที่เลือก"} · ${date}`;
           return (
             <figure key={key} data-shot-state="ready">
               <figcaption>{label}</figcaption>
@@ -97,7 +93,7 @@ function ArchivedImages({ imagery, archive }: { imagery: TodayImagery; archive: 
  * Two true-colour images of one field, fetched only after the person asks for them:
  * the preview contract allows no automatic provider request.
  */
-function TwoDayImages({ imagery, onTerminalAuth }: { imagery: TodayImagery; onTerminalAuth: () => void }) {
+function TwoDayImages({ imagery, onTerminalAuth }: { imagery: PairImagery; onTerminalAuth: () => void }) {
   const [shots, setShots] = useState<Record<"before" | "after", Shot>>({ before: { state: "loading" }, after: { state: "loading" } });
   const [attempt, setAttempt] = useState(0);
 
@@ -139,7 +135,7 @@ function TwoDayImages({ imagery, onTerminalAuth }: { imagery: TodayImagery; onTe
       <div className={styles.todayPair}>
         {(["before", "after"] as const).map((key) => {
           const shot = shots[key];
-          const label = `${key === "before" ? "ครั้งก่อน" : "ล่าสุด"} · ${shortDate(imagery[key].acquiredAt)}`;
+          const label = `${key === "before" ? "ก่อนหน้า" : "วันที่เลือก"} · ${imageDate(imagery[key].acquiredAt)}`;
           return (
             <figure key={key} data-shot-state={shot.state}>
               <figcaption>{label}</figcaption>
@@ -170,57 +166,19 @@ function TwoDayImages({ imagery, onTerminalAuth }: { imagery: TodayImagery; onTe
   );
 }
 
-/** Today's one answer for the whole farm: go or not, which field, and its two images on request. */
-export function TodayCard({
-  tone,
-  headline,
-  body,
-  focusFieldId,
-  imagery,
-  onFocusField,
-  onTerminalAuth
-}: {
-  tone: TodayTone;
-  headline: string;
-  body: string;
-  focusFieldId: string | null;
-  imagery: TodayImagery | null;
-  onFocusField: (fieldId: string) => void;
-  onTerminalAuth: () => void;
-}) {
-  // The pair the person asked to see. Images show only while it is still the current pair, so a
-  // new field or pair is never fetched without a new press.
+/** The two dates in true colour: archived photos at once, provider images only after a press. */
+export function TrueColourPair({ imagery, onTerminalAuth }: { imagery: PairImagery; onTerminalAuth: () => void }) {
+  // The pair the person asked to see. A new field or pair is never fetched without a new press.
   const [requestedKey, setRequestedKey] = useState<string | null>(null);
-  const imageryKey = imagery ? `${imagery.fieldId}:${imagery.before.observationId}:${imagery.after.observationId}` : null;
-  const showImages = imageryKey !== null && requestedKey === imageryKey;
-
-  // Forget a press once its pair is gone, so coming back to that pair also needs a new press.
+  const key = `${imagery.fieldId}:${imagery.before.observationId}:${imagery.after.observationId}`;
   useEffect(() => {
-    if (requestedKey !== null && requestedKey !== imageryKey) setRequestedKey(null);
-  }, [imageryKey, requestedKey]);
-
-  const chip = { attention: "ควรไปดู", visited: "ไปดูแล้ว", clear: "ปกติ", unsure: "ยังบอกไม่ได้", none: "ยังไม่มีผล" }[tone];
+    if (requestedKey !== null && requestedKey !== key) setRequestedKey(null);
+  }, [key, requestedKey]);
+  if (imagery.archive) return <ArchivedImages imagery={imagery} archive={imagery.archive} />;
+  if (requestedKey === key) return <TwoDayImages imagery={imagery} onTerminalAuth={onTerminalAuth} />;
   return (
-    <section className={styles.todayCard} data-tone={tone} data-has-priority={tone === "attention" ? "true" : "false"} aria-label="สรุปพื้นที่ควรตรวจ">
-      <span className={styles.todayChip}><i aria-hidden="true" />{chip}</span>
-      <strong className={styles.todayHeadline}>{headline}</strong>
-      <p>{body}</p>
-      {imagery ? (
-        imagery.archive ? (
-          <ArchivedImages imagery={imagery} archive={imagery.archive} />
-        ) : showImages ? (
-          <TwoDayImages imagery={imagery} onTerminalAuth={onTerminalAuth} />
-        ) : (
-          <button type="button" className={styles.todayGhost} onClick={() => setRequestedKey(imageryKey)}>
-            ดูภาพดาวเทียมสองวัน
-          </button>
-        )
-      ) : null}
-      {focusFieldId ? (
-        <button type="button" className={styles.todayMain} onClick={() => onFocusField(focusFieldId)}>
-          <span>ดูแปลงนี้บนแผนที่</span><span aria-hidden="true">→</span>
-        </button>
-      ) : null}
-    </section>
+    <button type="button" className={styles.todayGhost} onClick={() => setRequestedKey(key)}>
+      ดูภาพถ่ายจริงของสองวันนี้
+    </button>
   );
 }

@@ -91,7 +91,7 @@ test("registration submits the four-field auth contract, retries safely, and rea
 
   await submit.click();
   await expect(page).toHaveURL(/\/farms$/);
-  await expect(page.getByRole("heading", { name: "แปลงของคุณ", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "วาดแปลงแรก แล้วจะรู้ว่าต้องไปดูไหม" })).toBeVisible();
   expect(state.csrfCalls).toBe(1);
   expect(state.registerCalls).toBe(2);
   expect(state.payloads).toEqual([registrationValues, registrationValues]);
@@ -185,6 +185,7 @@ test("a signed-in user can retry logout and the protected page hides its actions
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/farms");
   const logout = page.getByRole("button", { name: "ออกจากระบบ", exact: true });
+  await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toBeVisible();
   await logout.focus();
   await page.keyboard.press("Enter");
   try {
@@ -192,7 +193,7 @@ test("a signed-in user can retry logout and the protected page hides its actions
     await expect.poll(() => logoutCalls).toBe(1);
   } finally { release(); }
   await expect(page.getByRole("alert").filter({ hasText: "ยังยืนยันการออกจากระบบไม่ได้" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "สร้างแปลงแรก" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toBeVisible();
   await logout.click();
   await expect(page).toHaveURL(/\/login\?mode=login$/);
   await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ", exact: true })).toBeVisible();
@@ -201,5 +202,5 @@ test("a signed-in user can retry logout and the protected page hides its actions
   await page.goto("/farms");
   await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ" })).toBeVisible();
   await expect(logout).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "สร้างแปลงแรก" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toHaveCount(0);
 });

@@ -1,15 +1,10 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { ApiError } from "../lib/api";
-import { useOrganizationPermission } from "../lib/permissions";
-import { Button, buttonClassName } from "./Button";
-import { Card, EmptyState, FormInput, LoadingBlock } from "./Primitives";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "./Button";
+import { EmptyState, FormInput, LoadingBlock } from "./Primitives";
 
-const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
 // Identity and role queries stay put after a save or delete: refetching them would blank the form.
 const KEEP_ON_WRITE = new Set(["current-user", "organizations", "organization-members"]);
 const refreshRecords = (queryClient: ReturnType<typeof useQueryClient>) =>
@@ -18,52 +13,50 @@ const refreshRecords = (queryClient: ReturnType<typeof useQueryClient>) =>
 export type RecordValues = { name: string; province?: string | null };
 
 /**
- * Rename or delete one farm or field. The API decides ownership and role; this screen only hides
- * the controls from accounts that cannot manage, and shows loading, missing, error and saved states.
+ * Rename or delete one area or field in a box over the map. The API decides ownership and role;
+ * this box only hides the controls from accounts that cannot manage.
  */
 export function RecordSettings({
   kind,
   record,
-  loading,
-  loadError,
-  backHref,
-  backLabel,
+  canManage,
+  permissionPending,
+  permissionError,
   withProvince = false,
   save,
   remove,
-  afterDeleteHref
+  onClose,
+  onDeleted
 }: {
   kind: "พื้นที่" | "แปลง";
-  record?: { organization_id: string; name: string; province?: string | null };
-  loading: boolean;
-  loadError: unknown;
-  backHref: string;
-  backLabel: string;
+  record: { name: string; province?: string | null };
+  canManage: boolean;
+  permissionPending: boolean;
+  permissionError: boolean;
   withProvince?: boolean;
   save: (values: RecordValues) => Promise<unknown>;
   remove: () => Promise<unknown>;
-  afterDeleteHref: string;
+  onClose: () => void;
+  onDeleted: () => void;
 }) {
-  const router = useRouter();
   const queryClient = useQueryClient();
-  const permission = useOrganizationPermission(record?.organization_id);
-  const [name, setName] = useState("");
-  const [province, setProvince] = useState("");
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [name, setName] = useState(record.name);
+  const [province, setProvince] = useState(record.province ?? "");
   const [confirming, setConfirming] = useState(false);
-  const [filled, setFilled] = useState(false);
   // A background re-check of the role briefly reports "cannot manage"; keep the last settled answer meanwhile.
-  const [canManage, setCanManage] = useState<boolean | null>(null);
+  const [allowed, setAllowed] = useState<boolean | null>(null);
   useEffect(() => {
-    if (record && !permission.isLoading) setCanManage(permission.canManage);
-  }, [record, permission.isLoading, permission.canManage]);
-
-  // Fill the form once; a background refetch must not wipe what the user is typing.
-  useEffect(() => {
-    if (!record || filled) return;
-    setName(record.name);
-    setProvince(record.province ?? "");
-    setFilled(true);
-  }, [record, filled]);
+    if (!permissionPending) setAllowed(canManage);
+  }, [canManage, permissionPending]);
+  // The browser's own modal: focus stays inside, Escape closes it, and focus returns to the opener.
+  // A layout effect, because its cleanup runs while the box is still on the page: closing it after
+  // removal would not give focus back.
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => dialog?.close();
+  }, []);
 
   const saveRecord = useMutation({
     mutationFn: () => save(withProvince ? { name: name.trim(), province: province.trim() || null } : { name: name.trim() }),
@@ -72,40 +65,25 @@ export function RecordSettings({
   const deleteRecord = useMutation({
     mutationFn: remove,
     onSuccess: async () => {
-      router.replace(afterDeleteHref);
+      onDeleted();
       await refreshRecords(queryClient);
     }
   });
 
-  const missing = loadError instanceof ApiError && loadError.status === 404;
-  const unchanged = Boolean(record) && name.trim() === record!.name && (!withProvince || (province.trim() || null) === (record!.province ?? null));
+  const unchanged = name.trim() === record.name && (!withProvince || (province.trim() || null) === (record.province ?? null));
   const busy = saveRecord.isPending || deleteRecord.isPending;
 
   let body: React.ReactNode;
-  if (deleteRecord.isSuccess) {
-    // Leaving: the refetch of the deleted record must not flash "not found".
-    body = <LoadingBlock label={`ลบ${kind}แล้ว กำลังกลับ…`} />;
-  } else if (loading || (record && !permission.isError && canManage === null)) {
+  if (permissionError) {
+    body = <EmptyState title="ยังตรวจสอบสิทธิ์ไม่ได้" description="ตรวจสอบการเชื่อมต่อ แล้วลองอีกครั้ง" role="alert" />;
+  } else if (allowed === null) {
     body = <LoadingBlock label={`กำลังเปิดข้อมูล${kind}…`} />;
-  } else if (loadError instanceof ApiError && AUTH_FAILURES.has(loadError.code)) {
-    body = (
-      <EmptyState
-        title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง"
-        description={`ระบบซ่อนข้อมูล${kind}ไว้จนกว่าจะเข้าสู่ระบบอีกครั้ง`}
-        role="alert"
-        action={<Link href="/login?mode=login" className={buttonClassName()}>ไปหน้าเข้าสู่ระบบ</Link>}
-      />
-    );
-  } else if (missing) {
-    body = <EmptyState title={`ไม่พบ${kind}นี้`} description={`${kind}อาจถูกลบไปแล้ว หรือบัญชีนี้ไม่มีสิทธิ์เปิด`} role="alert" />;
-  } else if (loadError || permission.isError || !record) {
-    body = <EmptyState title={`ยังเปิดข้อมูล${kind}ไม่ได้`} description="ตรวจสอบการเชื่อมต่อ แล้วลองอีกครั้ง" role="alert" />;
-  } else if (!canManage) {
+  } else if (!allowed) {
     body = <EmptyState title="บัญชีนี้ดูได้อย่างเดียว" description={`ต้องมีสิทธิ์ผู้จัดการแปลงขึ้นไปจึงจะแก้ไขหรือลบ${kind}ได้`} />;
   } else {
     body = (
       <div className="space-y-4">
-        <Card className="p-6 sm:px-7">
+        <div>
           <form
             className="space-y-4"
             onSubmit={(event) => {
@@ -141,11 +119,11 @@ export function RecordSettings({
             </div>
             {saveRecord.isError ? <p role="alert" className="text-sm font-semibold text-[var(--as-danger)]">บันทึกไม่สำเร็จ ลองอีกครั้ง</p> : null}
           </form>
-        </Card>
+        </div>
 
         <section
           aria-labelledby="record-delete-heading"
-          className="flex flex-col gap-4 rounded-[20px] border border-[#ecd6c8] bg-[#fdf8f4] px-6 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-7"
+          className="flex flex-col gap-4 rounded-[20px] border border-[#ecd6c8] bg-[#fdf8f4] px-5 py-4"
         >
           <div className="min-w-0">
             <h2 id="record-delete-heading" className="text-[0.9375rem] font-bold text-[#7a3f22]">ลบ{kind}</h2>
@@ -176,15 +154,23 @@ export function RecordSettings({
   }
 
   return (
-    <div className="mx-auto w-full max-w-[640px] space-y-5 px-5 py-8">
-      <div className="min-w-0">
-        <Link href={backHref} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--as-primary)] hover:underline">
-          <span aria-hidden="true">←</span>{backLabel}
-        </Link>
-        <h1 className="mt-1 text-[2rem] font-bold leading-tight text-[var(--as-ink)]">แก้ไข{kind}</h1>
-        {record ? <p className="mt-1.5 break-words text-sm text-[var(--as-ink-muted)]">{record.name}</p> : null}
+    <dialog
+      ref={dialogRef}
+      aria-label={`แก้ไข${kind}`}
+      className="m-auto w-[min(480px,calc(100vw-24px))] rounded-[24px] border-0 bg-[#fbfbf7] p-6 text-[var(--as-ink)] shadow-[var(--as-shadow-lg)] backdrop:bg-[rgb(9_26_19/0.5)]"
+      onCancel={(event) => {
+        // Escape goes through React too, so the page and the dialog never disagree.
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
+    >
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="text-xl font-bold">แก้ไข{kind}</h2>
+        <button type="button" aria-label="ปิด" disabled={busy} onClick={onClose} className="grid h-11 w-11 place-items-center rounded-full text-2xl hover:bg-[#eef1ea]">
+          <span aria-hidden="true">×</span>
+        </button>
       </div>
       {body}
-    </div>
+    </dialog>
   );
 }

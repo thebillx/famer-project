@@ -174,7 +174,8 @@ export function FarmOverviewMap({
     if (!map || !loaded) return;
     const byId = new globalThis.Map(fields.map((field) => [field.id, field]));
     const visible = visibleFieldIds ? new Set(visibleFieldIds) : null;
-    const markers = changeZones.flatMap((zone) => zonePartCentres(zone).map((centre, part) =>
+    // The open field's panel already says where to go, and a pin would cover the patch it points at.
+    const markers = changeZones.filter((zone) => zone.fieldId !== selectedFieldId).flatMap((zone) => zonePartCentres(zone).map((centre, part) =>
       new maplibregl.Marker({
         element: zonePinElement(
           part === 0 ? byId.get(zone.fieldId)?.name : undefined,
@@ -185,7 +186,7 @@ export function FarmOverviewMap({
         anchor: "bottom"
       }).setLngLat(centre).addTo(map)));
     return () => markers.forEach((marker) => marker.remove());
-  }, [changeZones, fields, loaded, visibleFieldIds]);
+  }, [changeZones, fields, loaded, selectedFieldId, visibleFieldIds]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -1,4 +1,4 @@
-import { expect, test as base, type CDPSession, type Page } from "@playwright/test";
+import { expect, test as base, type CDPSession, type Locator, type Page } from "@playwright/test";
 import archive from "../../apps/web/public/product/mae-hia/manifest.json";
 
 const test = base.extend<{ sceneRequests: string[] }>({
@@ -79,6 +79,11 @@ async function live(page: Page) {
   return canvas;
 }
 
+// The rendered camera only. The caption's progress track is a DOM overlay whose
+// scaled edge pixel can rasterize differently after a reversal.
+function cameraFrame(canvas: Locator) {
+  return canvas.screenshot({ style: "#viewer figcaption { visibility: hidden !important; }" });
+}
 function progress(page: Page) {
   return page.locator("#journey").evaluate(el => Number(el.style.getPropertyValue("--flight-progress")));
 }
@@ -119,11 +124,12 @@ async function expectWheelResponse(page: Page, fractionTraveled: () => Promise<n
   await page.clock.runFor(100);
   const early = await fractionTraveled();
   expect(early).toBeGreaterThan(.05);
-  expect(early).toBeLessThan(.38);
+  expect(early).toBeLessThan(.25);
   await page.clock.runFor(300);
   const late = await fractionTraveled();
-  expect(late).toBeGreaterThan(.75);
-  expect(late).toBeLessThan(.94);
+  // Slow enough that one mouse notch is still moving when the next arrives.
+  expect(late).toBeGreaterThan(.5);
+  expect(late).toBeLessThan(.75);
 }
 
 async function expectArchive(page: Page) {
@@ -217,20 +223,20 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       const distance = Math.round(viewport.height * .75);
       await wheel(page, distance);
       await at(page, distance / (3 * viewport.height));
-      const early = await canvas.screenshot();
+      const early = await cameraFrame(canvas);
       const chapter = await page.locator("#journey").getAttribute("data-chapter");
       await wheel(page, distance * 2);
       await at(page, distance / viewport.height);
-      expect((await canvas.screenshot()).equals(early)).toBe(false);
+      expect((await cameraFrame(canvas)).equals(early)).toBe(false);
       expect(await page.evaluate(() => scrollY)).toBe(0);
       await expect(page.locator("#viewer figcaption")).toContainText("ภาพจำลอง");
       await expect(page.getByRole("link", { name: "ดูภาพดาวเทียมจริง" })).toBeInViewport();
-      const held = await canvas.screenshot();
+      const held = await cameraFrame(canvas);
       await page.waitForTimeout(250);
-      expect((await canvas.screenshot()).equals(held)).toBe(true);
+      expect((await cameraFrame(canvas)).equals(held)).toBe(true);
       await wheel(page, -distance * 2);
       await at(page, distance / (3 * viewport.height));
-      expect((await canvas.screenshot()).equals(early)).toBe(true);
+      expect((await cameraFrame(canvas)).equals(early)).toBe(true);
       await expect(page.locator("#journey")).toHaveAttribute("data-chapter", chapter!);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
     });
@@ -364,10 +370,7 @@ test("desktop wheel paints intermediate flight frames, reverses in flight, and s
     const canvas = await live(page);
     await page.keyboard.press("PageDown");
     await at(page, .2);
-    // Compare the rendered camera only. The caption's progress track is a DOM
-    // overlay whose scaled edge pixel can rasterize differently after a reversal.
-    const cameraFrame = () => canvas.screenshot({ style: "#viewer figcaption { visibility: hidden !important; }" });
-    const original = await cameraFrame();
+    const original = await cameraFrame(canvas);
     await page.clock.pauseAt(Date.now() + 1_000);
 
     // The scene publishes draw counts after each render, even at an identical pose.
@@ -401,7 +404,7 @@ test("desktop wheel paints intermediate flight frames, reverses in flight, and s
     expect(await paints.jsonValue()).toEqual(settled);
     // Capture before resuming: the held ground keeps its 20 s load timer pending,
     // and a slow software renderer can reach it during the capture.
-    expect((await cameraFrame()).equals(original)).toBe(true);
+    expect((await cameraFrame(canvas)).equals(original)).toBe(true);
     await page.clock.resume();
   } finally { releaseGround(); }
 });
@@ -423,11 +426,60 @@ test("a wheel notch and a burst of smaller deltas ease the flight over the same 
       await canvas.dispatchEvent("wheel", { deltaY: pixels / packets });
     }
     await expectWheelResponse(page, async () => ((await progress(page)) - start) / distance);
-    await page.clock.runFor(1_600);
+    await page.clock.runFor(2_000);
     expect(await progress(page)).toBe(start + distance);
     expect(await page.evaluate(() => scrollY)).toBe(0);
   }
   await page.clock.resume();
+});
+
+test("the later scroll events of one wheel notch do not cut the cards' glide short", async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await page.goto("/#explore-field");
+  await expect(exploreHeading(page)).toBeFocused();
+  const track = cardTrack(page);
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1_000);
+  await wheel(page, 200);
+  await page.clock.runFor(100);
+  // Browsers that animate a notch deliver the rest of it like this.
+  await page.evaluate(async () => {
+    window.scrollBy({ top: 200, behavior: "instant" });
+    await new Promise(resolve => window.addEventListener("scroll", resolve, { once: true }));
+  });
+  expect(await track.evaluate(el => el.scrollLeft)).toBeLessThan(200);
+  await page.clock.runFor(2_000);
+  expect(await track.evaluate(el => el.scrollLeft)).toBe(400);
+  await page.clock.resume();
+});
+
+test("leaving while the ground's shaders are still compiling raises no page error", async ({ page }) => {
+  // Hold the driver's "finished compiling" answer from the moment ground preparation starts.
+  await page.addInitScript(() => {
+    const state = window as unknown as { holdCompile?: boolean; heldCompiles: number };
+    state.heldCompiles = 0;
+    const read = WebGL2RenderingContext.prototype.getProgramParameter;
+    WebGL2RenderingContext.prototype.getProgramParameter = function (program, name) {
+      if (name === 0x91b1 && state.holdCompile) { state.heldCompiles += 1; return false; }
+      return read.call(this, program, name);
+    };
+  });
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/");
+  await live(page);
+  // Without this extension the driver compiles in one step, so there is no wait to leave during.
+  const compilesInBackground = await page.evaluate(() =>
+    document.createElement("canvas").getContext("webgl2")?.getExtension("KHR_parallel_shader_compile") != null);
+  test.skip(!compilesInBackground, "this WebGL driver has no background shader compile to interrupt");
+  await page.evaluate(() => { (window as unknown as { holdCompile: boolean }).holdCompile = true; });
+  await page.keyboard.press("PageDown");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { heldCompiles: number }).heldCompiles)).toBeGreaterThan(0);
+  // A client-side visit keeps this document, so a poll left behind would still run.
+  await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("link", { name: "เข้าสู่ระบบ" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await page.waitForTimeout(300);
+  expect(errors).toEqual([]);
 });
 
 test("a wheel notch leaves the page in native scroll and moves the cards through intermediate positions", async ({ page }) => {
@@ -441,7 +493,7 @@ test("a wheel notch leaves the page in native scroll and moves the cards through
   await wheel(page, 400);
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(startY + 400);
   await expectWheelResponse(page, () => track.evaluate(el => el.scrollLeft / 400));
-  await page.clock.runFor(1_600);
+  await page.clock.runFor(2_000);
   expect(await track.evaluate(el => el.scrollLeft)).toBe(400);
   await page.clock.resume();
 });
@@ -524,16 +576,16 @@ test("keyboard progress, reload and orientation retain the camera position", asy
   const canvas = await live(page);
   await page.keyboard.press("PageDown");
   await at(page, .2);
-  const frame = await canvas.screenshot();
+  const frame = await cameraFrame(canvas);
   await page.keyboard.press("PageDown");
   await at(page, .4);
   await page.keyboard.press("PageUp");
   await at(page, .2);
-  expect((await canvas.screenshot()).equals(frame)).toBe(true);
+  expect((await cameraFrame(canvas)).equals(frame)).toBe(true);
   await page.reload();
   await live(page);
   await at(page, .2);
-  expect((await canvas.screenshot()).equals(frame)).toBe(true);
+  expect((await cameraFrame(canvas)).equals(frame)).toBe(true);
   for (const size of [portrait, { width: 844, height: 390 }]) {
     await page.setViewportSize(size);
     await expect.poll(async () => (await canvas.boundingBox())?.height).toBe(size.height);
@@ -618,6 +670,23 @@ test("keyboard and named previous/next controls reach every card and stop at the
   await expect(previousCard(page)).toBeEnabled();
   await track.press("ArrowLeft");
   await expect(previousCard(page)).toBeDisabled();
+});
+
+test("a jump to the last card shows it even when the browser reports no scroll", async ({ page }) => {
+  // Chromium can drop the scroll event of a jump that interrupts a smooth scroll.
+  await page.addInitScript(() => {
+    window.addEventListener("scroll", event => {
+      if (document.documentElement.dataset.dropScroll) event.stopImmediatePropagation();
+    }, { capture: true });
+  });
+  await page.setViewportSize(desktop);
+  await page.goto("/#explore-field");
+  await expect(exploreHeading(page)).toBeFocused();
+  await expect(nextCard(page)).toBeEnabled();
+  await page.evaluate(() => { document.documentElement.dataset.dropScroll = "1"; });
+  await cardTrack(page).press("End");
+  await expect(cards(page).getByRole("heading").last()).toBeInViewport({ ratio: .99 });
+  await expect(nextCard(page)).toBeDisabled();
 });
 
 test.describe("native touch card input", () => {
@@ -943,7 +1012,7 @@ for (const action of ["continue", "reverse", "skip", "expire", "held-input"] as 
       await at(page, .518);
       await expect(page.getByRole("status")).toContainText("กำลังโหลดภาพพื้นดิน");
       await expect(canvas).toBeInViewport();
-      const orbitFrame = () => canvas.screenshot({ style: "#viewer figcaption { visibility: hidden !important; }" });
+      const orbitFrame = () => cameraFrame(canvas);
       const frame = await orbitFrame();
       await expect(page.locator("#journey h1")).not.toHaveText("แปลงนาริมคลอง");
       if (action === "continue") {
@@ -966,7 +1035,8 @@ for (const action of ["continue", "reverse", "skip", "expire", "held-input"] as 
         }
         release();
         await expect.poll(async () => {
-          await page.clock.runFor(20);
+          // Ground textures are handed over a frame apart on this same clock.
+          await page.clock.runFor(64);
           return page.getByText("เลื่อนต่อเพื่อชมแปลงนา").isVisible();
         }).toBe(true);
         await page.clock.runFor(2000);
@@ -1045,18 +1115,18 @@ test("keyboard focus marks the card row and a visible link on the next card work
   await expect(page).toHaveURL(/#results$/);
 });
 
-test("a visitor who skips directly to NDVI sees its real source, reference image and dates before interpreting the values", async ({ page }) => {
+test("the answer card is marked as simulated and leads to how greenness is measured", async ({ page }) => {
   await page.setViewportSize(portrait);
   await page.goto("/#explore-field");
   await expect(exploreHeading(page)).toBeFocused();
   await cardTrack(page).focus();
   await page.keyboard.press("End");
-  const card = page.locator('[data-card="read-ndvi"]');
-  const source = card.getByText("แม่เหียะ เชียงใหม่", { exact: true });
-  await expect(source).toBeInViewport({ ratio: 1 });
-  const first = card.locator("dd").first();
-  await expect(first).toHaveText(archive.comparison.beforeNdvi.toFixed(3));
-  await expect(card.locator("dd").nth(1)).toHaveText(archive.comparison.afterNdvi.toFixed(3));
-  await expect(card.getByRole("img")).toHaveAttribute("src", archive.observations[0].image);
-  expect((await source.boundingBox())!.y).toBeLessThan((await first.boundingBox())!.y);
+  const card = page.locator('[data-card="visit-answer"]');
+  await expect(card.getByRole("heading", { name: "รู้ว่าต้องไปดูแปลงไหม" })).toBeInViewport({ ratio: 1 });
+  await expect(card.getByText("แปลงตัวอย่าง · ภาพจำลอง", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(card.getByText("ไปดูด้านเหนือของแปลง", { exact: true })).toBeInViewport({ ratio: 1 });
+  // It says where to look, never why.
+  await expect(card).toContainText("ส่วนสาเหตุต้องไปดูด้วยตาเอง");
+  await expect(card).not.toContainText(/โรค|แมลง|ปุ๋ย|น้ำท่วม|NDVI/);
+  await expect(card.getByRole("link")).toHaveAttribute("href", "#field-reading");
 });

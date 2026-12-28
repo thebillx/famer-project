@@ -1,137 +1,203 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { Button, buttonClassName } from "../../../components/Button";
+import { FieldMap } from "../../../components/FieldMap";
 import { AppShell } from "../../../components/MapWorkspaceShell";
-import { Card, EmptyState, FormInput, LoadingBlock } from "../../../components/Primitives";
+import { EmptyState, FormInput, LoadingBlock } from "../../../components/Primitives";
 import { apiFetch } from "../../../lib/api";
-import { useManageableOrganizations } from "../../../lib/permissions";
-import type { Farm } from "../../../lib/types";
+import { useFarmListPermissions } from "../../../lib/permissions";
+import { isTerminalAuthError, usePurgeOnTerminalAuth } from "../../../lib/tenantQueries";
+import type { Farm, FieldBoundary, GeoJsonPolygon, User } from "../../../lib/types";
 
-const schema = z.object({
-  organization_id: z.string().min(1),
-  name: z.string().min(1, "กรุณากรอกชื่อพื้นที่"),
-  province: z.string().optional()
-});
+const NEW_AREA = "new";
 
-type FarmForm = z.infer<typeof schema>;
+export default function NewFieldPage() {
+  return (
+    <Suspense fallback={null}>
+      <NewField />
+    </Suspense>
+  );
+}
 
-export default function NewFarmPage() {
+/** One page to add a field: draw it, name it, and say which area it is in. */
+function NewField() {
+  const search = useSearchParams();
   const router = useRouter();
-  const access = useManageableOrganizations();
-  const form = useForm<FarmForm>({
-    resolver: zodResolver(schema),
-    defaultValues: {
-      organization_id: "",
-      name: "",
-      province: ""
-    }
+  const queryClient = useQueryClient();
+  const wantedArea = search.get("farm");
+  const [name, setName] = useState("แปลง 1");
+  const [geometry, setGeometry] = useState<GeoJsonPolygon | null>(null);
+  const [pointCount, setPointCount] = useState(0);
+  const [mapStatus, setMapStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [pickedArea, setPickedArea] = useState<string | null>(null);
+  const [areaName, setAreaName] = useState("");
+  const [province, setProvince] = useState("");
+  const [pickedOrganization, setPickedOrganization] = useState<string | null>(null);
+
+  const identity = useQuery({
+    queryKey: ["current-user"],
+    queryFn: ({ signal }) => apiFetch<User>("/api/v1/auth/me", { signal }),
+    retry: false
   });
+  const farms = useQuery({
+    queryKey: ["farms", identity.data?.id],
+    queryFn: ({ signal }) => apiFetch<Farm[]>("/api/v1/farms", { signal }),
+    enabled: identity.isSuccess,
+    retry: false
+  });
+  const permissions = useFarmListPermissions(identity.data);
 
-  useEffect(() => {
-    const current = form.getValues("organization_id");
-    const firstOrganization = access.manageableOrganizations[0]?.id;
-    if (!current && firstOrganization) {
-      form.setValue("organization_id", firstOrganization);
-    }
-  }, [access.manageableOrganizations, form]);
+  const organizations = permissions.manageableOrganizations;
+  const areas = (farms.data ?? []).filter((farm) => organizations.some((item) => item.id === farm.organization_id));
+  const area = pickedArea ?? (areas.some((farm) => farm.id === wantedArea) ? wantedArea! : areas[0]?.id ?? NEW_AREA);
+  const isNewArea = area === NEW_AREA;
+  const organization = pickedOrganization ?? organizations[0]?.id;
 
-  const createFarm = useMutation({
-    mutationFn: (values: FarmForm) =>
-      apiFetch<Farm>("/api/v1/farms", {
+  const save = useMutation({
+    mutationFn: async () => {
+      let farmId = area;
+      if (isNewArea) {
+        const farm = await apiFetch<Farm>("/api/v1/farms", {
+          method: "POST",
+          body: JSON.stringify({ organization_id: organization, name: areaName.trim(), province: province.trim() || null })
+        });
+        farmId = farm.id;
+        // Kept even if the field fails next: pressing save again must not make a second area.
+        queryClient.setQueryData<Farm[]>(["farms", identity.data?.id], (items) => [...(items ?? []), farm]);
+        setPickedArea(farm.id);
+      }
+      return apiFetch<FieldBoundary>(`/api/v1/farms/${farmId}/fields`, {
         method: "POST",
-        body: JSON.stringify({ ...values, province: values.province || null })
-      }),
-    onSuccess: (farm) => router.push(`/farms/${farm.id}/fields/new?onboarding=1`)
+        body: JSON.stringify({ name: name.trim(), geometry })
+      });
+    },
+    onSuccess: async (field) => {
+      // The main page must not open on a list from before this field existed.
+      await Promise.all(["farms", "fields", "farm-inspection-overview"].map((root) => queryClient.invalidateQueries({ queryKey: [root] })));
+      router.push(`/farms/${field.farm_id}?field=${field.id}`);
+    }
   });
+  const terminalAuth = [identity.error, farms.error, ...permissions.errors, save.error].some(isTerminalAuthError);
+  usePurgeOnTerminalAuth(terminalAuth);
+
+  if (terminalAuth || !organizations.length || !farms.isSuccess) {
+    const loading = !terminalAuth && (identity.isPending || (identity.isSuccess && (farms.isPending || permissions.isPending || permissions.isFetching)));
+    return (
+      <AppShell>
+        <div className="mx-auto w-full max-w-[640px] space-y-5 px-5 py-8">
+          <h1 className="text-[2rem] font-bold leading-tight text-[var(--as-ink)]">เพิ่มแปลง</h1>
+          {loading ? <LoadingBlock label="กำลังตรวจสอบสิทธิ์การเพิ่มแปลง…" /> : terminalAuth ? (
+            <EmptyState
+              title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง"
+              description="เข้าสู่ระบบแล้วกลับมาเพิ่มแปลงได้"
+              role="alert"
+              action={<Link href="/login?mode=login" className={buttonClassName()}>ไปหน้าเข้าสู่ระบบ</Link>}
+            />
+          ) : identity.isError || farms.isError || permissions.isError ? (
+            <EmptyState title="ยังเปิดหน้าเพิ่มแปลงไม่ได้" description="ตรวจสอบการเชื่อมต่อและสิทธิ์ของบัญชี แล้วลองอีกครั้ง" role="alert" />
+          ) : (
+            <EmptyState title="บัญชีนี้มีสิทธิ์ดูข้อมูลเท่านั้น" description="ต้องมีสิทธิ์ผู้จัดการแปลงขึ้นไปจึงจะเพิ่มแปลงได้" />
+          )}
+        </div>
+      </AppShell>
+    );
+  }
+
+  const missing = pointCount < 3
+    ? pointCount === 0 ? "แตะมุมแปลงบนแผนที่ทีละจุด" : `แตะเพิ่มอีก ${3 - pointCount} จุด`
+    : !geometry ? "เส้นขอบแปลงตัดกัน ลองขยับจุด"
+    : mapStatus === "loading" ? "กำลังเตรียมแผนที่…"
+    : !name.trim() ? "ตั้งชื่อแปลงก่อน"
+    : isNewArea && !areaName.trim() ? "ตั้งชื่อพื้นที่ก่อน"
+    : null;
 
   return (
     <AppShell>
-      <div className="mx-auto w-full max-w-[560px] px-5 py-8">
-        <nav aria-label="ขั้นตอนการเพิ่มพื้นที่" className="flex items-center gap-2.5 text-[0.8125rem] font-semibold text-[var(--as-ink-muted)]">
-          <span className="rounded-full bg-[var(--as-primary)] px-3 py-1 text-white" aria-current="step">1 ชื่อพื้นที่</span>
-          <span aria-hidden="true">→</span>
-          <span className="rounded-full bg-[#eef1ea] px-3 py-1">2 ขอบเขตแปลง</span>
-        </nav>
-
-        <h1 className="mt-4 text-[2rem] font-bold leading-tight text-[var(--as-ink)]">สร้างแปลงใหม่</h1>
-        <p className="mt-1.5 text-sm text-[var(--as-ink-muted)]">
-          ตั้งชื่อพื้นที่ แล้วไปวาดขอบเขตแปลงต่อทันที
-        </p>
-
-        <Card className="mt-5 p-6 sm:p-7">
-          {access.isLoading ? <LoadingBlock label="กำลังตรวจสอบสิทธิ์ขององค์กร…" /> : null}
-          {access.isError ? (
-            <p role="alert" className="rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] p-3 text-sm font-semibold text-[var(--as-danger)]">
-              {access.error instanceof Error ? access.error.message : "ไม่สามารถตรวจสอบสิทธิ์ขององค์กรได้"}
-            </p>
-          ) : null}
-
-          {!access.isLoading && !access.isError && access.manageableOrganizations.length === 0 ? (
-            <EmptyState
-              title="บัญชีนี้มีสิทธิ์ดูข้อมูลเท่านั้น"
-              description="ต้องมีสิทธิ์ผู้จัดการแปลงขึ้นไปจึงจะสร้างแปลงใหม่ได้"
-            />
-          ) : null}
-
-          {access.manageableOrganizations.length > 0 ? (
-            <form
-              className="space-y-5"
-              onSubmit={form.handleSubmit((values) => createFarm.mutate(values))}
-            >
-              <label className="block">
-                <span className="as-label">องค์กร</span>
-                <select {...form.register("organization_id")} className="as-input">
-                  {access.manageableOrganizations.map((organization) => (
-                    <option key={organization.id} value={organization.id}>
-                      {organization.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
+      <FieldMap
+        editable
+        onGeometryChange={setGeometry}
+        onPointCountChange={setPointCount}
+        onMapStatusChange={setMapStatus}
+        panel={{
+          top: (
+            <>
+              <h1 className="text-[1.45rem] font-bold leading-snug text-[var(--as-ink)]">เพิ่มแปลง</h1>
               <FormInput
-                label="ชื่อพื้นที่"
-                placeholder="เช่น สวนเชียงใหม่"
-                error={form.formState.errors.name?.message}
-                {...form.register("name")}
+                label="ชื่อแปลง"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="เช่น แปลงริมคลอง"
+                maxLength={200}
+                aria-required="true"
               />
-              <FormInput
-                label="จังหวัด"
-                placeholder="เช่น เชียงใหม่"
-                hint="ช่วยให้จำได้ว่าแปลงนี้อยู่ที่ไหน"
-                {...form.register("province")}
-              />
-
-              {createFarm.isError ? (
+              {areas.length ? (
+                <label className="block">
+                  <span className="as-label">อยู่ในพื้นที่ไหน</span>
+                  <select
+                    className="as-input"
+                    value={area}
+                    // Resetting during a save would free the save button for a second one.
+                    disabled={save.isPending || save.isSuccess}
+                    onChange={(event) => {
+                      setPickedArea(event.target.value);
+                      // The last failure was about the area picked before.
+                      save.reset();
+                    }}
+                  >
+                    {areas.map((farm) => <option key={farm.id} value={farm.id}>{farm.name}</option>)}
+                    <option value={NEW_AREA}>+ พื้นที่ใหม่</option>
+                  </select>
+                </label>
+              ) : null}
+              {isNewArea ? (
+                <>
+                  <FormInput
+                    label="ชื่อพื้นที่"
+                    value={areaName}
+                    onChange={(event) => setAreaName(event.target.value)}
+                    placeholder="เช่น บ้านแม่เหียะ"
+                    hint="หนึ่งพื้นที่มีได้หลายแปลง"
+                    maxLength={200}
+                    aria-required="true"
+                  />
+                  <FormInput label="จังหวัด (ไม่ใส่ก็ได้)" value={province} onChange={(event) => setProvince(event.target.value)} placeholder="เช่น เชียงใหม่" maxLength={120} />
+                  {organizations.length > 1 ? (
+                    <label className="block">
+                      <span className="as-label">องค์กร</span>
+                      <select className="as-input" value={organization} onChange={(event) => setPickedOrganization(event.target.value)}>
+                        {organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                      </select>
+                    </label>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ),
+          bottom: (
+            <div className="sticky bottom-0 z-10 space-y-3 border-t border-[rgb(25_45_36/0.08)] bg-[#fbfbf7] px-[22px] pb-4 pt-3.5">
+              <p className="text-[0.9375rem] font-semibold text-[var(--as-ink)]" role="status">{missing ?? "พร้อมบันทึก"}</p>
+              {save.isError ? (
                 <p role="alert" className="rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] p-3 text-sm font-semibold text-[var(--as-danger)]">
-                  สร้างแปลงไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง
+                  {/* Once the area is made it is picked, so a new area still showing means that step failed. */}
+                  {isNewArea ? "สร้างพื้นที่ไม่สำเร็จ กรุณาลองอีกครั้ง" : "บันทึกแปลงไม่สำเร็จ กรุณาตรวจสอบขอบเขตและลองอีกครั้ง"}
                 </p>
               ) : null}
-
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button type="submit" size="lg" isLoading={createFarm.isPending} loadingLabel="กำลังสร้างแปลง…">
-                  บันทึกและวาดแปลง <span aria-hidden="true">→</span>
-                </Button>
-                <Link href="/farms" className={buttonClassName({ variant: "ghost", size: "lg" })}>
+              <div className="flex gap-2.5">
+                <Link href={wantedArea ? `/farms/${wantedArea}` : "/farms"} className={buttonClassName({ variant: "ghost", size: "lg", className: "flex-1" })}>
                   ยกเลิก
                 </Link>
+                <Button type="button" size="lg" className="flex-1" isLoading={save.isPending || save.isSuccess} loadingLabel="กำลังบันทึก…" disabled={missing !== null} onClick={() => save.mutate()}>
+                  บันทึกแปลง
+                </Button>
               </div>
-            </form>
-          ) : null}
-        </Card>
-
-        <p className="mt-4 rounded-[14px] bg-[#eef1ea] px-4 py-3.5 text-[0.8125rem] leading-6 text-[#3e5046]">
-          <strong className="mr-2 text-[var(--as-ink)]">ขั้นต่อไป</strong>
-          แตะมุมแปลงบนแผนที่ หรือกรอกพิกัด WGS84 ก็ได้
-        </p>
-      </div>
+            </div>
+          )
+        }}
+      />
     </AppShell>
   );
 }

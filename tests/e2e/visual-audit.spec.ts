@@ -227,7 +227,9 @@ function scanPage(): Issue[] {
     w: Math.min(a.right, b.right) - Math.max(a.left, b.left),
     h: Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
   });
-  const all = [...document.querySelectorAll("body *")].filter((el) => visible(el) && !excluded(el));
+  // A modal box makes everything behind it unreachable, so only the box itself is judged.
+  const modal = document.querySelector("dialog:modal");
+  const all = [...(modal ?? document.body).querySelectorAll("*")].filter((el) => visible(el) && !excluded(el));
 
   // (a) Floating overlays that intersect each other.
   const floats = all.filter((el) => {
@@ -259,7 +261,7 @@ function scanPage(): Issue[] {
   if (document.querySelector(".maplibregl-map") && !watermarks.some(visible)) issues.push({ kind: "watermark-missing", detail: "a map shows no credit" });
   // The watermark lets taps through; elementFromPoint must still see it.
   for (const mark of watermarks) mark.style.pointerEvents = "auto";
-  for (const credit of [...watermarks, ...document.querySelectorAll(".maplibregl-ctrl-attrib")].filter((el) => visible(el) && !excluded(el))) {
+  for (const credit of modal ? [] : [...watermarks, ...document.querySelectorAll(".maplibregl-ctrl-attrib")].filter((el) => visible(el) && !excluded(el))) {
     // A credit below the fold would otherwise be skipped by elementFromPoint; centre it, where a reader would look.
     credit.scrollIntoView({ block: "center", inline: "nearest" });
     const box = credit.getBoundingClientRect();
@@ -364,58 +366,64 @@ const pages: AuditPage[] = [
     ready: async (page) => { await expect(page.locator("form").first()).toBeVisible(); }
   },
   {
-    name: "farms list",
+    name: "main page",
+    // The entry page opens the area with a field to visit, with that field's answer showing.
     path: "/farms",
     signedIn: true,
-    ready: async (page) => { await expect(page.getByRole("heading", { name: farm.name })).toBeVisible(); }
+    ready: async (page) => {
+      await expect(page).toHaveURL(new RegExp(`/farms/${farm.id}$`));
+      await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true", { timeout: 20_000 });
+      await expect(page.getByRole("region", { name: "ภาพเทียบสองวัน" }).locator("image")).toHaveCount(2);
+    },
+    then: {
+      name: "history open",
+      act: async (page) => {
+        await page.getByText("ดูภาพย้อนหลังและตัวเลข", { exact: true }).click();
+        await expect(page.getByRole("group", { name: "เลือกวันที่ของภาพ" })).toBeVisible();
+      }
+    }
   },
   {
-    name: "new farm",
-    path: "/farms/new",
-    signedIn: true,
-    ready: async (page) => { await expect(page.locator("form").first()).toBeVisible(); }
-  },
-  {
-    name: "farm map",
+    name: "main page list and area menu",
     path: `/farms/${farm.id}`,
     signedIn: true,
     ready: async (page) => {
-      await expect(page.getByRole("heading", { name: farm.name })).toBeVisible();
-      await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true", { timeout: 20_000 });
+      const toggle = page.locator('button[aria-controls="field-list"]');
+      await expect(page.getByLabel("สรุปแปลงนี้").getByRole("heading")).toBeVisible();
+      if (await toggle.isVisible()) await toggle.click();
+      await page.getByText("เปลี่ยนหรือแก้ไขพื้นที่").click();
+      await expect(page.getByRole("list", { name: "พื้นที่อื่น" })).toBeVisible();
     },
     then: {
-      name: "selected field",
+      name: "calm field",
       act: async (page) => {
-        await page.getByRole("button", { name: new RegExp(fields[0].name) }).first().click();
-        await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
+        await page.getByLabel("แปลงที่บันทึกไว้").getByRole("button", { name: new RegExp(fields[1].name) }).click();
+        await expect(page.getByRole("heading", { name: "ยังไม่ต้องไป" })).toBeVisible();
       }
     }
   },
   {
-    name: "new field",
-    path: `/farms/${farm.id}/fields/new`,
+    name: "area without fields",
+    path: `/farms/${farmTwo.id}`,
     signedIn: true,
-    ready: async (page) => { await expect(page.getByRole("textbox", { name: "ชื่อแปลง" })).toBeVisible(); }
+    ready: async (page) => { await expect(page.getByText("ยังไม่มีแปลงในพื้นที่นี้")).toBeVisible(); }
   },
   {
-    name: "field change mode",
-    path: `/fields/${field.id}`,
+    name: "add field",
+    path: `/farms/new?farm=${farm.id}`,
     signedIn: true,
-    ready: async (page) => {
-      await expect(page.locator("[data-trend-state]")).not.toHaveAttribute("data-trend-state", "PENDING", { timeout: 20_000 });
-    },
+    ready: async (page) => { await expect(page.getByRole("textbox", { name: "ชื่อแปลง" })).toBeVisible(); },
     then: {
-      name: "NDVI mode",
+      name: "new area",
       act: async (page) => {
-        await page.getByRole("button", { name: "NDVI", exact: true }).click();
-        await expect(page.locator('section[data-mode="ndvi"]')).toBeVisible();
-        await expect(page.locator("[data-image-ready]")).toHaveAttribute("data-image-ready", "true", { timeout: 20_000 });
+        await page.getByLabel("อยู่ในพื้นที่ไหน").selectOption({ label: "+ พื้นที่ใหม่" });
+        await expect(page.getByRole("textbox", { name: "ชื่อพื้นที่" })).toBeVisible();
       }
     }
   },
   {
-    name: "farm settings",
-    path: `/farms/${farm.id}/settings`,
+    name: "edit area box",
+    path: `/farms/${farm.id}?edit=area`,
     signedIn: true,
     ready: async (page) => { await expect(page.getByRole("textbox", { name: "ชื่อพื้นที่" })).toHaveValue(farm.name); },
     then: {
@@ -424,16 +432,10 @@ const pages: AuditPage[] = [
     }
   },
   {
-    name: "field settings",
-    path: `/fields/${field.id}/settings`,
+    name: "edit field box",
+    path: `/farms/${farm.id}?field=${field.id}&edit=field`,
     signedIn: true,
     ready: async (page) => { await expect(page.getByRole("textbox", { name: "ชื่อแปลง" })).toHaveValue(field.name); }
-  },
-  {
-    name: "compare",
-    path: `/fields/${field.id}/compare?before=${before.observation_id}&after=${after.observation_id}`,
-    signedIn: true,
-    ready: async (page) => { await expect(page.getByRole("link", { name: /กลับไปแปลง/ })).toBeVisible(); }
   }
 ];
 
@@ -466,7 +468,7 @@ test("[visual-audit] the scan itself reports every planted defect kind", async (
   await page.setViewportSize({ width: 1000, height: 768 });
   await mockApi(page, true);
   await page.goto(`/farms/${farm.id}`);
-  await settle(page, pages.find((item) => item.name === "farm map")!.ready);
+  await settle(page, pages.find((item) => item.name === "main page")!.ready);
   await page.evaluate(() => {
     const plant = (css: string, text: string) => {
       const el = document.createElement("div");
