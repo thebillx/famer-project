@@ -357,5 +357,5 @@ export async function createGroundScene({renderer,signal,regionalTexture,onAsset
     wind.value=smoothstep(p,.67,.90);
   }
   update(.52,1);
-  return {scene,camera,update,dispose};
+  return {scene,camera,textures:[delta,...textures],update,dispose};
 }

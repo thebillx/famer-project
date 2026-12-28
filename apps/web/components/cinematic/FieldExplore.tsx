@@ -11,7 +11,7 @@ const cards = [
     id: "your-field",
     label: "แปลงตัวอย่าง · ภาพจำลอง",
     title: "วาดขอบแปลงบนแผนที่",
-    description: "ปักหมุดตรงที่แนวคันนาหักมุม ให้เส้นล้อมรอบแปลงที่ต้องการติดตาม",
+    description: "แตะมุมแปลงทีละจุดให้เส้นล้อมรอบแปลง แล้วตั้งชื่อ",
   },
   {
     id: "mae-hia-archive",
@@ -22,17 +22,17 @@ const cards = [
     href: "#results",
   },
   {
-    id: "read-ndvi",
-    title: "เทียบความเขียวของพืช",
-    description: "NDVI เป็นค่าที่ช่วยบอกความเขียวของพืช โดยวัดจากแสงที่สะท้อนกลับไปถึงดาวเทียม",
-    action: "ดูวิธีอ่านค่า NDVI",
+    id: "visit-answer",
+    label: "แปลงตัวอย่าง · ภาพจำลอง",
+    title: "รู้ว่าต้องไปดูแปลงไหม",
+    description: "ถ้ามีส่วนที่เขียวน้อยลง จะบอกว่าให้ไปดูด้านไหน ส่วนสาเหตุต้องไปดูด้วยตาเอง",
+    action: "ดูวิธีวัดความเขียว",
     href: "#field-reading",
   },
 ] as const;
 
 const formatDate = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const dates = archive.observations.map(observation => formatDate.format(new Date(observation.date)));
-const comparison = archive.comparison;
 
 export function LandedFieldFrame({ alt = "" }: { alt?: string }) {
   return <picture>
@@ -50,26 +50,26 @@ function ArchivePhotos() {
   </div>;
 }
 
-function NdviReading() {
-  if (!comparison) return <p className={styles.readings}>มีข้อมูลจากทั้งสองวันไม่พอที่จะเปรียบเทียบความเขียวของพืช</p>;
-  const difference = Math.abs(comparison.deltaNdvi);
-  return <div className={styles.readings}>
-    <div className={styles.readingSource}>
-      <div className={styles.readingMap}><MaeHiaWindowImage observation={archive.observations[0]} /></div>
-      <p>ภาพดาวเทียมจากพื้นที่จริงอีกแห่ง<strong>แม่เหียะ เชียงใหม่</strong>ภาพวันที่ {dates[0]}</p>
-    </div>
-    <p>ค่า NDVI เฉลี่ยในกรอบสีทอง</p>
-    <dl className={styles.values}>
-      {[comparison.beforeNdvi, comparison.afterNdvi].map((value, index) =>
-        <div key={archive.observations[index].date}>
-          <dt><time dateTime={archive.observations[index].date}>{dates[index]}</time></dt>
-          <dd>{value.toFixed(3)}</dd>
-        </div>
-      )}
-    </dl>
-    <p className={styles.delta}>{difference < .001 ? "สองวันที่ถ่ายภาพ ความเขียวเฉลี่ยในกรอบนี้ใกล้เคียงกัน" : `ค่าเฉลี่ยต่างกันประมาณ ${difference.toFixed(3)}`}</p>
-  </div>;
+function FieldPhoto({ alt }: { alt: string }) {
+  return <img className={styles.fieldPhoto} src="/product/sample-field.webp" width={502} height={365} loading="lazy" alt={alt} />;
 }
+
+/** The same answer the signed-in map gives, on the simulated field. */
+function VisitAnswer() {
+  return <>
+    <FieldPhoto alt="ภาพจำลองแปลงนา ส่วนด้านเหนือของแปลงระบายสีส้ม" />
+    <svg className={styles.changed} viewBox="0 0 502 365" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <polygon points="125,134 322,51 464,119 445,165 143,165" />
+    </svg>
+    <div className={styles.answer}>
+      <strong>ไปดูด้านเหนือของแปลง</strong>
+      <span>ส่วนสีส้มเขียวน้อยลง ประมาณครึ่งแปลง</span>
+    </div>
+  </>;
+}
+
+// These move the page themselves, so the cards follow without a glide.
+const directInputs = ["keydown", "pointerdown", "touchstart"];
 
 type RailPosition = { current: number; previous: number | null; next: number | null };
 
@@ -98,7 +98,7 @@ export function FieldExplore() {
 
     function place(distance: number) {
       if (!row) return;
-      if (Math.abs(row.scrollLeft - distance) > .5) row.scrollLeft = distance;
+      if (Math.abs(row.scrollLeft - distance) > .1) row.scrollLeft = distance;
       const found: RailPosition = { current: 0, previous: null, next: null };
       for (const [index, stop] of stops.current.entries()) {
         if (Math.abs(stop - distance) < Math.abs(stops.current[found.current] - distance)) found.current = index;
@@ -157,9 +157,12 @@ export function FieldExplore() {
         ? -Infinity : performance.now();
     }
 
+    function endWheel() { lastWheel = -Infinity; }
+
     function onScroll() {
-      synchronize(performance.now() - lastWheel < 80);
-      lastWheel = -Infinity;
+      // One wheel notch reaches the page as several scroll events. Ease all of
+      // them: placing the later ones directly would cut the glide short.
+      synchronize(performance.now() - lastWheel < 400);
     }
 
     function measure() {
@@ -204,12 +207,14 @@ export function FieldExplore() {
     observer.observe(panel);
     window.addEventListener("resize", measure);
     section.addEventListener("wheel", noteWheel, { passive: true });
+    for (const input of directInputs) window.addEventListener(input, endWheel, { passive: true, capture: true });
     window.addEventListener("scroll", onScroll, { passive: true });
     eligible.addEventListener("change", measure);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
       section.removeEventListener("wheel", noteWheel);
+      for (const input of directInputs) window.removeEventListener(input, endWheel, { capture: true });
       window.removeEventListener("scroll", onScroll);
       cancelGlide();
       eligible.removeEventListener("change", measure);
@@ -261,10 +266,9 @@ export function FieldExplore() {
             onFocus={event => { if (event.target.matches(":focus-visible")) goToCard(index); }}>
             <article className={styles.cardInner} aria-labelledby={card.id + "-title"}>
               <div className={styles.visual}>
-                {card.id === "your-field" && <img className={styles.fieldPhoto} src="/product/sample-field.webp"
-                  width={502} height={365} loading="lazy" alt="ภาพจำลองแปลงนาจากมุมสูง มีเส้นเชื่อมหมุดล้อมพื้นที่ตามคันนา" />}
+                {card.id === "your-field" && <FieldPhoto alt="ภาพจำลองแปลงนาจากมุมสูง มีเส้นเชื่อมหมุดล้อมพื้นที่ตามคันนา" />}
                 {card.id === "mae-hia-archive" && <ArchivePhotos />}
-                {card.id === "read-ndvi" && <NdviReading />}
+                {card.id === "visit-answer" && <VisitAnswer />}
               </div>
               <div className={styles.body}>
                 {"label" in card && <p className={styles.label}>{card.label}</p>}
@@ -273,7 +277,7 @@ export function FieldExplore() {
                 {"href" in card && <a className={styles.action} data-action={card.id} href={card.href}>
                   {card.action}<span aria-hidden="true">↓</span>
                 </a>}
-                {card.id !== "your-field" && <p className={styles.credit}>{archive.attribution}</p>}
+                {card.id === "mae-hia-archive" && <p className={styles.credit}>{archive.attribution}</p>}
               </div>
             </article>
           </li>)}

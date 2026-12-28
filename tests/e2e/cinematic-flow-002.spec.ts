@@ -119,11 +119,12 @@ async function expectWheelResponse(page: Page, fractionTraveled: () => Promise<n
   await page.clock.runFor(100);
   const early = await fractionTraveled();
   expect(early).toBeGreaterThan(.05);
-  expect(early).toBeLessThan(.38);
+  expect(early).toBeLessThan(.25);
   await page.clock.runFor(300);
   const late = await fractionTraveled();
-  expect(late).toBeGreaterThan(.75);
-  expect(late).toBeLessThan(.94);
+  // Slow enough that one mouse notch is still moving when the next arrives.
+  expect(late).toBeGreaterThan(.5);
+  expect(late).toBeLessThan(.75);
 }
 
 async function expectArchive(page: Page) {
@@ -423,11 +424,56 @@ test("a wheel notch and a burst of smaller deltas ease the flight over the same 
       await canvas.dispatchEvent("wheel", { deltaY: pixels / packets });
     }
     await expectWheelResponse(page, async () => ((await progress(page)) - start) / distance);
-    await page.clock.runFor(1_600);
+    await page.clock.runFor(2_000);
     expect(await progress(page)).toBe(start + distance);
     expect(await page.evaluate(() => scrollY)).toBe(0);
   }
   await page.clock.resume();
+});
+
+test("the later scroll events of one wheel notch do not cut the cards' glide short", async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await page.goto("/#explore-field");
+  await expect(exploreHeading(page)).toBeFocused();
+  const track = cardTrack(page);
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1_000);
+  await wheel(page, 200);
+  await page.clock.runFor(100);
+  // Browsers that animate a notch deliver the rest of it like this.
+  await page.evaluate(async () => {
+    window.scrollBy({ top: 200, behavior: "instant" });
+    await new Promise(resolve => window.addEventListener("scroll", resolve, { once: true }));
+  });
+  expect(await track.evaluate(el => el.scrollLeft)).toBeLessThan(200);
+  await page.clock.runFor(2_000);
+  expect(await track.evaluate(el => el.scrollLeft)).toBe(400);
+  await page.clock.resume();
+});
+
+test("leaving while the ground's shaders are still compiling raises no page error", async ({ page }) => {
+  // Hold the driver's "finished compiling" answer from the moment ground preparation starts.
+  await page.addInitScript(() => {
+    const state = window as unknown as { holdCompile?: boolean; heldCompiles: number };
+    state.heldCompiles = 0;
+    const read = WebGL2RenderingContext.prototype.getProgramParameter;
+    WebGL2RenderingContext.prototype.getProgramParameter = function (program, name) {
+      if (name === 0x91b1 && state.holdCompile) { state.heldCompiles += 1; return false; }
+      return read.call(this, program, name);
+    };
+  });
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/");
+  await live(page);
+  await page.evaluate(() => { (window as unknown as { holdCompile: boolean }).holdCompile = true; });
+  await page.keyboard.press("PageDown");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { heldCompiles: number }).heldCompiles)).toBeGreaterThan(0);
+  // A client-side visit keeps this document, so a poll left behind would still run.
+  await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("link", { name: "เข้าสู่ระบบ" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await page.waitForTimeout(300);
+  expect(errors).toEqual([]);
 });
 
 test("a wheel notch leaves the page in native scroll and moves the cards through intermediate positions", async ({ page }) => {
@@ -441,7 +487,7 @@ test("a wheel notch leaves the page in native scroll and moves the cards through
   await wheel(page, 400);
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(startY + 400);
   await expectWheelResponse(page, () => track.evaluate(el => el.scrollLeft / 400));
-  await page.clock.runFor(1_600);
+  await page.clock.runFor(2_000);
   expect(await track.evaluate(el => el.scrollLeft)).toBe(400);
   await page.clock.resume();
 });
@@ -966,7 +1012,8 @@ for (const action of ["continue", "reverse", "skip", "expire", "held-input"] as 
         }
         release();
         await expect.poll(async () => {
-          await page.clock.runFor(20);
+          // Ground textures are handed over a frame apart on this same clock.
+          await page.clock.runFor(64);
           return page.getByText("เลื่อนต่อเพื่อชมแปลงนา").isVisible();
         }).toBe(true);
         await page.clock.runFor(2000);
@@ -1045,18 +1092,18 @@ test("keyboard focus marks the card row and a visible link on the next card work
   await expect(page).toHaveURL(/#results$/);
 });
 
-test("a visitor who skips directly to NDVI sees its real source, reference image and dates before interpreting the values", async ({ page }) => {
+test("the answer card is marked as simulated and leads to how greenness is measured", async ({ page }) => {
   await page.setViewportSize(portrait);
   await page.goto("/#explore-field");
   await expect(exploreHeading(page)).toBeFocused();
   await cardTrack(page).focus();
   await page.keyboard.press("End");
-  const card = page.locator('[data-card="read-ndvi"]');
-  const source = card.getByText("แม่เหียะ เชียงใหม่", { exact: true });
-  await expect(source).toBeInViewport({ ratio: 1 });
-  const first = card.locator("dd").first();
-  await expect(first).toHaveText(archive.comparison.beforeNdvi.toFixed(3));
-  await expect(card.locator("dd").nth(1)).toHaveText(archive.comparison.afterNdvi.toFixed(3));
-  await expect(card.getByRole("img")).toHaveAttribute("src", archive.observations[0].image);
-  expect((await source.boundingBox())!.y).toBeLessThan((await first.boundingBox())!.y);
+  const card = page.locator('[data-card="visit-answer"]');
+  await expect(card.getByRole("heading", { name: "รู้ว่าต้องไปดูแปลงไหม" })).toBeInViewport({ ratio: 1 });
+  await expect(card.getByText("แปลงตัวอย่าง · ภาพจำลอง", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(card.getByText("ไปดูด้านเหนือของแปลง", { exact: true })).toBeInViewport({ ratio: 1 });
+  // It says where to look, never why.
+  await expect(card).toContainText("ส่วนสาเหตุต้องไปดูด้วยตาเอง");
+  await expect(card).not.toContainText(/โรค|แมลง|ปุ๋ย|น้ำท่วม|NDVI/);
+  await expect(card.getByRole("link")).toHaveAttribute("href", "#field-reading");
 });

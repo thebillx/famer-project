@@ -68,11 +68,11 @@ for (const mobile of [false, true]) {
       viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
       isMobile: mobile, hasTouch: mobile,
     });
-    test("Back and Forward keep the NDVI card and its archive destination", async ({ page }) => {
+    test("Back and Forward keep the answer card and its archive destination", async ({ page }) => {
       await page.emulateMedia({ reducedMotion: mobile ? "reduce" : "no-preference" });
       await page.goto("/#explore-field");
       await expect(page.locator("#explore-field h2")).toBeFocused();
-      const link = page.getByRole("link", { name: "ดูวิธีอ่านค่า NDVI" });
+      const link = page.getByRole("link", { name: "ดูวิธีวัดความเขียว" });
       if (mobile) {
         await link.scrollIntoViewIfNeeded();
       } else {
