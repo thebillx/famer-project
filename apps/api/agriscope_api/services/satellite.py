@@ -183,6 +183,8 @@ class FarmInspectionOverviewItem:
     changed_area_rai: float | None
     common_support_ratio: float | None
     synthetic_demo: bool = False
+    # ADR-0018: when a person marked this flagged image visited. The evidence itself never changes.
+    visited_at: datetime | None = None
 
 
 class AnalysisNotCached(Exception):
@@ -421,6 +423,22 @@ class SatelliteService:
             else item
             for item in items
         ]
+        visits = await SatelliteRepository(
+            self.session,
+            TenantScope(organization_id=farm.organization_id, user_id=user_id, role="viewer"),
+        ).list_field_visits(
+            {
+                item.latest_observation_id: geometry_hashes[item.field_id]
+                for item in items
+                if item.needs_inspection and item.latest_observation_id is not None
+            }
+        )
+        items = [
+            replace(item, visited_at=visits[item.latest_observation_id])
+            if item.latest_observation_id in visits
+            else item
+            for item in items
+        ]
         rank = {
             "NEEDS_INSPECTION": 0,
             "MEASURED": 1,
@@ -436,6 +454,41 @@ class SatelliteService:
                 field_names[item.field_id].casefold(),
                 str(item.field_id),
             ),
+        )
+
+    async def mark_field_visited(
+        self, *, user_id: UUID, field: FieldRecord, observation_id: UUID
+    ) -> datetime:
+        """Record that a person visited the field for the image it is flagged for now (ADR-0018)."""
+        overview = await self.get_farm_inspection_overview(user_id=user_id, farm_id=field.farm_id)
+        flagged = any(
+            item.field_id == field.id
+            and item.needs_inspection
+            and item.latest_observation_id == observation_id
+            for item in overview
+        )
+        if not flagged:
+            raise ApiException(
+                "visit_not_current", "This image is not the one the field is flagged for now", 409
+            )
+        return await self._visit_repository(user_id, field).mark_field_visited(
+            field_id=field.id,
+            observation_id=observation_id,
+            geometry_hash=geometry_fingerprint(field.geometry),
+        )
+
+    async def clear_field_visit(
+        self, *, user_id: UUID, field: FieldRecord, observation_id: UUID
+    ) -> None:
+        await self._visit_repository(user_id, field).clear_field_visit(
+            field_id=field.id,
+            observation_id=observation_id,
+            geometry_hash=geometry_fingerprint(field.geometry),
+        )
+
+    def _visit_repository(self, user_id: UUID, field: FieldRecord) -> SatelliteRepository:
+        return SatelliteRepository(
+            self.session, TenantScope(field.organization_id, user_id, "viewer")
         )
 
     async def get_observation_preview(self, *, user_id: UUID, field_id: UUID,

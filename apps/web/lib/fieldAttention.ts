@@ -2,15 +2,16 @@ import type { FarmInspectionOverviewItem, GeoJsonMultiPolygon, GeoJsonPolygon } 
 
 /**
  * How urgently a field asks for a visit, derived only from the server's inspection status.
- * Insufficient or missing evidence never maps to "attention".
+ * Insufficient or missing evidence never maps to "attention". "visited" is a person's own mark on a
+ * flagged field: it leaves the visit order, but it is never reported as normal.
  */
-export type FieldAttention = "attention" | "clear" | "insufficient" | "awaiting" | "pending";
+export type FieldAttention = "attention" | "visited" | "clear" | "insufficient" | "awaiting" | "pending";
 
 export function fieldAttention(item: FarmInspectionOverviewItem | undefined): FieldAttention {
   if (!item) return "pending";
   switch (item.status) {
     case "NEEDS_INSPECTION":
-      return "attention";
+      return item.visited_at ? "visited" : "attention";
     case "MEASURED":
       return "clear";
     case "NOT_ASSESSABLE":
@@ -25,6 +26,7 @@ export function fieldAttentionLabel(item: FarmInspectionOverviewItem | undefined
   if (!item) return "กำลังอ่านผล…";
   switch (item.status) {
     case "NEEDS_INSPECTION":
+      if (item.visited_at) return "ไปดูแล้ว";
       return item.changed_area_rai === null ? "ควรไปดู" : `ควรไปดู · ${friendlyRai(item.changed_area_rai)}`;
     case "MEASURED":
       return "ยังไม่ต้องไปดู";

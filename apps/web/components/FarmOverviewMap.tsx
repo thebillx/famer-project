@@ -19,6 +19,7 @@ import styles from "./map-workspace.module.css";
 
 const ATTENTION_COLORS: Record<FieldAttention, string> = {
   attention: "#c0612b",
+  visited: "#2a6a80",
   clear: "#3f7d4e",
   insufficient: "#5a6a60",
   awaiting: "#5a6a60",
@@ -624,6 +625,7 @@ function attentionColorExpression(): ExpressionSpecification {
   return [
     "match", ["get", "attention"],
     "attention", ATTENTION_COLORS.attention,
+    "visited", ATTENTION_COLORS.visited,
     "clear", ATTENTION_COLORS.clear,
     ATTENTION_COLORS.pending
   ];

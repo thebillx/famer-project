@@ -3,12 +3,13 @@
 import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { buttonClassName } from "../../../components/Button";
 import { MaeHiaEvidence } from "../../../components/MaeHiaEvidence";
 import { MapCreditsDetails } from "../../../components/MapCredits";
 import { FarmOverviewMap } from "../../../components/FarmOverviewMap";
 import { MapWorkspaceShell, mapWorkspaceStyles as styles } from "../../../components/MapWorkspaceShell";
+import { FieldVisitControl } from "../../../components/FieldVisitControl";
 import { SatelliteStatusCard } from "../../../components/SatelliteStatusCard";
 import { TodayCard, type TodayImagery, type TodayTone } from "../../../components/TodayCard";
 import { ApiError, apiFetch } from "../../../lib/api";
@@ -49,8 +50,18 @@ const INSPECTION_RANK: Record<FarmInspectionOverviewItem["status"], number> = {
   NO_ANALYSIS: 4
 };
 
+/** List order: fields still to visit, then visited ones, then the rest. */
+function visitRank(item: FarmInspectionOverviewItem | undefined): number {
+  if (!item) return 5;
+  return fieldAttention(item) === "visited" ? 0.5 : INSPECTION_RANK[item.status];
+}
+
 const thaiDate = (value: string) =>
   new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
+
+/** A person's own action reads in their local day, unlike satellite dates, which are UTC days. */
+const thaiLocalDate = (value: string) =>
+  new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" }).format(new Date(value));
 
 function inspectionTitle(item: FarmInspectionOverviewItem | undefined) {
   if (!item) return "กำลังอ่านหลักฐานล่าสุด…";
@@ -102,14 +113,18 @@ function FieldVerdict({
   item,
   field,
   zone,
-  zoneState
+  zoneState,
+  visitControl
 }: {
   attention: FieldAttention;
   item: FarmInspectionOverviewItem | undefined;
   field: FieldBoundary;
   zone: ChangeZone | undefined;
   zoneState: ZoneState;
+  /** Absent for accounts that may not change this field. */
+  visitControl?: (focusResult: () => void) => ReactNode;
 }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const areaRai = zone?.areaRai ?? item?.changed_area_rai ?? null;
   const extent = wholeFieldExtent(areaRai, field.area_rai);
   const places = zone && !extent ? zonePlacement(field.geometry, zone.geometry) : [];
@@ -126,6 +141,10 @@ function FieldVerdict({
           ? `พืชเขียวน้อยลงกว่าครั้งก่อน${extent} ${friendlyRai(areaRai)}`
           : `พืชบางส่วนเขียวน้อยลงกว่าครั้งก่อน ${friendlyRai(areaRai)} (ทั้งแปลง ${fieldRai(field.area_rai)})`
     },
+    visited: {
+      title: "ไปดูแล้ว",
+      body: `${item?.visited_at ? `บันทึกเมื่อ ${thaiLocalDate(item.visited_at)} · ` : ""}ถ้าภาพรอบใหม่เขียวน้อยลงอีก จะบอกให้ไปดูใหม่`
+    },
     clear: { title: "ยังไม่ต้องไปดู", body: "เทียบกับครั้งก่อน ไม่มีส่วนไหนเขียวน้อยลงจนน่าห่วง" },
     insufficient: { title: "ยังบอกไม่ได้", body: "ข้อมูลล่าสุดยังไม่พอ จึงยังบอกไม่ได้ว่าควรไปดูไหม" },
     awaiting: notMeasured,
@@ -133,7 +152,7 @@ function FieldVerdict({
   }[attention];
   return (
     <section className={styles.verdict} data-attention={attention} aria-label="สรุปแปลงนี้">
-      <h3>{copy.title}</h3>
+      <h3 ref={titleRef} tabIndex={-1}>{copy.title}</h3>
       <p>{copy.body}</p>
       {attention === "attention" ? (
         <>
@@ -161,6 +180,10 @@ function FieldVerdict({
           </div>
         </>
       ) : null}
+      {attention === "attention" || attention === "visited"
+        // The pressed button goes away once saved, so focus moves to the new answer.
+        ? visitControl?.(() => titleRef.current?.focus({ preventScroll: true }))
+        : null}
     </section>
   );
 }
@@ -211,8 +234,8 @@ export default function FarmDetailPage() {
     return [...fields.data].sort((left, right) => {
       const leftEvidence = inspectionByField.get(left.id);
       const rightEvidence = inspectionByField.get(right.id);
-      const leftRank = leftEvidence ? INSPECTION_RANK[leftEvidence.status] : 5;
-      const rightRank = rightEvidence ? INSPECTION_RANK[rightEvidence.status] : 5;
+      const leftRank = visitRank(leftEvidence);
+      const rightRank = visitRank(rightEvidence);
       if (leftRank !== rightRank) return leftRank - rightRank;
       const areaDelta = (rightEvidence?.changed_area_rai ?? 0) - (leftEvidence?.changed_area_rai ?? 0);
       if (areaDelta !== 0) return areaDelta;
@@ -352,6 +375,15 @@ export default function FarmDetailPage() {
     // a field that cannot be assessed yet never counts as fine.
     const total = fields.data?.length ?? 0;
     const measured = (fields.data ?? []).filter((field) => inspectionByField.get(field.id)?.status === "MEASURED").length;
+    const visited = Object.values(attentionByFieldId).filter((value) => value === "visited").length;
+    if (visited > 0 && measured + visited === total) {
+      return {
+        tone: "visited",
+        headline: "ไปดูครบแล้ว",
+        body: "รอภาพดาวเทียมรอบใหม่",
+        focusFieldId: null
+      };
+    }
     if (total > 0 && measured === total) {
       return {
         tone: "clear",
@@ -364,7 +396,9 @@ export default function FarmDetailPage() {
       return {
         tone: "unsure",
         headline: "ยังบอกไม่ได้ทุกแปลง",
-        body: measured
+        body: visited
+          ? `ไปดูแล้ว ${visited} แปลง · อีก ${total - measured - visited} แปลงยังเทียบไม่ได้`
+          : measured
           ? `เทียบได้ ${measured} แปลง ไม่มีแปลงที่ต้องไปดู · อีก ${total - measured} แปลงยังเทียบไม่ได้`
           : "ภาพที่มียังเทียบกันไม่ได้ จึงยังบอกไม่ได้ว่าควรไปดูแปลงไหน",
         focusFieldId: null
@@ -376,7 +410,7 @@ export default function FarmDetailPage() {
       body: "เมื่อมีภาพดาวเทียมสองครั้งที่ใช้เทียบได้ จะบอกว่าแปลงไหนควรไปดู",
       focusFieldId: null
     };
-  }, [changeZones.zones, evidenceFieldCount, fields.data, inspectionByField, priorityFieldIds.length, todayField, todayItem]);
+  }, [attentionByFieldId, changeZones.zones, evidenceFieldCount, fields.data, inspectionByField, priorityFieldIds.length, todayField, todayItem]);
   const todayImagery = useMemo((): TodayImagery | null => {
     if (!todayField || !todayItem) return null;
     if (todayItem.status !== "NEEDS_INSPECTION" && todayItem.status !== "MEASURED") return null;
@@ -696,6 +730,17 @@ export default function FarmDetailPage() {
                   field={selectedField}
                   zone={selectedZone}
                   zoneState={selectedZoneState}
+                  visitControl={permission.canManage && selectedInspection?.latest_observation_id ? (focusResult) => (
+                    <FieldVisitControl
+                      key={`${selectedField.id}:${selectedInspection.latest_observation_id}`}
+                      overviewKey={["farm-inspection-overview", identity.data?.id, params.id]}
+                      fieldId={selectedField.id}
+                      observationId={selectedInspection.latest_observation_id!}
+                      visited={Boolean(selectedInspection.visited_at)}
+                      onSaved={focusResult}
+                      onTerminalAuth={handleSatelliteTerminalAuth}
+                    />
+                  ) : undefined}
                 />
               )}
               <Link

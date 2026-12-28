@@ -16,6 +16,7 @@ LINEAGE_MIGRATION = pathlib.Path("apps/api/migrations/versions/20260908_0007_obs
 HISTORY_RECEIPT_MIGRATION = pathlib.Path(
     "apps/api/migrations/versions/20260926_0008_history_receipts.py"
 )
+VISIT_MIGRATION = pathlib.Path("apps/api/migrations/versions/20261227_0010_field_visits.py")
 REFRESH_MIGRATION = pathlib.Path("apps/api/migrations/versions/20261226_0009_scheduled_refresh.py")
 
 
@@ -128,6 +129,16 @@ class MigrationContractTests(unittest.TestCase):
         usage_table = text[text.index('"provider_usage_daily"'):]
         self.assertNotIn("organization_id", usage_table[:usage_table.index("def downgrade")])
         self.assertNotIn("api_usage_daily", text)
+
+    def test_field_visit_migration_is_tenant_bound_and_records_no_cause(self):
+        text = VISIT_MIGRATION.read_text()
+        self.assertIn('revision = "20261227_0010"', text)
+        self.assertIn('down_revision = "20261226_0009"', text)
+        self.assertIn("fk_field_visits_acquisition_field_organization", text)
+        self.assertIn('"observation_id", "geometry_hash", name="pk_field_visits"', text)
+        self.assertIn("def downgrade()", text)
+        for column in ("note", "cause", "diagnosis"):
+            self.assertNotIn(f'"{column}"', text)
 
 
 if __name__ == "__main__":

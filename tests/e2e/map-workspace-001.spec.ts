@@ -112,6 +112,7 @@ async function mockWorkspace(
     inspectionTerminal?: boolean;
     inspectionError?: boolean;
     membershipTerminal?: boolean;
+    role?: string;
     styleDelayMs?: number;
     styleError?: boolean;
   } = {}
@@ -155,7 +156,7 @@ async function mockWorkspace(
       if (options.membershipTerminal) {
         return json(route, { error: { code: "invalid_refresh_token", message: "expired" } }, 401);
       }
-      return json(route, [{ id: "member-1", user_id: user.id, role: "organization_owner", status: "active" }]);
+      return json(route, [{ id: "member-1", user_id: user.id, role: options.role ?? "organization_owner", status: "active" }]);
     }
     if (path.endsWith("/satellite/latest")) {
       if (options.latestTerminal) {
@@ -386,6 +387,122 @@ test("farm inspection overview prioritizes cached evidence across list map and i
     "href",
     `/fields/${fields[1].id}/compare?before=10000000-0000-0000-0000-000000000001&after=10000000-0000-0000-0000-000000000002`
   );
+});
+
+const LATEST_ID = "10000000-0000-0000-0000-000000000002";
+const flaggedItem = (field: { id: string }, extra: Record<string, unknown> = {}) => ({
+  field_id: field.id, status: "NEEDS_INSPECTION", needs_inspection: true,
+  latest_observation_id: LATEST_ID, latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
+  previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
+  ndvi_delta: -0.15, direction: "decreased", changed_area_rai: 0.75, common_support_ratio: 0.82, visited_at: null, ...extra
+});
+const visitUrl = (fieldId: string) => `http://localhost:8000/api/v1/fields/${fieldId}/observations/${LATEST_ID}/visit`;
+
+async function mockCsrf(page: Page) {
+  await page.route("http://localhost:8000/api/v1/auth/csrf", (route) => json(route, { csrf_token: "visit-csrf" }));
+}
+
+test("marking a field visited moves on to the next one, keeps its numbers and can be taken back", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page, {
+    inspectionResponse: [flaggedItem(fields[1]), flaggedItem(fields[0], { changed_area_rai: 0.3 })]
+  });
+  await mockCsrf(page);
+  const calls: string[] = [];
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("http://localhost:8000/api/v1/fields/*/observations/*/visit", async (route) => {
+    const fieldId = new URL(route.request().url()).pathname.split("/")[4];
+    calls.push(`${route.request().method()} ${fieldId}`);
+    if (route.request().method() === "DELETE") return route.fulfill({ status: 204 });
+    await gate;
+    return json(route, { field_id: fieldId, observation_id: LATEST_ID, visited_at: "2026-08-23T18:30:00Z" });
+  });
+  await page.goto(`/farms/${farm.id}`);
+  const summary = page.getByLabel("สรุปพื้นที่ควรตรวจ");
+  const verdict = page.getByRole("region", { name: "สรุปแปลงนี้" });
+  const list = page.getByLabel("แปลงที่บันทึกไว้");
+  await expect(summary).toContainText("A02 ควรไปดูก่อน");
+  await page.getByRole("button", { name: /A02/ }).click();
+
+  await verdict.getByRole("button", { name: "ไปดูแล้ว" }).click();
+  await expect(verdict.getByRole("button", { name: "กำลังบันทึก…" })).toBeDisabled();
+  release?.();
+  await expect(verdict.getByRole("heading", { name: "ไปดูแล้ว" })).toBeFocused();
+  // 18:30 UTC is already the next day in Thailand.
+  await expect(verdict).toContainText("บันทึกเมื่อ 24 ส.ค. 2569");
+  await expect(verdict).not.toContainText("ไปดูที่");
+  await expect(summary).toContainText("A01 ควรไปดูก่อน");
+  await expect(summary).not.toContainText("และอีก");
+  await expect(list.locator("li").first()).toContainText("A01");
+  await expect(list.locator("li").nth(1)).toContainText("ไปดูแล้ว");
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "1");
+  // The measured drop is still there: a visit never rewrites the evidence or reads as normal.
+  await expect(page.getByLabel("แนวโน้มล่าสุด")).toContainText("ลดลง 0.15");
+  await expect(verdict).not.toContainText("ยังไม่ต้องไปดู");
+
+  await page.getByRole("button", { name: /A01/ }).click();
+  await verdict.getByRole("button", { name: "ไปดูแล้ว" }).click();
+  await expect(summary).toHaveAttribute("data-tone", "visited");
+  await expect(summary).toContainText("ไปดูครบแล้ว");
+  await expect(summary).toContainText("รอภาพดาวเทียมรอบใหม่");
+  await expect(summary).not.toContainText("ปกติ");
+
+  await verdict.getByRole("button", { name: "ยกเลิก ยังไม่ได้ไปดู" }).click();
+  await expect(verdict.getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeFocused();
+  await expect(summary).toContainText("A01 ควรไปดูก่อน");
+  expect(calls).toEqual([`POST ${fields[1].id}`, `POST ${fields[0].id}`, `DELETE ${fields[0].id}`]);
+});
+
+test("a visited field beside one that cannot be compared never reads as all done", async ({ page }) => {
+  await mockWorkspace(page, {
+    inspectionResponse: [
+      flaggedItem(fields[1], { visited_at: "2026-08-23T03:00:00Z" }),
+      flaggedItem(fields[0], { status: "NOT_ASSESSABLE", needs_inspection: false, changed_area_rai: null, ndvi_delta: null, direction: null })
+    ]
+  });
+  await page.goto(`/farms/${farm.id}`);
+  const summary = page.getByLabel("สรุปพื้นที่ควรตรวจ");
+  await expect(summary).toHaveAttribute("data-tone", "unsure");
+  await expect(summary).toContainText("ไปดูแล้ว 1 แปลง · อีก 1 แปลงยังเทียบไม่ได้");
+});
+
+test("a failed visit mark says so and keeps the field flagged; a newer result is read again", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let overview = [flaggedItem(fields[1])];
+  await mockWorkspace(page, { fieldsResponse: [fields[1]] });
+  await mockCsrf(page);
+  await page.route(`http://localhost:8000/api/v1/farms/${farm.id}/inspection-overview`, (route) => json(route, overview));
+  let status = 503;
+  await page.route(visitUrl(fields[1].id), (route) => json(route, {
+    error: { code: status === 409 ? "visit_not_current" : "unavailable", message: "refused" }
+  }, status));
+  await page.goto(`/farms/${farm.id}`);
+  const verdict = page.getByRole("region", { name: "สรุปแปลงนี้" });
+  await verdict.getByRole("button", { name: "ไปดูแล้ว" }).click();
+  await expect(verdict.getByRole("alert")).toHaveText("บันทึกไม่สำเร็จ ลองอีกครั้ง");
+  await expect(verdict.getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeVisible();
+
+  status = 409;
+  overview = [flaggedItem(fields[1], { latest_observation_id: "10000000-0000-0000-0000-000000000003", changed_area_rai: 1.2 })];
+  await verdict.getByRole("button", { name: "ไปดูแล้ว" }).click();
+  await expect(verdict).toContainText("ประมาณ 1.2 ไร่");
+  await expect(verdict.getByRole("button", { name: "ไปดูแล้ว" })).toBeEnabled();
+});
+
+test("a view-only account sees the visit state without the button", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page, {
+    role: "viewer",
+    inspectionResponse: [flaggedItem(fields[1]), flaggedItem(fields[0], { visited_at: "2026-08-23T03:00:00Z" })]
+  });
+  await page.goto(`/farms/${farm.id}`);
+  const verdict = page.getByRole("region", { name: "สรุปแปลงนี้" });
+  for (const [name, heading] of [[/A02/, "ควรไปดูแปลงนี้"], [/A01/, "ไปดูแล้ว"]] as const) {
+    await page.getByRole("button", { name }).click();
+    await expect(verdict.getByRole("heading", { name: heading })).toBeVisible();
+    await expect(verdict.getByRole("button")).toHaveCount(0);
+  }
 });
 
 test("today card fetches two-day imagery only when asked and recovers from failures", async ({ page }) => {

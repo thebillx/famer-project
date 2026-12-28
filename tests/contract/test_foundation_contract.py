@@ -18,6 +18,7 @@ EXPECTED_SCHEMAS = {
     "Field",
     "FieldCreateRequest",
     "FieldUpdateRequest",
+    "FieldVisit",
     "GeoJsonPolygon",
     "LoginRequest",
     "Member",
@@ -73,6 +74,7 @@ EXPECTED_METHODS = {
     "/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-summary": {"get"},
     "/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-raster": {"get"},
     "/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-raster/image": {"get"},
+    "/api/v1/fields/{field_id}/observations/{observation_id}/visit": {"delete", "post"},
     "/api/v1/fields/{field_id}/change": {"get"},
 }
 
@@ -144,6 +146,8 @@ EXPECTED_RESPONSES = {
     ("/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-summary", "get"): {"200", "401", "404", "422", "429", "503"},
     ("/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-raster", "get"): {"200", "401", "404", "422", "429", "503"},
     ("/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-raster/image", "get"): {"200", "401", "404", "422", "429", "503"},
+    ("/api/v1/fields/{field_id}/observations/{observation_id}/visit", "post"): {"200", "401", "403", "404", "409", "422", "429"},
+    ("/api/v1/fields/{field_id}/observations/{observation_id}/visit", "delete"): {"204", "401", "403", "404", "422", "429"},
     ("/api/v1/fields/{field_id}/change", "get"): {"200", "401", "404", "422", "429", "503"},
 }
 
@@ -209,6 +213,12 @@ EXPECTED_RATE_LIMITS = {
     ("/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-raster/image", "get"): (
         CACHED_READ_RATE_LIMIT
     ),
+    ("/api/v1/fields/{field_id}/observations/{observation_id}/visit", "post"): (
+        "trusted-client-IP 300 and authenticated subject 60 per configured window."
+    ),
+    ("/api/v1/fields/{field_id}/observations/{observation_id}/visit", "delete"): (
+        "trusted-client-IP 300 and authenticated subject 60 per configured window."
+    ),
     ("/api/v1/fields/{field_id}/change", "get"): (
         CACHED_READ_RATE_LIMIT
     ),
@@ -251,6 +261,14 @@ OWNER_SCOPE_ASSERTIONS = {
         "x-validation": ("non-owner",),
     },
     ("/api/v1/fields/{field_id}", "delete"): {
+        "x-organization-scope": ("farm owner", "organization owner"),
+        "x-validation": ("non-owner",),
+    },
+    ("/api/v1/fields/{field_id}/observations/{observation_id}/visit", "post"): {
+        "x-organization-scope": ("farm owner", "organization owner"),
+        "x-validation": ("non-owner", "visit_not_current", "never calls satellite provider"),
+    },
+    ("/api/v1/fields/{field_id}/observations/{observation_id}/visit", "delete"): {
         "x-organization-scope": ("farm owner", "organization owner"),
         "x-validation": ("non-owner",),
     },

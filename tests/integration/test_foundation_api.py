@@ -177,7 +177,7 @@ def _truncate_application_tables() -> None:
     with _connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "TRUNCATE provider_usage_daily, field_refresh_state, field_backfill_receipts, field_ndvi_snapshots, field_observation_analyses, field_acquisitions, fields, farms, refresh_sessions, memberships, organizations, users"
+                "TRUNCATE field_visits, provider_usage_daily, field_refresh_state, field_backfill_receipts, field_ndvi_snapshots, field_observation_analyses, field_acquisitions, fields, farms, refresh_sessions, memberships, organizations, users"
             )
 
 
@@ -2403,6 +2403,150 @@ def test_farm_inspection_overview_uses_cached_current_geometry_only(client: Test
     with _connect() as conn:
         conn.execute("UPDATE farms SET status='disabled' WHERE id=%s", (farm["id"],))
     assert client.get(f"/api/v1/farms/{farm['id']}/inspection-overview").status_code == 404
+
+
+def _visit_path(field: dict, observation_id: str) -> str:
+    return f"/api/v1/fields/{field['id']}/observations/{observation_id}/visit"
+
+
+def _overview_item(client: TestClient, field: dict) -> dict:
+    response = client.get(f"/api/v1/farms/{field['farm_id']}/inspection-overview")
+    assert response.status_code == 200, response.text
+    return next(item for item in response.json() if item["field_id"] == field["id"])
+
+
+def _flagged_field(client: TestClient, email: str) -> tuple[dict, dict, str, str]:
+    registered = _register(client, email)
+    farm = _create_farm(client, registered["organization"]["id"], "Visit Farm")
+    field = _create_field(client, farm["id"], "Visit field")
+    with _connect() as conn:
+        before = _cached_overview_analysis(
+            conn, field=field, acquired_at=datetime(2026, 8, 12, 3, tzinfo=UTC),
+            value=0.70, item_id="VISIT_BEFORE"
+        )
+        latest = _cached_overview_analysis(
+            conn, field=field, acquired_at=datetime(2026, 8, 22, 3, tzinfo=UTC),
+            value=0.50, item_id="VISIT_LATEST"
+        )
+    return registered, field, before, latest
+
+
+def test_visit_mark_keeps_evidence_and_ends_with_a_newer_drop(client: TestClient):
+    _, field, before, latest = _flagged_field(client, "visit-owner@example.com")
+    flagged = _overview_item(client, field)
+    assert flagged["status"] == "NEEDS_INSPECTION"
+    assert flagged["visited_at"] is None
+
+    # Only the image the field is flagged for now can be marked.
+    for wrong in (before, "00000000-0000-0000-0000-000000000000"):
+        refused = client.post(_visit_path(field, wrong))
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "visit_not_current"
+
+    marked = client.post(_visit_path(field, latest))
+    assert marked.status_code == 200, marked.text
+    assert marked.json()["observation_id"] == latest
+    repeated = client.post(_visit_path(field, latest))
+    assert repeated.json() == marked.json()
+    assert _count("SELECT count(*) FROM field_visits") == 1
+
+    # The satellite evidence is untouched: visited never reads as measured-and-fine.
+    visited = _overview_item(client, field)
+    assert visited.pop("visited_at") == marked.json()["visited_at"]
+    assert visited == {key: value for key, value in flagged.items() if key != "visited_at"}
+
+    # An older image that arrives late does not undo a visit made after the latest one.
+    with _connect() as conn:
+        _cached_overview_analysis(
+            conn, field=field, acquired_at=datetime(2026, 8, 17, 3, tzinfo=UTC),
+            value=0.72, item_id="VISIT_LATE_OLDER"
+        )
+    assert _overview_item(client, field)["visited_at"] is not None
+
+    with _connect() as conn:
+        newer = _cached_overview_analysis(
+            conn, field=field, acquired_at=datetime(2026, 9, 1, 3, tzinfo=UTC),
+            value=0.30, item_id="VISIT_NEWER_DROP"
+        )
+    again = _overview_item(client, field)
+    assert again["latest_observation_id"] == newer
+    assert again["status"] == "NEEDS_INSPECTION"
+    assert again["visited_at"] is None
+    assert client.post(_visit_path(field, latest)).status_code == 409
+
+
+def test_visit_mark_can_be_taken_back_and_is_bound_to_the_boundary(client: TestClient):
+    _, field, _, latest = _flagged_field(client, "visit-undo@example.com")
+    path = _visit_path(field, latest)
+    assert client.delete(path).status_code == 204
+    assert client.post(path).status_code == 200
+    assert client.delete(path).status_code == 204
+    assert _overview_item(client, field)["visited_at"] is None
+
+    assert client.post(path).status_code == 200
+    with _connect() as conn:
+        conn.execute("UPDATE field_visits SET geometry_hash = %s", ("f" * 64,))
+    assert _overview_item(client, field)["visited_at"] is None
+
+
+def test_visit_mark_refuses_fields_without_a_measured_drop(client: TestClient):
+    registered = _register(client, "visit-unflagged@example.com")
+    farm = _create_farm(client, registered["organization"]["id"], "Unflagged Farm")
+    rising = _create_field(client, farm["id"], "Rising")
+    first = _create_field(client, farm["id"], "First")
+    with _connect() as conn:
+        _cached_overview_analysis(
+            conn, field=rising, acquired_at=datetime(2026, 8, 12, 3, tzinfo=UTC),
+            value=0.40, item_id="VISIT_RISING_BEFORE"
+        )
+        rising_latest = _cached_overview_analysis(
+            conn, field=rising, acquired_at=datetime(2026, 8, 22, 3, tzinfo=UTC),
+            value=0.50, item_id="VISIT_RISING_LATEST"
+        )
+        first_latest = _cached_overview_analysis(
+            conn, field=first, acquired_at=datetime(2026, 8, 22, 3, tzinfo=UTC),
+            value=0.50, item_id="VISIT_FIRST"
+        )
+    assert client.post(_visit_path(rising, rising_latest)).status_code == 409
+    assert client.post(_visit_path(first, first_latest)).status_code == 409
+    assert _count("SELECT count(*) FROM field_visits") == 0
+
+
+def test_visit_mark_enforces_tenant_role_and_csrf(client: TestClient):
+    registered, field, _, latest = _flagged_field(client, "visit-tenant@example.com")
+    path = _visit_path(field, latest)
+    foreign = TestClient(client.app)
+    assert foreign.post(path).status_code == 401
+    other = _register(foreign, "visit-foreign@example.com")
+    assert foreign.post(path).status_code == 404
+    assert foreign.delete(path).status_code == 404
+
+    # A colleague who does not own the farm still cannot see it; a viewer who owns it cannot mark.
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO memberships (organization_id,user_id,role,status,joined_at) "
+            "VALUES (%s,%s,'field_manager','active',now())",
+            (registered["organization"]["id"], other["user"]["id"]),
+        )
+    assert foreign.post(path).status_code == 404
+    with _connect() as conn:
+        conn.execute("UPDATE farms SET owner_user_id=%s WHERE id=%s", (other["user"]["id"], field["farm_id"]))
+        conn.execute("UPDATE memberships SET role='viewer' WHERE user_id=%s", (other["user"]["id"],))
+    assert foreign.post(path).status_code == 403
+    assert foreign.delete(path).status_code == 403
+
+    token = client.headers.pop("X-CSRF-Token")
+    assert client.post(path).status_code == 403
+    client.headers["X-CSRF-Token"] = token
+    assert _count("SELECT count(*) FROM field_visits") == 0
+
+    with _connect() as conn:
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            conn.execute(
+                "INSERT INTO field_visits (observation_id,geometry_hash,field_id,organization_id) "
+                "VALUES (%s,%s,%s,%s)",
+                (latest, "a" * 64, field["id"], other["organization"]["id"]),
+            )
 
 
 def test_readiness_returns_503_and_masks_database_failure(client: TestClient, monkeypatch):

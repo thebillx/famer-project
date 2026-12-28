@@ -512,6 +512,20 @@ test("farm cards say how many fields need a visit and the latest satellite date"
   await expect(cards).not.toContainText("อัปเดตล่าสุด");
 });
 
+test("a farm card says visited only when no flagged or unknown field is left", async ({ page }) => {
+  const visited = { ...overviewItem("f1", "NEEDS_INSPECTION", "2026-08-22T03:50:00Z"), visited_at: "2026-08-23T03:00:00Z" };
+  await mockWorkspace(page, {
+    overviews: {
+      [farms[0].id]: [visited, overviewItem("f2", "MEASURED", "2026-08-22T03:50:00Z")],
+      [farms[1].id]: [visited, overviewItem("f3", "NOT_ASSESSABLE", "2026-08-22T03:50:00Z")]
+    }
+  });
+  await page.goto("/farms");
+  const cards = page.getByRole("list", { name: "รายการแปลง" });
+  await expect(cards.getByRole("listitem").nth(0)).toContainText("ไปดูแล้ว 1 แปลง");
+  await expect(cards.getByRole("listitem").nth(1)).toContainText("ยังบอกไม่ได้ 1 แปลง");
+});
+
 test("farm cards keep clear, empty and failed field status distinct", async ({ page }) => {
   await mockWorkspace(page, {
     overviews: {

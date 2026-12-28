@@ -16,27 +16,29 @@ const thaiDate = new Intl.DateTimeFormat("th-TH", {
 type FarmSummary =
   | { state: "loading" }
   | { state: "error" }
-  | { state: "ready"; attention: number; unknown: number; total: number; latestAcquiredAt: string | null };
+  | { state: "ready"; attention: number; visited: number; unknown: number; total: number; latestAcquiredAt: string | null };
 
 /** One line per farm card from the cached inspection overview: how many fields to visit, never reading "unknown" as fine. */
 function farmSummary(query: { isPending: boolean; isError: boolean; data?: FarmInspectionOverviewItem[] }): FarmSummary {
   if (query.isPending) return { state: "loading" };
   if (query.isError || !query.data) return { state: "error" };
   const attention = query.data.filter((item) => fieldAttention(item) === "attention").length;
+  const visited = query.data.filter((item) => fieldAttention(item) === "visited").length;
   const clear = query.data.filter((item) => fieldAttention(item) === "clear").length;
   const latestAcquiredAt = query.data
     .map((item) => item.latest_acquired_at)
     .filter((value): value is string => Boolean(value))
     .sort()
     .at(-1) ?? null;
-  return { state: "ready", attention, unknown: query.data.length - attention - clear, total: query.data.length, latestAcquiredAt };
+  return { state: "ready", attention, visited, unknown: query.data.length - attention - visited - clear, total: query.data.length, latestAcquiredAt };
 }
 
-function summaryLine(summary: FarmSummary): { tone: "attention" | "clear" | "unknown"; text: string } | null {
+function summaryLine(summary: FarmSummary): { tone: "attention" | "visited" | "clear" | "unknown"; text: string } | null {
   if (summary.state !== "ready") return null;
   if (summary.total === 0) return { tone: "unknown", text: "ยังไม่มีแปลง" };
   if (summary.attention > 0) return { tone: "attention", text: `ควรไปดู ${summary.attention} แปลง` };
   if (summary.unknown > 0) return { tone: "unknown", text: `ยังบอกไม่ได้ ${summary.unknown} แปลง` };
+  if (summary.visited > 0) return { tone: "visited", text: `ไปดูแล้ว ${summary.visited} แปลง` };
   return { tone: "clear", text: "ยังไม่ต้องไปดู" };
 }
 
