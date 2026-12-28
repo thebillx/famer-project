@@ -204,3 +204,48 @@ test("a signed-in user can retry logout and the protected page hides its actions
   await expect(logout).toHaveCount(0);
   await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toHaveCount(0);
 });
+
+test("an invite link fills in the code, and without it the form asks only when the server wants one", async ({ page }) => {
+  const payloads: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/auth/csrf") return json(route, { csrf_token: "invite-fixture" });
+    if (path === "/api/v1/auth/register") {
+      payloads.push(route.request().postDataJSON());
+      return json(route, { error: { code: "invite_required", message: "A valid invite code is required" } }, 403);
+    }
+    return json(route, {}, 404);
+  });
+  const code = page.getByLabel("รหัสเชิญ");
+  const fill = async () => {
+    await page.getByLabel("อีเมล").fill(registrationValues.email);
+    await page.getByLabel("รหัสผ่าน").fill(registrationValues.password);
+    await page.getByLabel("ชื่อของคุณ").fill(registrationValues.display_name);
+    await page.getByLabel("ชื่อองค์กร").fill(registrationValues.organization_name);
+    await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
+  };
+
+  await page.goto("/login?mode=register");
+  await expect(page.getByLabel("ชื่อองค์กร")).toBeVisible();
+  await expect(code).toHaveCount(0);
+  await fill();
+  await expect(page.getByText("ใส่รหัสเชิญที่ได้รับ เพื่อสมัครสมาชิก")).toBeVisible();
+  await code.fill("wrong-code");
+  await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
+  await expect(page.getByText("รหัสเชิญไม่ถูกต้อง ลองดูอีกครั้ง")).toBeVisible();
+  expect(payloads).toEqual([registrationValues, { ...registrationValues, invite_code: "wrong-code" }]);
+
+  await page.goto("about:blank");
+  await page.goto("/login?mode=register#invite=pilot-2026-rice");
+  await expect(code).toHaveValue("pilot-2026-rice");
+});
+
+test("the data page is readable without an account and says what deleting really does", async ({ page }) => {
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/privacy");
+    await expect(page.getByRole("heading", { name: "ข้อมูลของคุณ", level: 1 })).toBeVisible();
+    await expect(page.getByText("แต่ข้อมูลยังอยู่ในระบบ")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  }
+});

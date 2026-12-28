@@ -3408,3 +3408,110 @@ def test_demo_seed_renames_the_old_demo_field_in_place():
             (first_id,),
         ).fetchall()
     assert rows == [(first_id, REAL_DEMO_FIELD_NAME)]
+
+
+def _register_with(client: TestClient, **extra) -> object:
+    _prime_csrf(client)
+    return client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "invited@example.com",
+            "password": "StrongPass12345",
+            "display_name": "Invited",
+            "organization_name": "Invited Farm",
+            **extra,
+        },
+    )
+
+
+def test_registration_needs_the_invite_code_only_where_one_is_set(monkeypatch):
+    monkeypatch.setenv("REGISTRATION_INVITE_CODE", "pilot-2026-rice")
+    with TestClient(create_app()) as client:
+        for extra in ({}, {"invite_code": "wrong-code"}, {"invite_code": "รหัสผิด"}):
+            refused = _register_with(client, **extra)
+            assert refused.status_code == 403, refused.text
+            assert refused.json()["error"]["code"] == "invite_required"
+        assert "agriscope_access" not in client.cookies
+        with _connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM users")
+            assert cur.fetchone()[0] == 0
+        accepted = _register_with(client, invite_code=" pilot-2026-rice ")
+        assert accepted.status_code == 201, accepted.text
+        # An outsider cannot use the form to find out who is registered.
+        assert _register_with(client).json()["error"]["code"] == "invite_required"
+
+
+def _run_account_job(*arguments: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-m", "apps.api.agriscope_api.jobs.accounts", *arguments],
+        cwd=REPOSITORY_ROOT, capture_output=True, text=True, timeout=30, check=False,
+    )
+
+
+def _login(client: TestClient, email: str, password: str) -> int:
+    client.cookies.clear()
+    _prime_csrf(client)
+    return client.post("/api/v1/auth/login", json={"email": email, "password": password}).status_code
+
+
+def test_owner_can_reset_a_forgotten_password_and_old_sessions_end(client: TestClient):
+    _register(client, "forgot@example.com")
+    result = _run_account_job("reset-password", "Forgot@Example.com")
+    assert result.returncode == 0, result.stderr
+    password = result.stdout.strip().removeprefix("New password: ")
+    assert client.post("/api/v1/auth/refresh").status_code == 401
+    assert _login(client, "forgot@example.com", "StrongPass12345") == 401
+    assert _login(client, "forgot@example.com", password) == 204
+    assert _run_account_job("reset-password", "nobody@example.com").returncode == 1
+
+
+def test_owner_can_delete_one_account_for_good_without_touching_another(client: TestClient):
+    from apps.api.agriscope_api.jobs.accounts import ORGANIZATION_TABLES
+
+    _register(client, "stays@example.com")
+    client.cookies.clear()
+    organization_id = _register(client, "leaves@example.com")["organization"]["id"]
+    farm = client.post(
+        "/api/v1/farms",
+        json={"organization_id": organization_id, "name": "Area", "province": "Chiang Mai"},
+    )
+    assert farm.status_code == 201, farm.text
+
+    assert _run_account_job("delete", "leaves@example.com").returncode == 1
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM users")
+        assert cur.fetchone()[0] == 2
+        # A new table with tenant data must be added to the deletion list.
+        cur.execute(
+            "SELECT table_name FROM information_schema.columns"
+            " WHERE table_schema = 'public' AND column_name = 'organization_id'"
+        )
+        assert {row[0] for row in cur.fetchall()} == set(ORGANIZATION_TABLES)
+
+    result = _run_account_job("delete", "leaves@example.com", "--yes")
+    assert result.returncode == 0, result.stderr
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT email FROM users")
+        assert cur.fetchall() == [("stays@example.com",)]
+        cur.execute("SELECT count(*) FROM farms")
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT count(*) FROM organizations")
+        assert cur.fetchone()[0] == 1
+
+
+def test_an_account_that_shares_an_organization_is_not_deleted(client: TestClient):
+    organization_id = _register(client, "first@example.com")["organization"]["id"]
+    client.cookies.clear()
+    second = _register(client, "second@example.com")["user"]["id"]
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO memberships (id, organization_id, user_id, role, status)"
+            " VALUES (%s, %s, %s, 'viewer', 'active')",
+            (uuid4(), organization_id, second),
+        )
+    result = _run_account_job("delete", "first@example.com", "--yes")
+    assert result.returncode == 1
+    assert "shares an organization" in result.stderr
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM users")
+        assert cur.fetchone()[0] == 2

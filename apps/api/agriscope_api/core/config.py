@@ -31,6 +31,7 @@ SENSITIVE_FIELDS = {
     "cdse_client_id",
     "cdse_client_secret",
     "object_storage_secret_key",
+    "registration_invite_code",
 }
 
 KNOWN_DEVELOPMENT_SECRETS = {
@@ -108,6 +109,8 @@ class SettingsSnapshot:
     refresh_field_delay_seconds: float = 2.0
     demo_organization_slug: str = "agriscope-demo"
     object_storage_secret_key: str = ""
+    # Empty means anyone may register (ADR-0019).
+    registration_invite_code: str = ""
 
     def safe_dict(self) -> dict[str, Any]:
         data = self.__dict__.copy()
@@ -207,6 +210,7 @@ def settings_from_env(environ: dict[str, str] | None = None) -> SettingsSnapshot
             env.get("SATELLITE_COMPARISON_MIN_COMMON_SUPPORT_RATIO", "0.40")
         ),
         object_storage_secret_key=env.get("OBJECT_STORAGE_SECRET_KEY", ""),
+        registration_invite_code=env.get("REGISTRATION_INVITE_CODE", "").strip(),
     )
 
 
@@ -302,6 +306,9 @@ def validate_settings(settings: SettingsSnapshot) -> list[SettingsValidationIssu
                 "SATELLITE_COMPARISON_MIN_COMMON_SUPPORT_RATIO", "must be >0 and <=1"
             )
         )
+
+    if settings.registration_invite_code and not 8 <= len(settings.registration_invite_code) <= 64:
+        issues.append(SettingsValidationIssue("REGISTRATION_INVITE_CODE", "must be 8-64 characters"))
 
     for field_name in ("session_secret", "encryption_key"):
         value = getattr(settings, field_name)

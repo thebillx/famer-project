@@ -24,6 +24,33 @@ docker compose config
 
 Do not run production with `.env.example` secrets. Production must set strong secrets and `COOKIE_SECURE=true`.
 
+## Small trial on one server
+
+ADR-0019. Everything runs from the `deploy` folder with Docker Compose. The owner enters the
+secrets, approves the start, and first gets an approved security review of the exact commit.
+
+1. Use an x86-64 server. Point the address at it and allow only ports 22, 80 and 443 in its firewall.
+2. `cp pilot.env.example pilot.env`, fill it in on the server, `chmod 600 pilot.env`.
+3. `./start.sh` builds and starts everything. Run it again after an update; it backs up first.
+4. `./backup.sh`, then `./restore.sh backups/FILE.dump` to prove the backup opens.
+5. Add the daily job with `crontab -e`:
+   `30 1 * * * cd /path/to/deploy && ./daily.sh >> daily.log 2>&1`
+
+Day to day:
+
+- Invite link: `https://SITE_HOST/login?mode=register#invite=THE_CODE`. To stop new sign-ups,
+  change the code in `pilot.env` and run `./start.sh`.
+- Forgotten password: `./account.sh reset-password EMAIL`. Give the new password to that person
+  privately. The app has no page for changing it yet.
+- Delete a person and their data: `./account.sh delete EMAIL --yes`. Backups made before that
+  expire within 7 days, as `/privacy` promises. After such a deletion do not restore an older
+  backup without deleting the person again.
+- Copy a backup off the server regularly. Backups on the same server do not survive losing it.
+  Delete each copy within 7 days, the same promise as on the server.
+- Old backups go only when the daily job runs. Look at `daily.log` every few days.
+- `./restore.sh FILE --replace` puts a backup in use and keeps the earlier database under
+  another name for 6 days.
+
 ## Production requirements
 
 - Production container images.

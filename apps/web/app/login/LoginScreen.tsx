@@ -138,6 +138,7 @@ export default function LoginScreen({ initialMode }: { initialMode: AuthMode }) 
                 >
                   เข้าสู่ระบบ
                 </Button>
+              <p className="as-auth-note">ลืมรหัสผ่าน ให้บอกคนที่ชวนคุณมาใช้ เพื่อตั้งรหัสใหม่</p>
               </form>
             )}
           </section>

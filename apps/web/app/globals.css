@@ -817,6 +817,8 @@ button:disabled {
 .as-auth-form .as-label { color: inherit; }
 .as-auth-form .as-field-hint { color: var(--as-proof-text-strong); }
 .as-auth-form .as-field-message:empty { display: none; }
+.as-auth-note { margin: 0; color: inherit; font-size: 0.875rem; line-height: 1.6; }
+.as-auth-note a { display: inline-block; padding-block: 12px; text-decoration: underline; text-underline-offset: 3px; }
 
 .as-auth-form .as-input {
   color: var(--as-on-primary);
@@ -1031,3 +1033,9 @@ button:disabled {
     padding-inline: 10px;
   }
 }
+
+.as-privacy { max-width: 42rem; margin-inline: auto; line-height: 1.7; }
+.as-privacy section { margin-top: 1.5rem; }
+.as-privacy h2 { font-size: 1.125rem; font-weight: 700; }
+.as-privacy ul { display: grid; gap: 0.5rem; margin: 0.5rem 0 0; padding-left: 1.25rem; list-style: disc; }
+.as-privacy a { display: inline-block; padding-block: 12px; text-decoration: underline; text-underline-offset: 3px; }
