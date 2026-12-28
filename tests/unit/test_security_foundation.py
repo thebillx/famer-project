@@ -43,6 +43,10 @@ class SecurityFoundationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_token(token, secret, TokenType.ACCESS)
 
+    def test_token_with_characters_outside_ascii_is_invalid(self):
+        with self.assertRaisesRegex(ValueError, "invalid token"):
+            parse_token("payload.sign\u00e9", "s" * 32, TokenType.ACCESS)
+
     def test_wrong_token_type_rejected(self):
         secret = "s" * 40
         token = create_token(

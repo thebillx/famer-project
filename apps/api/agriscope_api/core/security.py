@@ -14,6 +14,10 @@ import secrets
 from uuid import UUID, uuid4
 
 
+# PostgreSQL text cannot hold this character, so refuse it as input instead of failing later.
+NO_NUL = r"^[^\x00]*$"
+
+
 class Role(StrEnum):
     ORGANIZATION_OWNER = "organization_owner"
     ORGANIZATION_ADMIN = "organization_admin"
@@ -181,7 +185,8 @@ def parse_token(token: str, secret: str, expected_type: TokenType) -> TokenClaim
     except ValueError as exc:
         raise ValueError("invalid token") from exc
     expected_signature = _b64url(hmac.new(secret.encode(), encoded.encode(), hashlib.sha256).digest())
-    if not hmac.compare_digest(signature, expected_signature):
+    # Bytes, because comparing text raises for characters outside ASCII.
+    if not hmac.compare_digest(signature.encode(), expected_signature.encode()):
         raise ValueError("invalid token")
     payload = json.loads(_b64url_decode(encoded))
     token_type = TokenType(payload["typ"])

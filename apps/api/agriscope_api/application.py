@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from apps.api.agriscope_api.core.config import load_settings
 from apps.api.agriscope_api.core.errors import ApiError, ApiException
 from apps.api.agriscope_api.core.middleware import (
@@ -10,6 +12,10 @@ from apps.api.agriscope_api.core.middleware import (
     get_or_create_request_id,
 )
 from apps.api.agriscope_api.core.rate_limit import FixedWindowRateLimiter
+
+# Satellite requests hold a database connection while the provider answers. More of them
+# than this wait without one, so they cannot use up the pool and stall every page.
+PROVIDER_SLOTS = 10
 
 _PUBLIC_VALIDATION_LOCATIONS = frozenset({"body", "cookie", "header", "path", "query"})
 
@@ -67,6 +73,12 @@ def create_app():
         window_seconds=settings.rate_limit_window_seconds,
         max_entries=settings.rate_limit_max_entries,
     )
+    app.state.daily_rate_limiter = FixedWindowRateLimiter(
+        secret=settings.session_secret,
+        window_seconds=24 * 60 * 60,
+        max_entries=settings.rate_limit_max_entries,
+    )
+    app.state.provider_slots = asyncio.Semaphore(PROVIDER_SLOTS)
 
     from fastapi.middleware.cors import CORSMiddleware
 

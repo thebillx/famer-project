@@ -52,6 +52,13 @@ then may one syntactically valid `X-Forwarded-For` address replace it. Multiple 
 forwarded values are ignored. Logout is deliberately not rate-limited so valid CSRF cleanup
 always remains available.
 
+Satellite work that reaches the provider also spends a separate budget of 200 per person per
+24 hours, so one account cannot use up the daily total that everyone shares (ADR-0016). At most
+10 such requests run at once; the rest wait without holding a database connection.
+
+In the ADR-0019 deployment Caddy refuses request bodies over 256 KB, and `deploy/compose.yml`
+raises the per-address limits, because people on one Wi-Fi or mobile network share an address.
+
 This limiter is intentionally in-process and safe only for the current single-process release.
 Distributed enforcement is required before enabling multiple workers or instances.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Literal, TypeAlias
 
@@ -284,13 +285,22 @@ if router:
     from apps.api.agriscope_api.services.observation_history import ObservationHistoryService
     from apps.api.agriscope_api.services.satellite import AnalysisNotCached, SatelliteService, cloud_decimal_to_float
 
-    def _satellite_limits(request: Request, user_id, field_id, settings) -> None:
+    @asynccontextmanager
+    async def _provider_work(request: Request, session, user_id, field_id, settings):
+        """Spend the provider budget, then wait for a slot without holding a database connection."""
         enforce_rate_limit(request, [
             RateLimitBucket("satellite-subject", str(user_id), settings.rate_limit_satellite_subject),
             RateLimitBucket("satellite-field", f"{user_id}:{field_id}", settings.rate_limit_satellite_field),
         ])
+        request.app.state.daily_rate_limiter.check([
+            RateLimitBucket("satellite-daily-subject", str(user_id), settings.rate_limit_satellite_daily_subject),
+        ])
+        # Only reads came before this, so ending the transaction just returns its connection.
+        await session.commit()
+        async with request.app.state.provider_slots:
+            yield
 
-    async def _cached_first(request: Request, user_id, field_id, settings, read):
+    async def _cached_first(request: Request, session, user_id, field_id, settings, read):
         """Serve from stored analysis under the read budget; only a cache miss spends the provider budget."""
         enforce_rate_limit(request, [
             RateLimitBucket("satellite-read-subject", str(user_id), settings.rate_limit_satellite_read_subject),
@@ -299,8 +309,8 @@ if router:
         try:
             return await read(True)
         except AnalysisNotCached:
-            _satellite_limits(request, user_id, field_id, settings)
-            return await read(False)
+            async with _provider_work(request, session, user_id, field_id, settings):
+                return await read(False)
 
     @router.get("/{field_id}/observations", response_model=list[ObservationResponse])
     async def list_observations(field_id: UUID, request: Request,
@@ -342,17 +352,17 @@ if router:
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
         membership = await get_active_membership(session, user, field.organization_id)
         require_minimum_role(membership, Role.FIELD_MANAGER)
-        _satellite_limits(request, user.id, field.id, settings)
-        result = await ObservationHistoryService(
-            session,
-            settings,
-            provider=getattr(request.app.state, "cdse_stac_provider", None),
-        ).run_backfill(
-            user_id=user.id,
-            field_id=field_id,
-            start_at=payload.start_at,
-            end_at=payload.end_at,
-        )
+        async with _provider_work(request, session, user.id, field.id, settings):
+            result = await ObservationHistoryService(
+                session,
+                settings,
+                provider=getattr(request.app.state, "cdse_stac_provider", None),
+            ).run_backfill(
+                user_id=user.id,
+                field_id=field_id,
+                start_at=payload.start_at,
+                end_at=payload.end_at,
+            )
         return _backfill_receipt_response(result.receipt)
 
     @router.get(
@@ -382,9 +392,9 @@ if router:
         user = await get_current_user(request, session)
         service = SatelliteService(session, settings, process_provider=getattr(request.app.state, "cdse_process_provider", None))
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
-        _satellite_limits(request, user.id, field.id, settings)
-        value = await service.get_observation_preview(user_id=user.id, field_id=field_id, observation_id=observation_id,
-            authorized_field=field, view=view)
+        async with _provider_work(request, session, user.id, field.id, settings):
+            value = await service.get_observation_preview(user_id=user.id, field_id=field_id, observation_id=observation_id,
+                authorized_field=field, view=view)
         headers = {"Cache-Control": "private, no-store", "Content-Disposition": 'inline; filename="observation-preview.png"', "X-Content-Type-Options": "nosniff"}
         if value.bounds is not None:
             headers[PREVIEW_BOUNDS_HEADER] = ",".join(f"{coordinate:.6f}" for coordinate in value.bounds)
@@ -396,7 +406,7 @@ if router:
         user = await get_current_user(request, session)
         service = SatelliteService(session, settings, process_provider=getattr(request.app.state, "cdse_process_provider", None))
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
-        value, synthetic_demo = await _cached_first(request, user.id, field.id, settings, lambda cached_only: service.get_observation_analysis_with_demo_flag(
+        value, synthetic_demo = await _cached_first(request, session, user.id, field.id, settings, lambda cached_only: service.get_observation_analysis_with_demo_flag(
             user_id=user.id, field_id=field_id, observation_id=observation_id, authorized_field=field, cached_only=cached_only))
         response.headers.update({"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
         return ObservationNdviSummaryResponse(
@@ -425,7 +435,7 @@ if router:
         user = await get_current_user(request, session)
         service = SatelliteService(session, settings, process_provider=getattr(request.app.state, "cdse_process_provider", None))
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
-        value = await _cached_first(request, user.id, field.id, settings, lambda cached_only: service.get_observation_raster(
+        value = await _cached_first(request, session, user.id, field.id, settings, lambda cached_only: service.get_observation_raster(
             user_id=user.id, field_id=field_id, observation_id=observation_id, authorized_field=field, cached_only=cached_only))
         response.headers.update({"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
         return ObservationRasterResponse(
@@ -452,7 +462,7 @@ if router:
         user = await get_current_user(request, session)
         service = SatelliteService(session, settings, process_provider=getattr(request.app.state, "cdse_process_provider", None))
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
-        value = await _cached_first(request, user.id, field.id, settings, lambda cached_only: service.get_observation_raster(
+        value = await _cached_first(request, session, user.id, field.id, settings, lambda cached_only: service.get_observation_raster(
             user_id=user.id, field_id=field_id, observation_id=observation_id, authorized_field=field, cached_only=cached_only))
         return Response(content=value.image_png, media_type="image/png", headers={"Cache-Control": "private, no-store", "Content-Disposition": 'inline; filename="ndvi-raster.png"', "X-Content-Type-Options": "nosniff"})
 
@@ -462,7 +472,7 @@ if router:
         user = await get_current_user(request, session)
         service = SatelliteService(session, settings, process_provider=getattr(request.app.state, "cdse_process_provider", None))
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
-        value = await _cached_first(request, user.id, field.id, settings, lambda cached_only: service.compare(
+        value = await _cached_first(request, session, user.id, field.id, settings, lambda cached_only: service.compare(
             user_id=user.id, field_id=field_id, before=before, after=after, cached_only=cached_only))
         response.headers.update({"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
         fields = {key: item for key, item in value.__dict__.items() if key != "synthetic_demo"}
@@ -548,26 +558,12 @@ if router:
         provider = getattr(request.app.state, "cdse_stac_provider", None)
         service = SatelliteService(session, settings, provider=provider)
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
-        enforce_rate_limit(
-            request,
-            [
-                RateLimitBucket(
-                    "satellite-subject",
-                    str(user.id),
-                    settings.rate_limit_satellite_subject,
-                ),
-                RateLimitBucket(
-                    "satellite-field",
-                    f"{user.id}:{field.id}",
-                    settings.rate_limit_satellite_field,
-                ),
-            ],
-        )
-        result = await service.search_latest(
-            user_id=user.id,
-            field_id=field_id,
-            authorized_field=field,
-        )
+        async with _provider_work(request, session, user.id, field.id, settings):
+            result = await service.search_latest(
+                user_id=user.id,
+                field_id=field_id,
+                authorized_field=field,
+            )
         return _search_response(result)
 
     @router.get("/{field_id}/satellite/latest", response_model=SatelliteLatestResponse)
@@ -598,26 +594,12 @@ if router:
         process_provider = getattr(request.app.state, "cdse_process_provider", None)
         service = SatelliteService(session, settings, process_provider=process_provider)
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
-        enforce_rate_limit(
-            request,
-            [
-                RateLimitBucket(
-                    "satellite-subject",
-                    str(user.id),
-                    settings.rate_limit_satellite_subject,
-                ),
-                RateLimitBucket(
-                    "satellite-field",
-                    f"{user.id}:{field.id}",
-                    settings.rate_limit_satellite_field,
-                ),
-            ],
-        )
-        preview = await service.get_preview(
-            user_id=user.id,
-            field_id=field_id,
-            authorized_field=field,
-        )
+        async with _provider_work(request, session, user.id, field.id, settings):
+            preview = await service.get_preview(
+                user_id=user.id,
+                field_id=field_id,
+                authorized_field=field,
+            )
         return Response(
             content=preview.image_png,
             media_type="image/png",
@@ -643,26 +625,12 @@ if router:
         process_provider = getattr(request.app.state, "cdse_process_provider", None)
         service = SatelliteService(session, settings, process_provider=process_provider)
         field = await service.get_authorized_field(user_id=user.id, field_id=field_id)
-        enforce_rate_limit(
-            request,
-            [
-                RateLimitBucket(
-                    "satellite-subject",
-                    str(user.id),
-                    settings.rate_limit_satellite_subject,
-                ),
-                RateLimitBucket(
-                    "satellite-field",
-                    f"{user.id}:{field.id}",
-                    settings.rate_limit_satellite_field,
-                ),
-            ],
-        )
-        summary = await service.get_ndvi_summary(
-            user_id=user.id,
-            field_id=field_id,
-            authorized_field=field,
-        )
+        async with _provider_work(request, session, user.id, field.id, settings):
+            summary = await service.get_ndvi_summary(
+                user_id=user.id,
+                field_id=field_id,
+                authorized_field=field,
+            )
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return SatelliteNdviSummaryResponse(

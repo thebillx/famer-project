@@ -530,3 +530,10 @@ test("satellite card visibly renders the neutral not_searched state atomically",
   const visibleText = await page.locator("body").innerText();
   expect(visibleText).not.toMatch(/วินิจฉัย|ความเสี่ยง|แจ้งเตือน|คำแนะนำ|ปลอดภัย|ปกติดี/);
 });
+
+test("the unused image resizing endpoint is closed", async ({ request }) => {
+  const image = await request.get("/icon.svg");
+  expect(image.status()).toBe(200);
+  const resized = await request.get("/_next/image?url=%2Ficon.svg&w=640&q=75");
+  expect(resized.status()).toBe(404);
+});

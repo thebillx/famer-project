@@ -19,19 +19,20 @@ except Exception:  # pragma: no cover
         return None
 
 from apps.api.agriscope_api.core.errors import ApiException
+from apps.api.agriscope_api.core.security import NO_NUL
 from apps.api.agriscope_api.dependencies.auth import ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME
 
 
 class RegisterRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=12)
-    display_name: str = Field(min_length=1, max_length=160)
-    organization_name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=320, pattern=NO_NUL)
+    password: str = Field(min_length=12, max_length=1024)
+    display_name: str = Field(min_length=1, max_length=160, pattern=NO_NUL)
+    organization_name: str = Field(min_length=1, max_length=200, pattern=NO_NUL)
 
 
 class LoginRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    password: str
+    email: str = Field(min_length=3, max_length=320, pattern=NO_NUL)
+    password: str = Field(max_length=1024)
 
 
 class CsrfResponse(BaseModel):

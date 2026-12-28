@@ -18,8 +18,11 @@ except Exception:  # pragma: no cover
         return None
 
 
+from apps.api.agriscope_api.core.security import NO_NUL
+
+
 class OrganizationCreateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=200, pattern=NO_NUL)
 
 
 class OrganizationResponse(BaseModel):

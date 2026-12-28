@@ -24,7 +24,8 @@ def create_engine(settings: SettingsSnapshot):
     return create_async_engine(
         settings.database_url,
         pool_pre_ping=True,
-        pool_size=5,
+        # Together twice PROVIDER_SLOTS: one satellite request can briefly need two connections.
+        pool_size=10,
         max_overflow=10,
     )
 

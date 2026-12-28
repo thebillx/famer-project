@@ -3484,3 +3484,103 @@ def test_an_account_that_shares_an_organization_is_not_deleted(client: TestClien
     with _connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM users")
         assert cur.fetchone()[0] == 2
+
+
+def test_text_the_database_cannot_store_is_refused_as_input(client: TestClient):
+    registered = _register(client, "nul-owner@example.com")
+    farm = _create_farm(client, registered["organization"]["id"])
+    field = _create_field(client, farm["id"], "NUL")
+    for response in (
+        client.post("/api/v1/farms", json={"organization_id": farm["organization_id"], "name": "a\x00b"}),
+        client.patch(f"/api/v1/farms/{farm['id']}", json={"province": "a\x00b"}),
+        client.patch(f"/api/v1/fields/{field['id']}", json={"name": "a\x00b"}),
+        client.post("/api/v1/organizations", json={"name": "a\x00b"}),
+        client.post("/api/v1/auth/login", json={"email": "a\x00b@example.com", "password": "x"}),
+    ):
+        assert response.status_code == 422, response.text
+
+
+def test_many_images_at_once_neither_fail_nor_stall_other_pages(client: TestClient):
+    """Each image waits on the provider and also reserves quota over a second connection."""
+    import asyncio
+
+    import httpx
+
+    from apps.api.agriscope_api.application import PROVIDER_SLOTS
+    from apps.api.agriscope_api.services.provider_usage import ProviderUsageGuard
+
+    registered = _register(client, "many-images@example.com")
+    farm = _create_farm(client, registered["organization"]["id"])
+    field = _create_field(client, farm["id"], "MANY")
+    observation_id, _second = _seed_two_observations(field)
+    app = client.app
+    headers = {"Authorization": f"Bearer {client.cookies['agriscope_access']}"}
+    asked = PROVIDER_SLOTS * 3
+
+    async def scenario():
+        from apps.api.agriscope_api.core.rate_limit import FixedWindowRateLimiter
+        from apps.api.agriscope_api.db.session import create_engine, create_session_factory
+
+        engine = create_engine(app.state.settings)
+        app.state.session_factory = create_session_factory(engine)
+        app.state.provider_slots = asyncio.Semaphore(PROVIDER_SLOTS)
+        app.state.rate_limiter = TrackingLimiter()
+        app.state.daily_rate_limiter = FixedWindowRateLimiter(secret="s" * 32, window_seconds=86400, max_entries=100)
+        guard = ProviderUsageGuard(app.state.session_factory, app.state.settings)
+        full, release = asyncio.Event(), asyncio.Event()
+        running = 0
+        most = 0
+
+        class WaitingProvider(FakeProcessProvider):
+            async def render_true_color(self, geometry, **kwargs):
+                nonlocal running, most
+                running += 1
+                most = max(most, running)
+                if running == PROVIDER_SLOTS:
+                    full.set()
+                await release.wait()
+                await guard.reserve_processing()
+                running -= 1
+                return await super().render_true_color(geometry, **kwargs)
+
+        app.state.cdse_process_provider = WaitingProvider()
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=headers) as http:
+                images = [
+                    asyncio.create_task(http.get(f"/api/v1/fields/{field['id']}/observations/{observation_id}/preview"))
+                    for _ in range(asked)
+                ]
+                await asyncio.wait_for(full.wait(), timeout=10)
+                plain = await asyncio.wait_for(asyncio.gather(*(http.get("/api/v1/auth/me") for _ in range(10))), timeout=5)
+                release.set()
+                results = await asyncio.wait_for(asyncio.gather(*images), timeout=20)
+        finally:
+            await engine.dispose()
+        return [item.status_code for item in plain], [item.status_code for item in results], most
+
+    plain, images, most = asyncio.run(scenario())
+    assert plain == [200] * 10
+    assert images == [200] * asked
+    assert most == PROVIDER_SLOTS
+
+
+def test_one_person_cannot_use_up_the_shared_daily_satellite_work(client: TestClient):
+    from apps.api.agriscope_api.core.rate_limit import FixedWindowRateLimiter, RateLimitBucket
+
+    registered = _register(client, "daily-share@example.com")
+    farm = _create_farm(client, registered["organization"]["id"])
+    field = _create_field(client, farm["id"], "DAILY")
+    observation_id, _second = _seed_two_observations(field)
+    provider = FakeProcessProvider()
+    client.app.state.cdse_process_provider = provider
+    limit = client.app.state.settings.rate_limit_satellite_daily_subject
+    limiter = FixedWindowRateLimiter(secret="s" * 32, window_seconds=86400, max_entries=100)
+    client.app.state.daily_rate_limiter = limiter
+    for _ in range(limit - 1):
+        limiter.check([RateLimitBucket("satellite-daily-subject", registered["user"]["id"], limit)])
+    preview = f"/api/v1/fields/{field['id']}/observations/{observation_id}/preview"
+    assert client.get(preview).status_code == 200
+    refused = client.get(preview)
+    assert refused.status_code == 429
+    assert int(refused.headers["Retry-After"]) > 900
+    assert len(provider.render_calls) == 1

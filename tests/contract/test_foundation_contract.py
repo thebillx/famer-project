@@ -154,7 +154,7 @@ EXPECTED_RESPONSES = {
 CACHED_READ_RATE_LIMIT = (
     "authenticated subject 240 and subject plus HMAC(field ID) 120 per configured window for reads served "
     "from stored analysis; a read that must compute a missing analysis also spends the provider budget of "
-    "subject 20 and subject plus HMAC(field ID) 10."
+    "subject 20 and subject plus HMAC(field ID) 10, plus subject 200 per 24 hours."
 )
 
 EXPECTED_RATE_LIMITS = {
@@ -190,19 +190,19 @@ EXPECTED_RATE_LIMITS = {
         "trusted-client-IP 300 and authenticated subject 60 per configured window."
     ),
     ("/api/v1/fields/{field_id}/satellite/search-latest", "post"): (
-        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window."
+        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window, plus authenticated subject 200 per 24 hours."
     ),
     ("/api/v1/fields/{field_id}/observations/backfill", "post"): (
-        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window."
+        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window, plus authenticated subject 200 per 24 hours."
     ),
     ("/api/v1/fields/{field_id}/satellite/preview", "get"): (
-        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window."
+        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window, plus authenticated subject 200 per 24 hours."
     ),
     ("/api/v1/fields/{field_id}/satellite/ndvi-summary", "get"): (
-        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window."
+        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window, plus authenticated subject 200 per 24 hours."
     ),
     ("/api/v1/fields/{field_id}/observations/{observation_id}/preview", "get"): (
-        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window."
+        "authenticated subject 20 and subject plus HMAC(field ID) 10 per configured window, plus authenticated subject 200 per 24 hours."
     ),
     ("/api/v1/fields/{field_id}/observations/{observation_id}/ndvi-summary", "get"): (
         CACHED_READ_RATE_LIMIT

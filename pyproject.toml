@@ -17,7 +17,6 @@ dependencies = [
   "dramatiq==1.18.0",
   "httpx==0.28.1",
   "argon2-cffi==25.1.0",
-  "python-jose[cryptography]==3.5.0",
   "shapely==2.1.1",
   "numpy==2.3.2",
   "rasterio==1.4.3",
