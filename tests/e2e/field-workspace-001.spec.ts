@@ -956,6 +956,19 @@ test.describe("archived sample on a device far from Thailand", () => {
 });
 
 
+test("[mocked-api] the field page offers no history search, with or without images", async ({ page }) => {
+  const options: MockOptions = { observations: [after, before] };
+  await mockFieldWorkspace(page, options);
+  await page.goto(`/fields/${field.id}`);
+  await expect(page.locator(`[data-observation-id="${after.observation_id}"]`)).toBeVisible();
+  await expect(page.getByText("ค้นหาภาพย้อนหลัง")).toHaveCount(0);
+  await expect(page.locator('input[type="date"]')).toHaveCount(0);
+  options.observations = [];
+  await page.reload();
+  await expect(page.getByText("ยังไม่มีประวัติภาพสำหรับแปลงนี้")).toBeVisible();
+  await expect(page.locator('input[type="date"]')).toHaveCount(0);
+});
+
 test("[mocked-api] true-colour layer loads only on request, keeps its image, and explains a failed date", async ({ page }) => {
   const calls = await mockFieldWorkspace(page, {
     observations: [after, before],

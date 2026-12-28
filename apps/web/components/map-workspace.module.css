@@ -150,6 +150,8 @@
 }
 
 .mapViewport > * { pointer-events: auto; }
+/* The credit stays in the screen's bottom-left corner; panels stop above it, never move it. */
+.mapViewport > .shortCredit { left: calc(10px - var(--map-left)); max-width: none; pointer-events: none; }
 
 .eyebrow {
   margin: 0;
@@ -740,6 +742,7 @@
 @media (min-width: 721px) {
   .inspector.scrollPane { max-height: calc(100dvh - var(--farm-header-bleed) - 3 * var(--farm-gap) - 38px); }
   .rail { padding: 18px; }
+  .rail.scrollPane { max-height: calc(100dvh - var(--farm-header-bleed) - var(--farm-gap) - 28px); }
   .railAddLink { margin-top: 6px; }
   .railBackLink { margin-top: 0; }
   .searchLabel { margin-top: 12px; }
@@ -785,7 +788,8 @@
   .inspector {
     position: fixed;
     right: max(10px, env(safe-area-inset-right));
-    bottom: max(10px, env(safe-area-inset-bottom));
+    /* Leaves the bottom line of the screen to the map credit. */
+    bottom: calc(28px + env(safe-area-inset-bottom));
     left: max(10px, env(safe-area-inset-left));
     z-index: 15;
     margin: 0;
@@ -808,8 +812,13 @@
   /* Today first: with no field open, the answer card leads and the map follows. */
   .workspace[data-has-inspector="false"]:not([data-browsing-field-list="true"]) .mapPane { order: 1; min-height: 56svh; }
 
-  /* The open field sheet covers the bottom of the map. */
-  .workspace[data-has-inspector="true"] .mapViewport > .shortCredit { top: 6px; bottom: auto; }
+  /* With a field open the credit follows the screen, under the sheet; the list scrolls over it. */
+  .workspace[data-has-inspector="true"]:not([data-browsing-field-list="true"]) .mapViewport > .shortCredit {
+    position: fixed;
+    bottom: calc(6px + env(safe-area-inset-bottom));
+    left: max(10px, env(safe-area-inset-left));
+    z-index: 1;
+  }
   /* Phones pinch to zoom; the map stays clear of buttons. */
   .mapPane :global(.agri-map-controls) { display: none; }
 
