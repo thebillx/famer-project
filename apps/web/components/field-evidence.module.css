@@ -1,0 +1,48 @@
+/* Two dates of one field side by side, then the older dates and numbers behind one disclosure. */
+.pairBlock { display: grid; gap: 8px; margin-top: 16px; }
+.pairBlock h4 { margin: 0; color: var(--agri-ink-strong); font-size: 15px; font-weight: 650; line-height: 1.4; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pair[data-single="true"] { grid-template-columns: minmax(0, 1fr); }
+.panel {
+  position: relative; min-width: 0; margin: 0; overflow: hidden;
+  border: 1px solid rgb(25 45 36 / .12); border-radius: 14px; background: #eef1ea;
+}
+.panel figcaption { padding: 6px 10px; background: #fff; color: var(--agri-ink-strong); font-size: 13px; font-weight: 600; line-height: 1.5; }
+.frame { position: relative; height: 116px; }
+.frame svg { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); }
+.outline { fill: none; stroke: #173d2c; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.decrease { fill: rgb(214 116 48 / .28); stroke: #d26a24; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.state {
+  position: absolute; inset: 0; display: grid; place-content: center; padding: 10px;
+  color: #46564c; font-size: 13px; line-height: 1.45; text-align: center;
+}
+.skeleton { position: absolute; inset: 14px 22%; border-radius: 10px; }
+.legend { display: flex; align-items: center; gap: 8px; color: var(--agri-ink-muted); font-size: 12px; white-space: nowrap; }
+.legend i { flex: 1; min-width: 30px; height: 7px; border-radius: 6px; background: linear-gradient(90deg, #705b41, #97824a, #b2a652, #688943, #1f4b2d); }
+.note { margin: 0; color: var(--agri-ink-muted); font-size: 13px; line-height: 1.55; }
+.history { display: grid; gap: 14px; }
+.history > * { min-width: 0; margin: 0; }
+/* The strip runs newest first, so the latest date is on screen without scrolling. */
+.dates { display: flex; gap: 6px; overflow-x: auto; padding: 3px; scrollbar-width: thin; }
+.dates button {
+  display: grid; flex: none; align-content: center; min-height: 48px; border: 1px solid rgb(25 45 36 / .16); border-radius: 12px;
+  background: rgb(255 255 255 / .8); padding: 4px 12px; color: var(--agri-ink-strong); font: inherit; text-align: left; cursor: pointer;
+}
+.dates button strong { font-size: 13px; line-height: 1.4; }
+.dates button small { color: var(--agri-ink-muted); font-size: 12px; line-height: 1.4; }
+.dates button:hover { background: #fff; }
+.dates button[aria-pressed="true"] { border-color: transparent; background: #204a37; color: #fff; }
+.dates button[aria-pressed="true"] small { color: rgb(255 255 255 / .86); }
+.numbers { display: grid; border-top: 1px solid rgb(25 45 36 / .12); }
+.numbers div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgb(25 45 36 / .12); padding: 9px 0; font-size: 14px; line-height: 1.5; }
+.numbers dt { color: var(--agri-ink-muted); }
+.numbers dd { margin: 0; color: var(--agri-ink-strong); font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+.action {
+  min-height: 44px; border: 1px solid rgb(25 45 36 / .3); border-radius: 12px; background: #fff; padding: 8px 14px;
+  color: var(--agri-ink-strong); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer;
+}
+@media (forced-colors: active) {
+  .panel, .panel figcaption { background: Canvas; }
+  .legend i { forced-color-adjust: none; }
+  .dates button[aria-pressed="true"] { background: Highlight; color: HighlightText; }
+}

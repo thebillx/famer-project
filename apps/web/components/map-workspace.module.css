@@ -121,6 +121,36 @@
 }
 
 .inspector { grid-column: 3; }
+.inspectorHead { display: flex; align-items: center; gap: 2px; min-height: 44px; }
+.inspectorHead .title { flex: 1; min-width: 0; }
+.editLink {
+  min-width: 44px; min-height: 44px; border: 0; background: none; padding: 0 8px; color: var(--agri-brand-olive); font: inherit; font-size: 14px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.foldButton { display: grid; flex: none; place-items: center; width: 44px; height: 44px; margin-right: -10px; border: 0; border-radius: 50%; background: none; color: var(--agri-ink-strong); cursor: pointer; }
+.foldButton::before { content: ""; width: 10px; height: 10px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(2px) rotate(225deg); }
+.foldButton[aria-expanded="false"]::before { transform: translateY(-2px) rotate(45deg); }
+.editLink:hover, .foldButton:hover { background: rgb(255 255 255 / .6); }
+/* Folded: the name and the answer stay, the rest gives its room to the map. */
+.inspector[data-folded="true"] :is(.inspectorMore, .visit, .verdict > p) { display: none; }
+.demoNote { width: fit-content; margin: 0; border-radius: 99px; background: rgb(255 255 255 / .75); padding: 2px 10px; color: var(--agri-ink-strong); font-size: 13px; font-weight: 600; }
+
+.otherArea {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; margin-top: 10px;
+  border-radius: 12px; background: rgb(255 244 234 / .9); padding: 8px 12px; color: var(--agri-attention-ink); font-size: 14px; line-height: 1.45;
+}
+.otherArea strong { font-weight: 650; }
+.areaMenu > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--agri-ink-muted); font-size: 14px; font-weight: 500; list-style: none; cursor: pointer; }
+.areaMenu > summary::-webkit-details-marker { display: none; }
+.areaMenu > summary::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.areaMenu[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.areaMenu[open] { margin-bottom: 10px; border-bottom: 1px solid var(--agri-line-subtle); padding-bottom: 6px; }
+.areaMenu ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.areaMenu li a { display: grid; min-height: 52px; align-content: center; border-radius: 12px; padding: 6px 10px; }
+.areaMenu li a:hover { background: rgb(255 255 255 / .6); }
+.areaMenu li strong { font-size: 15px; font-weight: 650; }
+.areaMenu li small { color: var(--agri-ink-muted); font-size: 13px; }
+.areaMenu > button { min-height: 44px; border: 0; background: none; padding: 0; color: var(--agri-brand-olive); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.railFoot { position: relative; margin-top: 4px; border-top: 1px solid var(--agri-line-subtle); font-size: 14px; }
+.railFoot .logoutError { position: static; }
 
 .scrollPane {
   max-height: calc(100dvh - var(--farm-header-bleed) - 2 * var(--farm-gap));
@@ -153,40 +183,16 @@
 /* The credit stays in the screen's bottom-left corner; panels stop above it, never move it. */
 .mapViewport > .shortCredit { left: calc(10px - var(--map-left)); max-width: none; pointer-events: none; }
 
-.eyebrow {
+.title, .areaTitle {
   margin: 0;
-  color: var(--agri-ink-muted);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-}
-
-.inspectorClose {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--agri-ink-strong);
-  font: 26px/1 system-ui, sans-serif;
-}
-.inspectorClose:hover { background: rgb(255 255 255 / .8); }
-.title, .farmTitle {
-  margin: 4px 0 0;
   color: var(--agri-ink-strong);
   font-weight: 680;
   line-height: 1.24;
   letter-spacing: -.03em;
   overflow-wrap: anywhere;
 }
-.farmTitle { font-size: clamp(25px, 2.05vw, 33px); }
-.title { font-size: clamp(22px, 1.85vw, 28px); }
-.inspector > .title { padding-right: 28px; }
+.areaTitle { font-size: 21px; }
+.title { font-size: 19px; }
 
 .meta {
   margin: 3px 0 0;
@@ -195,29 +201,19 @@
   line-height: 20px;
 }
 
-.rule {
-  height: 1px;
-  margin: 18px 0;
-  background: var(--agri-line-quiet);
-}
-
 .fieldList { display: grid; margin: 0; padding: 0; list-style: none; }
 .fieldItem {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-  align-items: stretch;
-  border-bottom: 1px solid var(--agri-line-subtle);
+  margin-top: 6px;
 }
 .fieldItem:has([aria-pressed="true"]) {
-  border-radius: 12px;
-  border-color: transparent;
-  background: rgb(250 255 251 / .68);
-  box-shadow: inset 3px 0 var(--agri-brand-olive), inset 0 1px 0 white, 0 2px 6px rgb(25 49 38 / .09);
+  border-radius: 15px;
+  background: #fff;
 }
 .fieldButton {
   display: grid;
   width: 100%;
-  min-height: 68px;
+  min-height: 60px;
   grid-template-columns: minmax(0, 1fr);
   align-content: center;
   row-gap: 1px;
@@ -227,11 +223,9 @@
   color: var(--agri-ink-strong);
   text-align: left;
 }
-.fieldButton:hover, .fieldOpenLink:hover { border-radius: 10px; background: rgb(255 255 255 / .56); }
-.fieldOpenLink { display: grid; min-height: 44px; place-items: center; color: var(--agri-brand-olive); font-size: 20px; }
+.fieldButton:hover { border-radius: 10px; background: rgb(255 255 255 / .56); }
 .fieldName { font-size: 15px; font-weight: 650; line-height: 1.36; overflow-wrap: anywhere; text-wrap: balance; }
-.fieldState, .fieldEvidence { color: var(--agri-ink-muted); font-size: 12px; line-height: 1.45; }
-.fieldState { font-variant-numeric: tabular-nums; }
+.fieldEvidence { color: var(--agri-ink-muted); font-size: 14px; line-height: 1.45; }
 .fieldEvidence[data-inspection-status="NEEDS_INSPECTION"] { color: var(--agri-attention-ink); font-weight: 650; }
 .fieldEvidence[data-attention] { display: inline-flex; align-items: center; gap: 6px; }
 .fieldEvidence[data-attention]::before {
@@ -242,6 +236,9 @@
   border-radius: 50%;
   background: var(--agri-neutral-field);
 }
+.fieldEvidence[data-attention="insufficient"]::before,
+.fieldEvidence[data-attention="awaiting"]::before,
+.fieldEvidence[data-attention="pending"]::before { border: 2px solid var(--agri-neutral-field); background: none; }
 .fieldEvidence[data-attention="attention"]::before { background: var(--agri-attention); }
 .fieldEvidence[data-attention="visited"]::before { background: var(--agri-visited); }
 .fieldEvidence[data-attention="visited"] { color: var(--agri-visited); }
@@ -268,25 +265,13 @@
   line-height: 1.45;
 }
 
-.verdict {
-  display: grid;
-  gap: 8px;
-  margin-top: 16px;
-  padding: 16px;
-  border-radius: 18px;
-  background: rgb(255 255 255 / .58);
-  border: 1px solid rgb(63 125 78 / .22);
-}
-.verdict[data-attention="attention"] {
-  background: rgb(255 244 234 / .82);
-  border-color: rgb(192 97 43 / .38);
-}
+.verdict { display: grid; gap: 6px; margin-top: 8px; }
 .verdict h3 {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 10px;
   margin: 0;
-  font-size: 21px;
+  font-size: 26px;
   font-weight: 680;
   line-height: 1.3;
   color: var(--agri-ink-strong);
@@ -300,48 +285,27 @@
   background: var(--agri-ink-muted);
 }
 .verdict[data-attention="attention"] h3 { color: var(--agri-attention-ink); }
-.verdict[data-attention="attention"] h3::before { background: var(--agri-attention); }
+.verdict[data-attention="attention"] h3::before { content: none; }
 .verdict[data-attention="visited"] h3::before { background: var(--agri-visited); }
-.verdict h3:focus { outline: none; }
 .verdict[data-attention="clear"] h3::before { background: var(--agri-clear); }
+/* Not known yet is a ring, never a filled "fine" dot. */
+.verdict[data-attention="insufficient"] h3::before,
+.verdict[data-attention="awaiting"] h3::before,
+.verdict[data-attention="pending"] h3::before { border: 2.5px solid var(--agri-neutral-field); background: none; }
+.verdict h3:focus { outline: none; }
 .verdict > p { margin: 0; color: var(--agri-ink-strong); font-size: 15px; line-height: 1.55; }
-.verdictWhere {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgb(255 255 255 / .72);
-}
-.verdictWhere span,
-.verdictSteps > span { color: var(--agri-ink-muted); font-size: 13px; font-weight: 600; }
-.verdictWhere strong { font-size: 17px; font-weight: 680; line-height: 1.4; color: var(--agri-ink-strong); }
-.verdictWhere small { color: var(--agri-attention-ink); font-size: 13px; }
-.verdictSteps { display: grid; gap: 4px; }
-.verdictSteps ol { display: grid; gap: 4px; margin: 0; padding-left: 22px; list-style: decimal; font-size: 14px; line-height: 1.5; color: var(--agri-ink-strong); }
+.verdict > .verdictPlace { color: var(--agri-ink-muted); font-size: 14px; }
 .visit { display: grid; gap: 6px; }
 .visit p { margin: 0; color: var(--agri-attention-ink); font-size: 14px; }
-.visitMark, .visitUndo {
-  min-height: 46px; border-radius: 99px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
+.visitMark, .visitUndo { font: inherit; cursor: pointer; }
+.visitMark {
+  min-height: 50px; margin-top: 8px; border: 0; border-radius: 15px; background: var(--agri-brand-olive); color: #fff;
+  padding: 10px 18px; font-size: 16px; font-weight: 650;
 }
-.visitMark { border: 1px solid rgb(192 97 43 / .5); background: #fff; color: var(--agri-attention-ink); padding: 10px 18px; }
-.visitUndo { justify-self: start; border: 0; background: none; color: var(--agri-ink-muted); padding: 10px 0; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
-.visitMark:hover { background: rgb(255 244 234); }
+.visitUndo { justify-self: start; min-height: 44px; border: 0; background: none; color: var(--agri-ink-strong); padding: 8px 0; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.visitMark:hover { background: #2f5d45; }
 .visitMark:focus-visible, .visitUndo:focus-visible { outline: 3px solid #256f8f; outline-offset: 2px; }
 .visitMark:disabled, .visitUndo:disabled { cursor: progress; opacity: .7; }
-
-.inspectionSummary {
-  display: grid;
-  gap: 5px;
-  padding-top: 14px;
-  border-top: 2px solid var(--agri-brand-olive);
-}
-.inspectionSummary p { margin: 0; color: var(--agri-ink-muted); font-size: 13px; line-height: 1.5; }
-.inspectionSummary > strong { font-size: 19px; font-weight: 650; line-height: 1.34; }
-.inspectionSummary .readingLabel { display: block; margin-top: 4px; font-size: 14px; font-weight: 600; }
-.reading { display: block; font: 620 36px/1.2 var(--as-font-ui); font-variant-numeric: tabular-nums; letter-spacing: -.025em; }
-.direction { font-size: 20px; }
-.inspectionSummary[data-inspection-status="NEEDS_INSPECTION"] .reading { color: var(--agri-semantic-clay); }
 
 .imageFacts { margin-top: 20px; }
 .imageFacts h3 { margin: 0; font-size: 16px; font-weight: 680; line-height: 1.4; }
@@ -389,39 +353,6 @@
 }
 .satelliteEvidence summary { min-height: 44px; align-content: center; }
 
-.plainLink {
-  display: flex;
-  width: fit-content;
-  min-height: 44px;
-  align-items: center;
-  color: var(--agri-brand-olive);
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.inspectorAction {
-  display: flex;
-  width: 100%;
-  min-height: 48px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 16px;
-  border-radius: 14px;
-  background: var(--agri-brand-olive);
-  color: #f9fbf0;
-  padding: 10px 16px;
-  font-size: 16px;
-  font-weight: 650;
-}
-.inspectorAction span { font: 22px/1 system-ui, sans-serif; }
-
-.inspectorAction:hover,
-.inspectorAction:focus-visible {
-  background: #2f5d45;
-  color: #fff;
-}
-
 .metricList {
   display: grid;
   margin: 12px 0 0;
@@ -457,32 +388,6 @@
   font-size: 11px;
   font-weight: 400;
   line-height: 16px;
-}
-
-.technicalList {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  color: var(--agri-ink-muted);
-  font-size: 12px;
-  line-height: 18px;
-}
-
-.technicalList div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.technicalList dd {
-  margin: 0;
-  text-align: right;
-}
-
-.actions {
-  display: grid;
-  gap: 9px;
-  margin-top: 20px;
 }
 
 .emptySurface {
@@ -529,8 +434,7 @@
   outline-offset: 1px; box-shadow: none;
 }
 
-.railAddLink,
-.railBackLink {
+.railAddLink {
   display: flex;
   width: fit-content;
   min-height: 44px;
@@ -542,10 +446,6 @@
 
 .railAddLink {
   margin-top: 18px;
-}
-
-.railBackLink {
-  margin-top: 8px;
 }
 
 .opaqueOption {
@@ -609,20 +509,6 @@
 
 .mapState span {
   font-size: 13px;
-}
-
-.unavailable {
-  display: grid;
-  gap: 3px;
-  color: var(--agri-ink-muted);
-  font-size: 12px;
-  line-height: 18px;
-}
-
-.unavailable strong {
-  color: var(--agri-ink-strong);
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .mapPane :global(.maplibregl-ctrl-group) {
@@ -723,15 +609,20 @@
   margin-top: 16px;
 }
 
+/* A small note, not a sheet: the map stays in view while it fills in. */
 .loading {
   position: absolute;
-  inset: 0;
-  z-index: 8;
-  display: grid;
-  place-items: center;
-  background: rgba(246, 246, 239, 0.9);
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 99px;
+  background: rgb(246 246 239 / .94);
+  padding: 10px 18px;
   color: #204a37;
+  font-size: 14px;
   font-weight: 650;
+  white-space: nowrap;
 }
 
 .mapPane :global(.agri-map-controls) { margin: 0; }
@@ -744,15 +635,29 @@
   .rail { padding: 18px; }
   .rail.scrollPane { max-height: calc(100dvh - var(--farm-header-bleed) - var(--farm-gap) - 28px); }
   .railAddLink { margin-top: 6px; }
-  .railBackLink { margin-top: 0; }
   .searchLabel { margin-top: 12px; }
 }
 
-@media (min-width: 721px) and (max-width: 960px) {
-  .workspace[data-has-inspector="true"] { --map-left: 0px; }
-  .workspace[data-has-inspector="true"] > .rail {
-    display: none;
+/* Up to a small tablet the list folds behind one line that says how many fields to visit. */
+.railToggle { display: none; }
+@media (max-width: 960px) {
+  .workspace, .workspace[data-has-inspector="true"] { --map-left: 0px; }
+  .rail { z-index: 4; width: var(--rail-width); padding: 0; }
+  .railToggle {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 48px;
+    border: 0; border-radius: inherit; background: none; padding: 8px 18px; color: var(--agri-ink-strong);
+    font: inherit; font-size: 16px; font-weight: 650; text-align: left; cursor: pointer;
   }
+  .railToggle span { display: inline-flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .railToggle span::before { content: ""; flex: none; width: 11px; height: 11px; border: 2px solid var(--agri-neutral-field); border-radius: 50%; }
+  .railToggle[data-tone="attention"] span::before { border-color: var(--agri-attention); background: var(--agri-attention); }
+  .railToggle[data-tone="visited"] span::before { border-color: var(--agri-visited); background: var(--agri-visited); }
+  .railToggle[data-tone="clear"] span::before { border-color: var(--agri-clear); background: var(--agri-clear); }
+  .railToggle::after { content: ""; flex: none; width: 9px; height: 9px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+  .railToggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+  .workspace:not([data-list-open="true"]) .railBody { display: none; }
+  .railBody { padding: 4px 18px 16px; }
+  .mapViewport { top: 64px; }
 }
 
 @media (max-width: 720px) {
@@ -767,58 +672,38 @@
   .nav { gap: 12px; }
   .nav a, .account a { white-space: nowrap; font-size: 13px; }
 
+  /* The map fills the phone; the list line stays on top and the answer at the bottom. */
   .page:has(.workspace) { --farm-gap: 10px; --farm-header-bleed: 0px; }
+  .page:has(.workspace) > .header { display: none; }
   .workspace,
-  .workspace[data-has-inspector="true"] {
-    --map-left: 0px;
-    --map-right: 0px;
-    display: flex;
-    min-height: auto;
-    flex-direction: column;
-    overflow-anchor: none;
-    background: var(--agri-surface-page);
-  }
-
+  .workspace[data-has-inspector="true"] { --map-right: 0px; display: block; height: 100dvh; min-height: 0; overflow: hidden; }
   .rail {
-    align-self: stretch;
-    margin: 12px;
-    padding-top: 24px;
+    position: absolute;
+    top: calc(10px + env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    left: max(10px, env(safe-area-inset-left));
+    width: auto;
+    margin: 0;
+    border-radius: 18px;
   }
-
+  .rail.scrollPane { max-height: calc(100dvh - 48px); }
   .inspector {
     position: fixed;
     right: max(10px, env(safe-area-inset-right));
     /* Leaves the bottom line of the screen to the map credit. */
     bottom: calc(28px + env(safe-area-inset-bottom));
     left: max(10px, env(safe-area-inset-left));
-    z-index: 15;
+    z-index: 3;
     margin: 0;
-    padding: 20px;
+    padding: 16px 18px;
   }
-
-  .rail.scrollPane {
-    max-height: none;
-    overscroll-behavior: auto;
-    padding-bottom: calc(22px + var(--field-search-keyboard-inset, 0px));
-  }
-  .workspace[data-browsing-field-list="true"] > .inspector { display: none; }
-  .inspector.scrollPane { max-height: min(54dvh, 540px); }
-  .mapPane {
-    position: relative;
-    min-height: 68svh;
-    order: -1;
-  }
-  .workspace[data-has-inspector="true"]:not([data-browsing-field-list="true"]) .mapPane { min-height: 100svh; }
-  /* Today first: with no field open, the answer card leads and the map follows. */
-  .workspace[data-has-inspector="false"]:not([data-browsing-field-list="true"]) .mapPane { order: 1; min-height: 56svh; }
-
-  /* With a field open the credit follows the screen, under the sheet; the list scrolls over it. */
-  .workspace[data-has-inspector="true"]:not([data-browsing-field-list="true"]) .mapViewport > .shortCredit {
-    position: fixed;
-    bottom: calc(6px + env(safe-area-inset-bottom));
-    left: max(10px, env(safe-area-inset-left));
-    z-index: 1;
-  }
+  .inspector.scrollPane { max-height: min(56dvh, 560px); }
+  /* The sheet folds downwards. */
+  .foldButton::before { transform: translateY(-2px) rotate(45deg); }
+  .foldButton[aria-expanded="false"]::before { transform: translateY(2px) rotate(225deg); }
+  /* A long list reaches over the sheet, so only one of them shows at a time. */
+  .workspace[data-list-open="true"] > .inspector { display: none; }
+  .mapViewport { top: calc(68px + env(safe-area-inset-top)); }
   /* Phones pinch to zoom; the map stays clear of buttons. */
   .mapPane :global(.agri-map-controls) { display: none; }
 
@@ -842,36 +727,13 @@
 }
 
 
-/* Today card: one answer for the farm, read first. */
-.todayCard {
-  display: grid; gap: 10px; margin-top: 16px; padding: 16px;
-  border-radius: 22px; background: rgb(255 255 255 / .62);
-  border: 1px solid rgb(63 125 78 / .22);
-  box-shadow: 0 10px 30px rgb(9 29 20 / .08);
-}
-.todayCard[data-tone="attention"] { background: rgb(255 247 236 / .86); border-color: rgb(192 97 43 / .36); }
-.todayChip {
-  display: inline-flex; justify-self: start; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 99px;
-  font-size: 13px; font-weight: 700; background: rgb(255 255 255 / .8); color: var(--agri-ink-muted);
-  border: 1px solid rgb(112 128 120 / .3);
-}
-.todayChip i { width: 9px; height: 9px; border-radius: 50%; background: var(--agri-ink-muted); }
-.todayCard[data-tone="attention"] .todayChip { color: var(--agri-attention-ink); border-color: rgb(192 97 43 / .35); }
-.todayCard[data-tone="attention"] .todayChip i { background: var(--agri-attention); }
-.todayCard[data-tone="visited"] .todayChip { color: var(--agri-visited); border-color: rgb(42 106 128 / .35); }
-.todayCard[data-tone="visited"] .todayChip i { background: var(--agri-visited); }
-.todayCard[data-tone="clear"] .todayChip { color: var(--agri-clear); border-color: rgb(63 125 78 / .32); }
-.todayCard[data-tone="clear"] .todayChip i { background: var(--agri-clear); }
-.todayHeadline { font-size: 22px; font-weight: 700; line-height: 1.3; color: var(--agri-ink-strong); }
-.todayCard[data-tone="attention"] .todayHeadline { color: var(--agri-attention-ink); }
-.todayCard > p { margin: 0; color: var(--agri-ink-strong); font-size: 15px; line-height: 1.5; }
-.todayGhost, .todayMain {
+/* The two dates in true colour. */
+.todayGhost {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 46px;
   padding: 10px 18px; border-radius: 99px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; text-align: left;
 }
 .todayGhost { border: 1px solid rgb(112 128 120 / .45); background: rgb(255 255 255 / .7); color: var(--agri-ink-strong); }
-.todayMain { border: 0; background: #123f35; color: #fff; }
-.todayGhost:focus-visible, .todayMain:focus-visible { outline: 3px solid #256f8f; outline-offset: 2px; }
+.todayGhost:focus-visible { outline: 3px solid #256f8f; outline-offset: 2px; }
 .todayImagery { display: grid; gap: 8px; }
 .todayPair { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto; gap: 8px; }
 /* Both captions share one row, so a wrapped date never pushes one image below the other. */
@@ -891,9 +753,6 @@
 .todayShotState { display: grid; place-items: center; padding: 8px; text-align: center; font-size: 12px; line-height: 1.4; color: var(--agri-ink-muted); }
 .todayNoImages { padding: 12px 14px; border-radius: 14px; background: rgb(241 243 236 / .9); }
 .todayAttribution { font-size: 11px; color: var(--agri-ink-muted); }
-.searchLabel + .rule { margin: 16px 0 0; }
-.inspector > .meta + .rule { height: 0; margin: 14px 0 0; }
-.archivedEvidence + .inspectionSummary { border-top: 0; }
 /* Each tint transmits the same live map. The highlights follow the surface edges. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .opaqueOption { display: flex; }
@@ -935,7 +794,6 @@
   .emptyCard,
   .notice,
   .verdict,
-  .verdictWhere,
   .loading {
     background: Canvas;
     border-color: ButtonText;
@@ -961,20 +819,13 @@
   }
 
   .mapPane :global(.maplibregl-ctrl-group),
-  .mapPane :global(.agri-map-controls),
-  .inspectorAction {
+  .mapPane :global(.agri-map-controls) {
     background: Canvas;
     border-color: ButtonText;
     box-shadow: none;
     color: CanvasText;
   }
 
-  .inspectorAction:hover,
-  .inspectorAction:focus-visible {
-    background: Highlight;
-    color: HighlightText;
-  }
-
   .mapPane :global(.agri-map-controls button) {
     color: CanvasText;
   }
@@ -982,21 +833,6 @@
   .mapPane :global(.agri-map-controls button) {
     border-color: ButtonText;
   }
-}
-
-.archivedEvidence {
-  margin-block: 12px;
-  padding-block-end: 8px;
-  border-bottom: 1px solid var(--agri-line-subtle);
-}
-
-.archivedEvidence > summary {
-  min-height: 44px;
-  align-content: center;
-  color: var(--as-primary-strong);
-  font-size: 14px;
-  font-weight: 650;
-  cursor: pointer;
 }
 
 /* Zone pin: a rounded "go here" bubble standing on the changed patch. */
@@ -1058,20 +894,12 @@
 
 /* Friendly field panel: the answer first, the numbers one tap away. */
 .plainNote {
-  margin: 12px 0 0;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgb(255 255 255 / .5);
+  margin: 10px 0 0;
   color: var(--agri-ink-muted);
   font-size: 13px;
   line-height: 1.55;
 }
-.moreDetails {
-  margin-top: 16px;
-  border-radius: 16px;
-  background: rgb(255 255 255 / .42);
-  padding: 0 14px;
-}
+.moreDetails { margin-top: 14px; border-top: 1px solid var(--agri-line-subtle); }
 .moreDetails > summary {
   display: flex;
   min-height: 48px;
@@ -1095,10 +923,8 @@
   transition: transform .2s ease;
 }
 .moreDetails[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
-.moreDetails[open] { padding-bottom: 14px; }
+.moreDetails[open] { padding-bottom: 6px; }
 .moreDetails > summary:focus-visible { outline: 2px solid var(--as-primary-strong, #2f5d3a); outline-offset: 2px; border-radius: 10px; }
-.verdict[data-attention="error"] h3::before { background: var(--agri-attention-ink); }
-.verdict[data-attention="pending"] h3 { font-size: 17px; color: var(--agri-ink-muted); }
 
 @media (forced-colors: active) {
   .plainNote, .moreDetails { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }

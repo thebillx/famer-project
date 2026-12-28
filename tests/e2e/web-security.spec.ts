@@ -448,10 +448,11 @@ test("ineligible status, code, and auth endpoints never refresh or replay", asyn
 });
 
 test("browser source exposes no token storage and satellite types/card keep a visible neutral initial state", async () => {
-  const [apiSource, typeSource, cardSource] = await Promise.all([
+  const [apiSource, typeSource, cardSource, answerSource] = await Promise.all([
     readFile("apps/web/lib/api.ts", "utf8"),
     readFile("apps/web/lib/types.ts", "utf8"),
-    readFile("apps/web/components/SatelliteStatusCard.tsx", "utf8")
+    readFile("apps/web/components/SatelliteStatusCard.tsx", "utf8"),
+    readFile("apps/web/app/farms/[id]/page.tsx", "utf8")
   ]);
   expect(apiSource).not.toMatch(/localStorage|sessionStorage|document\.cookie/);
   expect(apiSource).not.toMatch(/access_token|refresh_token/i);
@@ -460,7 +461,7 @@ test("browser source exposes no token storage and satellite types/card keep a vi
   expect(typeSource).toContain("searched_at: null");
   expect(cardSource).toContain('result?.status === "not_searched"');
   expect(cardSource).toContain("ยังไม่มีผลการค้นหาดาวเทียมที่บันทึกไว้");
-  expect(cardSource).toContain("ไม่ใช่การวินิจฉัย");
+  expect(answerSource).toContain("ดาวเทียมไม่รู้สาเหตุ ต้องไปดูด้วยตาเอง");
   expect(cardSource).not.toMatch(
     /โรคพืช|ศัตรูพืช|ขาดธาตุ|น้ำท่วม|ความเสี่ยง|แจ้งเตือน|คำแนะนำสารเคมี|ปลอดภัย|ปกติดี/
   );
@@ -523,7 +524,7 @@ test("satellite card visibly renders the neutral not_searched state atomically",
 
   await page.goto(`/farms/${farmId}`);
   // Imagery status sits in the field panel's folded details; open it so its words are checked too.
-  await page.getByLabel("รายละเอียดแปลงที่เลือก").getByText("ดูรายละเอียดเพิ่ม").click();
+  await page.getByLabel("รายละเอียดแปลงที่เลือก").getByText("ดูภาพย้อนหลังและตัวเลข", { exact: true }).click();
   await expect(page.getByText("ยังไม่มีผลการค้นหาดาวเทียมที่บันทึกไว้", { exact: true })).toBeVisible();
   await expect(page.getByText("เริ่มตรวจสอบเมื่อพร้อม ระบบจะแสดงเฉพาะข้อมูลประกอบภาพที่ค้นพบ", { exact: true })).toBeVisible();
   const visibleText = await page.locator("body").innerText();

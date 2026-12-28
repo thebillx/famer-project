@@ -9,7 +9,7 @@ import type { User } from "../lib/types";
 import { AgriScopeWordmark } from "./AgriScopeWordmark";
 import styles from "./map-workspace.module.css";
 
-function LogoutButton() {
+export function LogoutButton() {
   const queryClient = useQueryClient();
   const logout = useMutation({
     mutationFn: () => apiFetch<void>("/api/v1/auth/logout", { method: "POST" }),
@@ -43,7 +43,7 @@ export function MapWorkspaceShell({
   showAccountSwitch = false,
   showLogout = false,
   skipLabel = "ข้ามไปยังพื้นที่ทำงาน",
-  navAction,
+  showNav = true,
 }: {
   children: React.ReactNode;
   /** Null leaves the account out of the bar. */
@@ -52,8 +52,8 @@ export function MapWorkspaceShell({
   /** Offer sign-out in the top bar. */
   showLogout?: boolean;
   skipLabel?: string;
-  /** One extra page link beside แปลง, for example editing the open field. */
-  navAction?: { href: string; label: string; ariaLabel?: string };
+  /** The main page is where that link goes, so it leaves the link out. */
+  showNav?: boolean;
 }) {
   const pathname = usePathname();
   return (
@@ -63,10 +63,11 @@ export function MapWorkspaceShell({
         <Link href="/farms" className={styles.brand} aria-label="AgriScope พื้นที่ทำงานแผนที่">
           <AgriScopeWordmark />
         </Link>
-        <nav className={styles.nav} aria-label="เมนูพื้นที่ทำงาน">
-          <Link href="/farms" aria-current={pathname === "/farms" ? "page" : "location"}>แปลง</Link>
-          {navAction ? <Link href={navAction.href} aria-label={navAction.ariaLabel}>{navAction.label}</Link> : null}
-        </nav>
+        {showNav ? (
+          <nav className={styles.nav} aria-label="เมนูพื้นที่ทำงาน">
+            <Link href="/farms" aria-current={pathname === "/farms" ? "page" : "location"}>แปลง</Link>
+          </nav>
+        ) : null}
         {accountLabel === null ? null : (
           <div className={styles.account} data-with-logout={showLogout ? "true" : undefined}>
             <span role="status" aria-label={`บัญชีที่กำลังใช้งาน ${accountLabel}`}>{accountLabel}</span>
@@ -81,7 +82,7 @@ export function MapWorkspaceShell({
 }
 
 /**
- * The signed-in top bar for the farm list, forms and settings pages. It reads the account from the
+ * The signed-in top bar for pages outside the map. It reads the account from the
  * shared "current-user" query; until that settles it shows the generic label and no account actions.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {

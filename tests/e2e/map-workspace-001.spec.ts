@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { fieldRai, insidePolygon, interiorPoint, lowestPoint, wholeFieldExtent, zonePlacement } from "../../apps/web/lib/fieldAttention";
+import { matchesMaeHiaWindow } from "../../apps/web/lib/archivedPhoto";
 import archive from "../../apps/web/public/product/mae-hia/manifest.json";
 import type { GeoJsonMultiPolygon, GeoJsonPolygon } from "../../apps/web/lib/types";
 
@@ -74,23 +75,6 @@ const latest = {
 } as const;
 
 
-/** A 4 x 4 PNG standing in for a provider preview. */
-const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGNwaHCAIwbiOACgQxABlhLaEgAAAABJRU5ErkJggg==";
-
-/** The context frame the API would return around A02, as CRS84 west,south,east,north. */
-const CONTEXT_BOUNDS = "98.980000,18.780000,99.010000,18.809000";
-const isObservationPreview = (url: URL) =>
-  url.origin === "http://localhost:8000" && /^\/api\/v1\/fields\/[^/]+\/observations\/[^/]+\/preview$/.test(url.pathname);
-
-function contextPreview(route: Route, bounds: string | null = CONTEXT_BOUNDS) {
-  return route.fulfill({
-    status: 200,
-    contentType: "image/png",
-    body: Buffer.from(TINY_PNG, "base64"),
-    headers: bounds ? { "X-Preview-Bounds": bounds, "Access-Control-Expose-Headers": "X-Preview-Bounds" } : {}
-  });
-}
-
 function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -127,6 +111,7 @@ async function mockWorkspace(
   await page.route("http://localhost:8000/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/v1/auth/me") return json(route, user);
+    if (path === "/api/v1/farms") return json(route, [farm]);
     if (path === `/api/v1/farms/${farm.id}`) return json(route, farm);
     if (path === `/api/v1/farms/${farm.id}/fields`) return json(route, options.fieldsResponse ?? fields);
     if (path === `/api/v1/farms/${farm.id}/inspection-overview`) {
@@ -179,6 +164,23 @@ async function openFieldDetails(page: Page) {
   await expect(details).toHaveJSProperty("open", true);
 }
 
+const fieldRow = (page: Page, name: string) =>
+  page.getByLabel("แปลงที่บันทึกไว้").getByRole("button", { name: new RegExp(`^${name}`) });
+
+/** Pick a field from the list, unfolding it first where a narrow screen keeps it behind one line. */
+async function pick(page: Page, name: string) {
+  await expect(page.locator("#field-list li").filter({ hasText: name })).toHaveCount(1);
+  const toggle = page.locator('button[aria-controls="field-list"]');
+  if (await toggle.isVisible() && await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  await fieldRow(page, name).click();
+  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก").getByRole("heading", { level: 2 })).toHaveText(name);
+}
+
+/** Eight fields: the shortest list that earns a search box. */
+const manyFields = Array.from({ length: 8 }, (_, index) => ({
+  ...fields[index === 1 ? 1 : 0], id: `00000000-0000-0000-0000-0000000000a${index}`, name: `A0${index + 1}`
+}));
+
 async function mockWorkspaceWithMapCredits(page: Page) {
   await mockWorkspace(page);
   await page.route("https://tiles.openfreemap.org/**", (route) => json(route, {
@@ -218,24 +220,26 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 560 }, 
     await page.goto(`/farms/${farm.id}`);
     await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true");
     await expectShortCreditVisible(page);
-    await page.getByRole("button", { name: /A02/ }).click();
+    await pick(page, "A02");
     await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
     await expectShortCreditVisible(page);
   });
 }
 
-test("field selection synchronizes hierarchy, map, inspector, search, and keyboard states", async ({ page }) => {
+test("field selection synchronizes list, map, panel and keyboard", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page);
   await page.goto(`/farms/${farm.id}`);
 
-  await expect(page.getByRole("heading", { name: farm.name })).toBeVisible();
-  // The map page's top strip holds only the logo and the way back to the farms.
-  await expect(page.getByRole("banner")).toHaveText("แปลง");
+  await expect(page.getByRole("heading", { level: 1, name: farm.name })).toBeVisible();
+  // The map page's top strip holds only the logo; signing out sits at the end of the list.
+  await expect(page.getByRole("banner")).toHaveText("");
   await expect(page.getByRole("banner").getByRole("link", { name: "AgriScope พื้นที่ทำงานแผนที่" })).toBeVisible();
   await expect(page.getByRole("banner")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(page.getByRole("link", { name: /บัญชี/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "ออกจากระบบ" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "ใช้พื้นทึบ" })).toHaveCount(0);
+  // Two fields need no search box.
+  await expect(page.getByPlaceholder("ค้นหาแปลง...")).toHaveCount(0);
   for (const label of ["สลับชื่อแปลงบนแผนที่", "ปรับมุมมองให้เห็นแปลงทั้งหมด", "ขยายแผนที่", "ย่อแผนที่"]) {
     const control = page.getByRole("button", { name: label });
     await expect(control).toBeVisible();
@@ -247,105 +251,58 @@ test("field selection synchronizes hierarchy, map, inspector, search, and keyboa
   await page.getByRole("button", { name: "สลับชื่อแปลงบนแผนที่" }).press("Enter");
   await expect(page.getByRole("button", { name: "แสดงชื่อแปลงบนแผนที่" })).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: "แสดงชื่อแปลงบนแผนที่" }).press("Enter");
-  const a02 = page.getByRole("button", { name: /A02/ });
-  await a02.click();
-  await expect(a02).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-id", fields[1].id);
-  await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "selected");
-  await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-priority", "false");
-  await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true");
-  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก").getByRole("heading", { name: "A02" })).toBeVisible();
-  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toContainText("3.40 ไร่");
+
+  const map = page.getByLabel("Field map");
+  const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
+  // One field is open before any tap, and the address follows the one picked.
+  await expect(fieldRow(page, "A01")).toHaveAttribute("aria-pressed", "true");
+  await pick(page, "A02");
+  await expect(page).toHaveURL(new RegExp(`\\?field=${fields[1].id}$`));
+  await expect(fieldRow(page, "A02")).toHaveAttribute("aria-pressed", "true");
+  await expect(fieldRow(page, "A01")).toHaveAttribute("aria-pressed", "false");
+  await expect(map).toHaveAttribute("data-selected-field-id", fields[1].id);
+  await expect(map).toHaveAttribute("data-map-fit-mode", "selected");
+  await expect(map).toHaveAttribute("data-selected-field-priority", "false");
+  await expect(map).toHaveAttribute("data-map-layers-ready", "true");
   await expect(page.getByText("กำลังโหลดแผนที่...")).toHaveCount(0);
-  const closeInspector = page.getByRole("button", { name: "ปิดรายละเอียดแปลง" });
-  await expect.poll(async () => closeInspector.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(44);
-  await expect.poll(async () => closeInspector.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+  for (const control of [inspector.getByRole("button", { name: "ย่อเพื่อดูแผนที่" }), inspector.getByRole("button", { name: "แก้ไข A02" })]) {
+    const box = await control.boundingBox();
+    expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(44);
+  }
   await captureVisual(page, "workspace-a02");
-  await closeInspector.click();
-  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toHaveCount(0);
-  await expect(page.getByLabel("Field map")).not.toHaveAttribute("data-selected-field-id");
-  await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "overview");
 
-  await page.getByRole("button", { name: /A01/ }).focus();
+  await fieldRow(page, "A01").focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-id", fields[0].id);
-  await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-priority", "false");
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await captureVisual(page, "workspace-a01");
-  await page.getByPlaceholder("ค้นหาแปลง...").fill("A02");
-  await expect(page.getByLabel("Field map")).toHaveAttribute("data-visible-field-count", "1");
-  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toHaveCount(0);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await captureVisual(page, "workspace-search");
-  await page.getByPlaceholder("ค้นหาแปลง...").fill("");
-  await a02.click();
-
+  await expect(map).toHaveAttribute("data-selected-field-id", fields[0].id);
+  // A reload opens the same field again.
+  await page.reload();
+  await expect(inspector.getByRole("heading", { level: 2 })).toHaveText("A01");
 });
 
-test("the Mae Hia archive follows the selected geometry and closes when the selection changes", async ({ page }) => {
+test("a long list has a search that filters the list and the map but keeps the open answer", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page, { fieldsResponse: manyFields, inspectionResponse: [] });
+  await page.goto(`/farms/${farm.id}`);
+  await pick(page, "A02");
+  await page.getByPlaceholder("ค้นหาแปลง...").fill("A05");
+  await expect(page.getByLabel("แปลงที่บันทึกไว้").getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-visible-field-count", "1");
+  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก").getByRole("heading", { level: 2 })).toHaveText("A02");
+  await page.getByPlaceholder("ค้นหาแปลง...").fill("ไม่มีชื่อนี้");
+  await expect(page.getByText("ไม่พบแปลงที่ตรงกับคำค้น")).toBeVisible();
+});
+
+test("only the exact Mae Hia window may use the archived photos", () => {
   const outline = archive.geometry.coordinates[0];
   const [a, b, c, d] = outline;
   const hole = [[98.9266, 18.7653], [98.9266, 18.7654], [98.9267, 18.7653], [98.9266, 18.7653]];
-  const cases = [
-    { name: "แปลงหมุนจุดเริ่มต้น", rings: [[c, d, a, b, c]], matches: true },
-    { name: "พื้นที่แม่เหียะที่เลื่อนขอบ", rings: [outline.map(([x, y]) => [x + 0.001, y])], matches: false },
-    { name: "แปลงกลับทิศ", rings: [[a, d, c, b, a]], matches: true },
-    { name: "พื้นที่แม่เหียะที่เว้นพื้นที่ด้านใน", rings: [outline, hole], matches: false }
-  ];
-  await mockWorkspace(page, { fieldsResponse: cases.map(({ name, rings }, index) => ({
-    ...fields[0], name, id: `00000000-0000-0000-0000-00000000004${index}`,
-    geometry: { type: "Polygon", coordinates: rings }
-  })) });
-  await page.goto(`/farms/${farm.id}`);
-  const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
-  const disclosure = inspector.getByText("ดูภาพ Sentinel-2 สองวันจากพื้นที่นี้", { exact: true });
-  for (const { name, matches } of cases) {
-    await page.getByRole("button", { name: new RegExp(name) }).click();
-    await expect(inspector.getByRole("heading", { name, exact: true })).toBeVisible();
-    if (matches) {
-      await openFieldDetails(page);
-      await disclosure.click();
-      const article = inspector.getByRole("article", { name: "ภาพ Sentinel-2 สองวันที่แม่เหียะ" });
-      await expect(article).toBeVisible();
-      await expect(article.locator("time")).toHaveText(["2 ก.พ. 2568", "12 ก.พ. 2568"]);
-      await expect(article).toContainText(`ต่างกัน ${archive.comparison.deltaNdvi.toFixed(3)}`);
-    } else {
-      await expect(disclosure).toHaveCount(0);
-    }
-  }
+  const matches = (rings: number[][][]) => matchesMaeHiaWindow({ type: "Polygon", coordinates: rings } as GeoJsonPolygon);
+  expect(matches([outline])).toBe(true);
+  expect(matches([[c, d, a, b, c]])).toBe(true);
+  expect(matches([[a, d, c, b, a]])).toBe(true);
+  expect(matches([outline.map(([x, y]) => [x + 0.001, y])])).toBe(false);
+  expect(matches([outline, hole])).toBe(false);
 });
-
-for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-test(`the Mae Hia sample shows its real photos without asking the API at ${viewport.width}px`, async ({ page }) => {
-  await page.setViewportSize(viewport);
-  const sample = { ...fields[0], name: "แม่เหียะ A", geometry: archive.geometry };
-  let latest = "2025-02-12T03:47:59.024Z";
-  await mockWorkspace(page, { fieldsResponse: [sample] });
-  await page.route(`http://localhost:8000/api/v1/farms/${farm.id}/inspection-overview`, (route) => json(route, [{
-    field_id: sample.id, status: "MEASURED", needs_inspection: false,
-    previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2025-02-02T03:48:59.024Z", previous_ndvi_mean: 0.476,
-    latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: latest, latest_ndvi_mean: 0.474,
-    ndvi_delta: -0.002, direction: "decreased", changed_area_rai: 0, common_support_ratio: 1
-  }]));
-  const previews: string[] = [];
-  page.on("request", (request) => { if (request.url().includes("/preview")) previews.push(request.url()); });
-  await page.goto(`/farms/${farm.id}`);
-
-  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await expect(card.locator("figcaption")).toHaveText(["ครั้งก่อน · 2 ก.พ. 2568", "ล่าสุด · 12 ก.พ. 2568"]);
-  await expect(card).toContainText("1 จุด = 10 ม. · Contains modified Copernicus Sentinel data (2025)");
-  for (const image of await card.locator("img").all()) {
-    await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(112);
-  }
-  expect(previews).toEqual([]);
-
-  // A newer result is not what the archived photo shows, so the photo must go.
-  latest = "2026-08-22T03:00:00Z";
-  await page.reload();
-  await expect(card.getByRole("button", { name: "ดูภาพดาวเทียมสองวัน" })).toBeVisible();
-  await expect(card.locator("img")).toHaveCount(0);
-});
-}
 
 test("a field name hangs under the field's own lowest corner", () => {
   const ring = archive.geometry.coordinates[0];
@@ -375,37 +332,26 @@ test("farm inspection overview prioritizes cached evidence across list map and i
   });
   await page.goto(`/farms/${farm.id}`);
 
-  const summary = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await expect(summary).toContainText("A02 ควรไปดูก่อน");
-  await expect(summary).toContainText("พืชบางส่วนเขียวน้อยลงกว่าครั้งก่อน");
-  await expect(summary).not.toContainText("โรค");
+  // The field to visit is first and already open: the page answers before any tap.
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก").getByRole("heading", { level: 2 })).toHaveText("A02");
+  await expect(verdict.getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeVisible();
+  await expect(verdict).toContainText("บางส่วนเขียวน้อยลง ประมาณ 0.8 ไร่ จากทั้งหมด 3.4 ไร่");
+  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).not.toContainText(/โรค|สาเหตุคือ|สุขภาพดี|NDVI/);
 
   const list = page.getByLabel("แปลงที่บันทึกไว้");
-  await expect(list.locator("li").first()).toContainText("A02");
-  await expect(list.locator("li").first()).toContainText("ควรไปดู · ประมาณ 0.8 ไร่");
-  await expect(page.getByRole("button", { name: /A02/ })).toHaveAttribute("data-inspection-priority", "true");
-  await expect(page.getByRole("button", { name: /A01/ })).toContainText("ยังไม่ต้องไปดู");
-  // Every row says its own status, so the map carries no colour key and the card no listen button.
-  await expect(page.getByLabel("ความหมายของสีขอบแปลง")).toHaveCount(0);
+  await expect(list.locator("li").first()).toHaveText("A02ควรไปดู");
+  await expect(fieldRow(page, "A02")).toHaveAttribute("data-inspection-priority", "true");
+  await expect(fieldRow(page, "A01")).toHaveText("A01ยังไม่ต้องไป");
   await expect(page.getByRole("button", { name: /ฟัง|หยุด/ })).toHaveCount(0);
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "1");
-
-  await page.getByRole("button", { name: /A02/ }).click();
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-priority", "true");
-  const trend = page.getByLabel("แนวโน้มล่าสุด");
-  await expect(trend).toContainText("ดัชนีพืชพรรณ (NDVI) ลดลง 0.15");
-  await expect(trend).toContainText("0.75 ไร่");
-  await expect(trend).toContainText("12 ส.ค. 2569 → 22 ส.ค. 2569");
-  await expect(trend).toContainText("เทียบเฉพาะพื้นที่ที่วัดได้ทั้งสองวัน");
-  await expect(trend).not.toContainText("สุขภาพดี");
-  await expect(trend).not.toContainText("โรค");
-  await expect(trend).not.toContainText("สาเหตุคือ");
-  const comparison = page.getByRole("link", { name: "ดูภาพก่อน–หลัง" });
-  await expect(comparison).toBeVisible();
-  await expect(comparison).toHaveAttribute(
-    "href",
-    `/fields/${fields[1].id}/compare?before=10000000-0000-0000-0000-000000000001&after=10000000-0000-0000-0000-000000000002`
-  );
+
+  await pick(page, "A01");
+  await expect(verdict.getByRole("heading", { name: "ยังไม่ต้องไป" })).toBeVisible();
+  await expect(verdict).toContainText("ภาพ 22 ส.ค. ไม่มีส่วนไหนเขียวน้อยลงชัดเจน");
+  // A calm answer is one line: no pictures until asked for.
+  await expect(page.getByRole("region", { name: "ภาพเทียบสองวัน" })).toHaveCount(0);
 });
 
 const LATEST_ID = "10000000-0000-0000-0000-000000000002";
@@ -421,7 +367,7 @@ async function mockCsrf(page: Page) {
   await page.route("http://localhost:8000/api/v1/auth/csrf", (route) => json(route, { csrf_token: "visit-csrf" }));
 }
 
-test("marking a field visited moves on to the next one, keeps its numbers and can be taken back", async ({ page }) => {
+test("marking a field visited moves the next one up and can be taken back", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page, {
     inspectionResponse: [flaggedItem(fields[1]), flaggedItem(fields[0], { changed_area_rai: 0.3 })]
@@ -438,52 +384,51 @@ test("marking a field visited moves on to the next one, keeps its numbers and ca
     return json(route, { field_id: fieldId, observation_id: LATEST_ID, visited_at: "2026-08-23T18:30:00Z" });
   });
   await page.goto(`/farms/${farm.id}`);
-  const summary = page.getByLabel("สรุปพื้นที่ควรตรวจ");
   const verdict = page.getByRole("region", { name: "สรุปแปลงนี้" });
   const list = page.getByLabel("แปลงที่บันทึกไว้");
-  await expect(summary).toContainText("A02 ควรไปดูก่อน");
-  await page.getByRole("button", { name: /A02/ }).click();
+  await expect(list.locator("li").first()).toContainText("A02");
 
-  await verdict.getByRole("button", { name: "ไปดูแล้ว" }).click();
+  await verdict.getByRole("button", { name: "กดเมื่อไปดูมาแล้ว" }).click();
   await expect(verdict.getByRole("button", { name: "กำลังบันทึก…" })).toBeDisabled();
   release?.();
+  // The answer just given stays open; the list moves the next field up.
   await expect(verdict.getByRole("heading", { name: "ไปดูแล้ว" })).toBeFocused();
-  // 18:30 UTC is already the next day in Thailand.
-  await expect(verdict).toContainText("บันทึกเมื่อ 24 ส.ค. 2569");
-  await expect(verdict).not.toContainText("ไปดูที่");
-  await expect(summary).toContainText("A01 ควรไปดูก่อน");
-  await expect(summary).not.toContainText("และอีก");
-  await expect(list.locator("li").first()).toContainText("A01");
-  await expect(list.locator("li").nth(1)).toContainText("ไปดูแล้ว");
+  await expect(verdict).toContainText("ถ้าภาพรอบใหม่เขียวน้อยลงอีก จะบอกให้ไปดูใหม่");
+  await expect(verdict).not.toContainText(/ยังไม่ต้องไป|ปกติ/);
+  await expect(list.locator("li")).toHaveText(["A01ควรไปดู", "A02ไปดูแล้ว"]);
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "1");
-  // The measured drop is still there: a visit never rewrites the evidence or reads as normal.
-  await expect(page.getByLabel("แนวโน้มล่าสุด")).toContainText("ลดลง 0.15");
-  await expect(verdict).not.toContainText("ยังไม่ต้องไปดู");
 
-  await page.getByRole("button", { name: /A01/ }).click();
-  await verdict.getByRole("button", { name: "ไปดูแล้ว" }).click();
-  await expect(summary).toHaveAttribute("data-tone", "visited");
-  await expect(summary).toContainText("ไปดูครบแล้ว");
-  await expect(summary).toContainText("รอภาพดาวเทียมรอบใหม่");
-  await expect(summary).not.toContainText("ปกติ");
+  await pick(page, "A01");
+  await verdict.getByRole("button", { name: "กดเมื่อไปดูมาแล้ว" }).click();
+  await expect(verdict.getByRole("heading", { name: "ไปดูแล้ว" })).toBeFocused();
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "0");
 
-  await verdict.getByRole("button", { name: "ยกเลิก ยังไม่ได้ไปดู" }).click();
+  await verdict.getByRole("button", { name: "ยกเลิก ยังไม่ได้ไป" }).click();
   await expect(verdict.getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeFocused();
-  await expect(summary).toContainText("A01 ควรไปดูก่อน");
+  await expect(list.locator("li").first()).toHaveText("A01ควรไปดู");
   expect(calls).toEqual([`POST ${fields[1].id}`, `POST ${fields[0].id}`, `DELETE ${fields[0].id}`]);
 });
 
-test("a visited field beside one that cannot be compared never reads as all done", async ({ page }) => {
-  await mockWorkspace(page, {
-    inspectionResponse: [
-      flaggedItem(fields[1], { visited_at: "2026-08-23T03:00:00Z" }),
-      flaggedItem(fields[0], { status: "NOT_ASSESSABLE", needs_inspection: false, changed_area_rai: null, ndvi_delta: null, direction: null })
-    ]
-  });
-  await page.goto(`/farms/${farm.id}`);
-  const summary = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await expect(summary).toHaveAttribute("data-tone", "unsure");
-  await expect(summary).toContainText("ไปดูแล้ว 1 แปลง · อีก 1 แปลงยังเทียบไม่ได้");
+test("the phone line sums up the area without calling an unknown field fine", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const visited = flaggedItem(fields[1], { visited_at: "2026-08-23T03:00:00Z" });
+  const unknown = flaggedItem(fields[0], { status: "NOT_ASSESSABLE", needs_inspection: false, changed_area_rai: null, ndvi_delta: null, direction: null });
+  const clear = { ...unknown, status: "MEASURED" };
+  let overview: unknown[] = [];
+  await mockWorkspace(page);
+  await page.route(`http://localhost:8000/api/v1/farms/${farm.id}/inspection-overview`, (route) => json(route, overview));
+  for (const [items, text, tone] of [
+    [[flaggedItem(fields[1]), unknown], "ควรไปดู 1 จาก 2 แปลง", "attention"],
+    [[visited, unknown], "ยังบอกไม่ได้ 1 จาก 2 แปลง", "unknown"],
+    [[visited, clear], "ไปดูครบแล้ว", "visited"],
+    [[clear, { ...clear, field_id: fields[1].id }], "ยังไม่ต้องไป ทั้ง 2 แปลง", "clear"]
+  ] as const) {
+    overview = [...items];
+    await page.goto(`/farms/${farm.id}`);
+    const toggle = page.locator('button[aria-controls="field-list"]');
+    await expect(toggle).toHaveText(text);
+    await expect(toggle).toHaveAttribute("data-tone", tone);
+  }
 });
 
 test("a failed visit mark says so and keeps the field flagged; a newer result is read again", async ({ page }) => {
@@ -498,15 +443,15 @@ test("a failed visit mark says so and keeps the field flagged; a newer result is
   }, status));
   await page.goto(`/farms/${farm.id}`);
   const verdict = page.getByRole("region", { name: "สรุปแปลงนี้" });
-  await verdict.getByRole("button", { name: "ไปดูแล้ว" }).click();
+  await verdict.getByRole("button", { name: "กดเมื่อไปดูมาแล้ว" }).click();
   await expect(verdict.getByRole("alert")).toHaveText("บันทึกไม่สำเร็จ ลองอีกครั้ง");
   await expect(verdict.getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeVisible();
 
   status = 409;
   overview = [flaggedItem(fields[1], { latest_observation_id: "10000000-0000-0000-0000-000000000003", changed_area_rai: 1.2 })];
-  await verdict.getByRole("button", { name: "ไปดูแล้ว" }).click();
+  await verdict.getByRole("button", { name: "กดเมื่อไปดูมาแล้ว" }).click();
   await expect(verdict).toContainText("ประมาณ 1.2 ไร่");
-  await expect(verdict.getByRole("button", { name: "ไปดูแล้ว" })).toBeEnabled();
+  await expect(verdict.getByRole("button", { name: "กดเมื่อไปดูมาแล้ว" })).toBeEnabled();
 });
 
 test("a view-only account sees the visit state without the button", async ({ page }) => {
@@ -517,82 +462,12 @@ test("a view-only account sees the visit state without the button", async ({ pag
   });
   await page.goto(`/farms/${farm.id}`);
   const verdict = page.getByRole("region", { name: "สรุปแปลงนี้" });
-  for (const [name, heading] of [[/A02/, "ควรไปดูแปลงนี้"], [/A01/, "ไปดูแล้ว"]] as const) {
-    await page.getByRole("button", { name }).click();
+  for (const [name, heading] of [["A02", "ควรไปดูแปลงนี้"], ["A01", "ไปดูแล้ว"]] as const) {
+    await pick(page, name);
     await expect(verdict.getByRole("heading", { name: heading })).toBeVisible();
     await expect(verdict.getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^แก้ไข/ })).toHaveCount(0);
   }
-});
-
-test("today card fetches two-day imagery only when asked and recovers from failures", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await mockWorkspace(page, {
-    inspectionResponse: [{
-      field_id: fields[1].id, status: "NEEDS_INSPECTION", needs_inspection: true,
-      latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
-      previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
-      ndvi_delta: -0.15, direction: "decreased", changed_area_rai: 0.75, common_support_ratio: 0.82
-    }]
-  });
-  const previewCalls: string[] = [];
-  let failLatest = true;
-  await page.route(isObservationPreview, async (route) => {
-    const url = new URL(route.request().url());
-    previewCalls.push(url.pathname + url.search);
-    if (url.pathname.includes("000000000002") && failLatest) {
-      return json(route, { error: { code: "rate_limited", message: "slow down" } }, 429);
-    }
-    return contextPreview(route);
-  });
-  await page.goto(`/farms/${farm.id}`);
-
-  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await expect(card).toContainText("A02 ควรไปดูก่อน");
-  await expect(card).toHaveAttribute("data-tone", "attention");
-  // No provider-backed preview is requested until the person asks.
-  await page.waitForTimeout(300);
-  expect(previewCalls).toHaveLength(0);
-
-  await card.getByRole("button", { name: "ดูภาพดาวเทียมสองวัน" }).click();
-  await expect(card.getByRole("img", { name: /A02 ครั้งก่อน/ })).toBeVisible();
-  await expect(card.getByRole("alert")).toContainText("ขอภาพบ่อยเกินไป");
-  expect(previewCalls.sort()).toEqual([
-    `/api/v1/fields/${fields[1].id}/observations/10000000-0000-0000-0000-000000000001/preview?view=context`,
-    `/api/v1/fields/${fields[1].id}/observations/10000000-0000-0000-0000-000000000002/preview?view=context`
-  ]);
-  // The white outline is A02's own polygon placed by the returned frame: (98.99, 18.79) -> (33.333, 65.517).
-  const outline = card.locator("[data-field-outline] path").first();
-  await expect(outline).toHaveAttribute("d", /^M33\.333 65\.517L60\.000 65\.517L66\.667 41\.379L40\.000 34\.483L33\.333 65\.517Z$/);
-
-  failLatest = false;
-  await card.getByRole("button", { name: "ลองโหลดภาพอีกครั้ง" }).click();
-  await expect(card.getByRole("img", { name: /A02 ล่าสุด/ })).toBeVisible();
-  await expect(card).toContainText("Contains modified Copernicus Sentinel data");
-
-  await card.getByRole("button", { name: "ดูแปลงนี้บนแผนที่" }).click();
-  await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-id", fields[1].id);
-});
-
-test("today imagery without a valid frame fails closed instead of showing an unplaced image", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await mockWorkspace(page, {
-    inspectionResponse: [{
-      field_id: fields[1].id, status: "NEEDS_INSPECTION", needs_inspection: true,
-      latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
-      previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
-      ndvi_delta: -0.15, direction: "decreased", changed_area_rai: 0.75, common_support_ratio: 0.82
-    }]
-  });
-  await page.route(isObservationPreview, (route) =>
-    contextPreview(route, route.request().url().includes("000000000001/") ? null : "99.010000,18.780000,98.980000,18.809000"));
-  await page.goto(`/farms/${farm.id}`);
-
-  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await card.getByRole("button", { name: "ดูภาพดาวเทียมสองวัน" }).click();
-  await expect(card.getByRole("alert")).toHaveCount(2);
-  await expect(card.getByRole("alert").first()).toContainText("โหลดภาพไม่สำเร็จ");
-  await expect(card.locator("img")).toHaveCount(0);
-  await expect(card.locator("[data-field-outline]")).toHaveCount(0);
 });
 
 const attentionOverview = [{
@@ -602,7 +477,7 @@ const attentionOverview = [{
   ndvi_delta: -0.15, direction: "decreased", changed_area_rai: 0.75, common_support_ratio: 0.82
 }];
 
-test("today card says where to look once the measured zone arrives", async ({ page }) => {
+test("the headline says where to look once the measured zone arrives", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page, { inspectionResponse: attentionOverview });
   // The zone answer is held back so the card's words change later, while the same card stays mounted.
@@ -620,81 +495,14 @@ test("today card says where to look once the measured zone arrives", async ({ pa
   });
   await page.goto(`/farms/${farm.id}`);
 
-  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await expect(card).toHaveAttribute("data-tone", "attention");
-  const body = (await card.locator("p").first().textContent())?.trim() ?? "";
-  expect(body).toContain("เขียวน้อยลง");
-
-  await card.evaluate((element) => { element.setAttribute("data-test-instance", "same"); });
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await expect(verdict.getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeVisible();
+  await expect(verdict.getByRole("status")).toHaveText("กำลังหาว่าอยู่ตรงไหนของแปลง…");
+  await expect(verdict).not.toContainText("สีส้ม");
   releaseZone();
-  await expect(card.locator("p").first()).not.toHaveText(body);
-  await expect(card.locator("p").first()).toContainText("ตรง");
-  await expect(card).toHaveAttribute("data-test-instance", "same");
-});
-
-test("today card says nothing to visit only when every field has a usable comparison", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const pair = {
-    latest_observation_id: "10000000-0000-0000-0000-000000000002", latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.6,
-    previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.6
-  };
-  const measured = { ...pair, field_id: fields[0].id, status: "MEASURED", needs_inspection: false, ndvi_delta: 0.01, direction: "increased", changed_area_rai: 0, common_support_ratio: 0.9 };
-  let overview: unknown[] = [
-    measured,
-    { ...pair, field_id: fields[1].id, status: "NOT_ASSESSABLE", needs_inspection: false, ndvi_delta: null, direction: null, changed_area_rai: null, common_support_ratio: 0.2 }
-  ];
-  await mockWorkspace(page);
-  await page.route(`http://localhost:8000/api/v1/farms/${farm.id}/inspection-overview`, (route) => json(route, overview));
-  await page.goto(`/farms/${farm.id}`);
-
-  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await expect(card).toHaveAttribute("data-tone", "unsure");
-  await expect(card).toContainText("เทียบได้ 1 แปลง ไม่มีแปลงที่ต้องไปดู · อีก 1 แปลงยังเทียบไม่ได้");
-  await expect(card).not.toContainText("ปกติ");
-
-  overview = [measured, { ...measured, field_id: fields[1].id }];
-  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-  await expect(card).toHaveAttribute("data-tone", "clear");
-  await expect(card).toContainText("ยังไม่มีแปลงที่ต้องไปดู");
-  await expect(card).toContainText("ปกติ");
-});
-
-test("today imagery is never re-requested by a refetch or a new pair without a new press", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const needs = (latest: string) => ({
-    field_id: fields[1].id, status: "NEEDS_INSPECTION", needs_inspection: true,
-    latest_observation_id: latest, latest_acquired_at: "2026-08-22T03:00:00Z", latest_ndvi_mean: 0.42,
-    previous_observation_id: "10000000-0000-0000-0000-000000000001", previous_acquired_at: "2026-08-12T03:00:00Z", previous_ndvi_mean: 0.57,
-    ndvi_delta: -0.15, direction: "decreased", changed_area_rai: 0.75, common_support_ratio: 0.82
-  });
-  let overview: unknown[] = [needs("10000000-0000-0000-0000-000000000002")];
-  await mockWorkspace(page);
-  await page.route(`http://localhost:8000/api/v1/farms/${farm.id}/inspection-overview`, (route) => json(route, overview));
-  const previewCalls: string[] = [];
-  await page.route(isObservationPreview, (route) => {
-    previewCalls.push(new URL(route.request().url()).pathname);
-    return contextPreview(route);
-  });
-  await page.goto(`/farms/${farm.id}`);
-
-  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await card.getByRole("button", { name: "ดูภาพดาวเทียมสองวัน" }).click();
-  await expect(card.getByRole("img", { name: /A02 ล่าสุด/ })).toBeVisible();
-  expect(previewCalls).toHaveLength(2);
-
-  // Same pair, new response objects: no new provider request. (A focus refetch also revalidates
-  // the account, which re-mounts the workspace, so the card may return to its button.)
-  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-  await expect(card).toContainText("A02 ควรไปดูก่อน");
-  await page.waitForTimeout(500);
-  expect(previewCalls).toHaveLength(2);
-
-  // A new latest image: back to the button, nothing fetched until pressed again.
-  overview = [needs("10000000-0000-0000-0000-000000000003")];
-  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-  await expect(card.getByRole("button", { name: "ดูภาพดาวเทียมสองวัน" })).toBeVisible();
-  await page.waitForTimeout(300);
-  expect(previewCalls).toHaveLength(2);
+  await expect(verdict.getByRole("heading", { name: "ไปดูด้านตะวันออกของแปลง" })).toBeVisible();
+  await expect(verdict).toContainText("ส่วนสีส้มเขียวน้อยลง ประมาณ 0.8 ไร่");
+  await expect(verdict.getByRole("status")).toHaveCount(0);
 });
 
 test("insufficient evidence never reads as a field to visit and duplicate names are flagged", async ({ page }) => {
@@ -719,13 +527,10 @@ test("insufficient evidence never reads as a field to visit and duplicate names 
   });
   await page.goto(`/farms/${farm.id}`);
 
-  const summary = page.getByLabel("สรุปพื้นที่ควรตรวจ");
   // Unassessable evidence is not "nothing to visit" (ADR-0010).
-  await expect(summary).toHaveAttribute("data-tone", "unsure");
-  await expect(summary).toContainText("ยังบอกไม่ได้ทุกแปลง");
-  await expect(summary).not.toContainText("ยังไม่มีแปลงที่ต้องไปดู");
-  await expect(summary).not.toContainText("ปกติ");
-  await expect(summary).not.toContainText("ควรไปดูก่อน");
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await expect(verdict.getByRole("heading", { name: "ยังบอกไม่ได้" })).toBeVisible();
+  await expect(verdict).not.toContainText(/ปกติ|ควรไปดู|ยังไม่ต้องไป/);
   const list = page.getByLabel("แปลงที่บันทึกไว้");
   await expect(list.locator('[data-attention="attention"]')).toHaveCount(0);
   await expect(list.locator('[data-attention="insufficient"]')).toContainText("ยังบอกไม่ได้");
@@ -751,14 +556,9 @@ test("server status alone decides which fields to visit, in list order", async (
   });
   await page.goto(`/farms/${farm.id}`);
 
-  const summary = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await expect(summary).toContainText("A02 ควรไปดูก่อน");
-  await expect(summary).toContainText("และอีก 1 แปลงที่ควรไปดู");
-  const rows = page.getByLabel("แปลงที่บันทึกไว้").locator("li");
-  await expect(rows.first()).toContainText("A02");
-  await expect(rows.nth(1)).toContainText("ควรไปดู · ประมาณ 0.5 ไร่");
-  await expect(page.getByRole("button", { name: /A01/ })).toHaveAttribute("data-inspection-priority", "true");
-  await expect(page.getByRole("button", { name: /A02/ })).toHaveAttribute("data-inspection-priority", "true");
+  await expect(page.getByLabel("แปลงที่บันทึกไว้").locator("li")).toHaveText(["A02ควรไปดู", "A01ควรไปดู"]);
+  await expect(fieldRow(page, "A01")).toHaveAttribute("data-inspection-priority", "true");
+  await expect(fieldRow(page, "A02")).toHaveAttribute("data-inspection-priority", "true");
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "2");
 });
 
@@ -797,39 +597,35 @@ test("farm map draws the measured change zone inside fields to visit, and only t
   const map = page.getByLabel("Field map");
   await expect(map).toHaveAttribute("data-change-zone-count", "1");
   await expect(map).toHaveAttribute("data-change-zone-layer", "true");
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await expect(verdict).toHaveAttribute("data-attention", "attention");
+  await expect(verdict.getByRole("heading", { name: "ไปดูด้านตะวันออกของแปลง" })).toBeVisible();
+  await expect(verdict).toContainText("ส่วนสีส้มเขียวน้อยลง ประมาณ 0.8 ไร่ จากทั้งหมด 3.4 ไร่");
+  await expect(verdict).not.toContainText(/โรค|สาเหตุ/);
+  // The panel says where to go, so no pin covers the open field's own patch.
   const pin = map.locator("[data-zone-pin]");
+  await expect(pin).toHaveCount(0);
+
+  await pick(page, "A01");
+  await expect(verdict.getByRole("heading", { name: "ยังไม่ต้องไป" })).toBeVisible();
   await expect(pin).toHaveCount(1);
   await expect(pin).toHaveAttribute("aria-hidden", "true");
   await expect(pin).toContainText("ไปดูตรงนี้");
   await expect(pin).toContainText("ประมาณ 0.8 ไร่");
   await expect(pin).toContainText("A02");
-  await page.getByRole("button", { name: /A02/ }).click();
-  const verdict = page.getByLabel("สรุปแปลงนี้");
-  await expect(verdict).toHaveAttribute("data-attention", "attention");
-  await expect(verdict.getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeVisible();
-  await expect(verdict).toContainText("ประมาณ 0.8 ไร่ (ทั้งแปลง 3.4 ไร่)");
-  await expect(verdict.locator("[data-zone-state]")).toHaveAttribute("data-zone-state", "ready");
-  await expect(verdict.locator("[data-zone-state] strong")).toHaveText("ด้านตะวันออกของแปลง");
   await page.getByRole("button", { name: "สลับชื่อแปลงบนแผนที่" }).click();
   await expect(page.locator('[data-field-names="hidden"]')).toHaveCount(1);
-  await expect(page.locator("[data-zone-pin]").getByText("A02")).toBeHidden();
-  await expect(page.locator("[data-zone-pin]").getByText("ไปดูตรงนี้")).toBeVisible();
+  await expect(pin.getByText("A02")).toBeHidden();
+  await expect(pin.getByText("ไปดูตรงนี้")).toBeVisible();
   await page.getByRole("button", { name: "แสดงชื่อแปลงบนแผนที่" }).click();
   await expect(page.locator('[data-field-names="shown"]')).toHaveCount(1);
-  await expect(verdict).toContainText("พื้นที่สีส้มบนแผนที่");
-  await expect(verdict).not.toContainText("โรค");
-  await expect(verdict).not.toContainText("สาเหตุ");
-  await page.getByRole("button", { name: "ปิดรายละเอียดแปลง" }).click();
-  await page.getByRole("button", { name: /A01/ }).click();
-  await expect(page.getByLabel("สรุปแปลงนี้").getByRole("heading", { name: "ยังไม่ต้องไปดู" })).toBeVisible();
-  await expect(page.getByLabel("สรุปแปลงนี้")).not.toContainText("ไปดูที่");
   expect(changeRequests).toEqual([
     `/api/v1/fields/${fields[1].id}/change?before=10000000-0000-0000-0000-000000000001&after=10000000-0000-0000-0000-000000000002`
   ]);
 });
 
 for (const { extent, rai } of [{ extent: "ทั้งแปลง", rai: 3.4 }, { extent: "เกือบทั้งแปลง", rai: 3.2 }]) {
-test(`a change across ${rai} of 3.4 rai never points at one spot, and demo data offers no image retry`, async ({ page }) => {
+test(`a change across ${rai} of 3.4 rai never points at one spot`, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page, {
     inspectionResponse: [{
@@ -853,25 +649,14 @@ test(`a change across ${rai} of 3.4 rai never points at one spot, and demo data 
       geometry: { type: "MultiPolygon", coordinates: [fields[1].geometry.coordinates] }
     });
   });
-  await page.route(isObservationPreview, (route) =>
-    json(route, { error: { code: "demo_preview_unavailable", message: "synthetic" } }, 422));
   await page.goto(`/farms/${farm.id}`);
 
-  await expect(page.getByLabel("Field map").locator("[data-zone-pin]")).toContainText(`ไปดู${extent}`);
-  const card = page.getByLabel("สรุปพื้นที่ควรตรวจ");
-  await expect(card).toContainText(`พืชเขียวน้อยลงกว่าครั้งก่อน${extent} ประมาณ ${rai} ไร่`);
-  await card.getByRole("button", { name: "ดูภาพดาวเทียมสองวัน" }).click();
-  await expect(card).toContainText("ข้อมูลตัวอย่างนี้ไม่มีภาพสีจริง");
-  await expect(card.getByRole("button", { name: "ลองโหลดภาพอีกครั้ง" })).toHaveCount(0);
-  await expect(card).not.toContainText("Copernicus");
-
-  await page.getByRole("button", { name: /A02/ }).click();
   const verdict = page.getByLabel("สรุปแปลงนี้");
-  await expect(verdict.locator("[data-zone-state] strong")).toHaveText(extent);
-  for (const partial of ["บางส่วน", "กลางแปลง", "ตรงจุดนั้น"]) {
-    await expect(card).not.toContainText(partial);
-    await expect(verdict).not.toContainText(partial);
-  }
+  await expect(verdict.getByRole("heading", { name: `ไปดู${extent}`, exact: true })).toBeVisible();
+  await expect(verdict).toContainText(`ส่วนสีส้มเขียวน้อยลง ${extent}`);
+  for (const partial of ["บางส่วน", "กลางแปลง", "ด้าน"]) await expect(verdict).not.toContainText(partial);
+  await pick(page, "A01");
+  await expect(page.getByLabel("Field map").locator("[data-zone-pin]")).toContainText(`ไปดู${extent}`);
 });
 }
 
@@ -894,16 +679,17 @@ test("verdict copy states only what each non-actionable status establishes", asy
   });
   await page.goto(`/farms/${farm.id}`);
 
-  await page.getByRole("button", { name: /A02/ }).click();
+  await pick(page, "A02");
   const verdict = page.getByLabel("สรุปแปลงนี้");
   await expect(verdict).toHaveAttribute("data-attention", "insufficient");
   await expect(verdict.getByRole("heading", { name: "ยังบอกไม่ได้" })).toBeVisible();
-  for (const unsupported of ["พื้นที่", "ภาพถัดไป", "เมฆ", "ไปดูที่"]) await expect(verdict).not.toContainText(unsupported);
+  for (const unsupported of ["พื้นที่", "เมฆ", "ไปดู", "ปกติ"]) await expect(verdict).not.toContainText(unsupported);
 
-  await page.getByRole("button", { name: /A01/ }).click();
+  await pick(page, "A01");
   await expect(verdict).toHaveAttribute("data-attention", "awaiting");
-  await expect(verdict.getByRole("heading", { name: "ยังไม่มีผลวัด" })).toBeVisible();
-  for (const unsupported of ["ภาพครั้งถัดไป", "สองวัน", "ไปดูที่"]) await expect(verdict).not.toContainText(unsupported);
+  await expect(verdict.getByRole("heading", { name: "ยังบอกไม่ได้" })).toBeVisible();
+  await expect(verdict).toContainText("ยังไม่ได้วัดความเขียวของแปลงนี้");
+  for (const unsupported of ["ภาพเดียว", "สองวัน", "ไปดู", "ปกติ"]) await expect(verdict).not.toContainText(unsupported);
 });
 
 test("each field keeps its own zone state: one ready, one failed", async ({ page }) => {
@@ -936,13 +722,13 @@ test("each field keeps its own zone state: one ready, one failed", async ({ page
 
   const map = page.getByLabel("Field map");
   await expect(map).toHaveAttribute("data-change-zone-count", "1");
-  await page.getByRole("button", { name: /A01/ }).click();
+  await pick(page, "A01");
   const verdict = page.getByLabel("สรุปแปลงนี้");
-  await expect(verdict.locator("[data-zone-state]")).toHaveAttribute("data-zone-state", "error");
-  await expect(verdict).toContainText("ยังโหลดตำแหน่งจุดที่ลดลงไม่ได้");
-  await page.getByRole("button", { name: /A02/ }).click();
-  await expect(verdict.locator("[data-zone-state]")).toHaveAttribute("data-zone-state", "ready");
-  await expect(verdict.locator("[data-zone-state] strong")).toHaveText("ด้านตะวันออกของแปลง");
+  await expect(verdict.getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeVisible();
+  await expect(verdict).toContainText("ยังโหลดตำแหน่งในแปลงไม่ได้");
+  await pick(page, "A02");
+  await expect(verdict.getByRole("heading", { name: "ไปดูด้านตะวันออกของแปลง" })).toBeVisible();
+  await expect(verdict).not.toContainText("ยังโหลดตำแหน่ง");
 });
 
 test("a change result for another observation pair draws no zone", async ({ page }) => {
@@ -968,9 +754,9 @@ test("a change result for another observation pair draws no zone", async ({ page
   await expect(map).toHaveAttribute("data-priority-field-count", "1");
   await expect(map).toHaveAttribute("data-change-zone-count", "0");
   await expect(map.locator("[data-zone-pin]")).toHaveCount(0);
-  await page.getByRole("button", { name: /A02/ }).click();
-  await expect(page.getByLabel("สรุปแปลงนี้").locator("[data-zone-state]")).toHaveAttribute("data-zone-state", "missing");
-  await expect(page.getByLabel("สรุปแปลงนี้")).toContainText("ยังระบุตำแหน่งในแปลงไม่ได้");
+  await pick(page, "A02");
+  await expect(page.getByLabel("สรุปแปลงนี้").getByRole("heading", { name: "ควรไปดูแปลงนี้" })).toBeVisible();
+  await expect(page.getByLabel("สรุปแปลงนี้")).not.toContainText("สีส้ม");
 });
 
 test("inspection overview failure keeps farm geometry usable", async ({ page }) => {
@@ -978,10 +764,11 @@ test("inspection overview failure keeps farm geometry usable", async ({ page }) 
   await mockWorkspace(page, { inspectionError: true });
   await page.goto(`/farms/${farm.id}`);
   await expect(page.getByLabel("Field map")).toBeVisible();
-  await expect(page.getByText("โหลดสถานะพื้นที่ควรตรวจไม่สำเร็จ")).toBeVisible();
-  await page.getByRole("button", { name: /A02/ }).click();
+  await expect(page.getByText("ยังอ่านไม่ได้ว่าแปลงไหนควรไปดู")).toBeVisible();
+  await pick(page, "A02");
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
-  await expect(page.getByLabel("แนวโน้มล่าสุด")).toContainText("ยังอ่านหลักฐานรวมไม่ได้");
+  await expect(page.getByLabel("สรุปแปลงนี้")).toContainText("ยังโหลดผลไม่ได้");
+  await expect(page.getByLabel("สรุปแปลงนี้")).not.toContainText(/ยังไม่ต้องไป|ปกติ/);
 });
 
 test("terminal auth from inspection overview hides protected farm geometry", async ({ page }) => {
@@ -1022,14 +809,15 @@ test("seeded demo satellite evidence is labelled synthetic and hides live-provid
   });
 
   await page.goto(`/farms/${farm.id}`);
-  await page.getByRole("button", { name: /A02/ }).click();
+  await pick(page, "A02");
 
   const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
-  // Demo evidence opens the details by itself so the demo label is never folded away.
-  await expect(inspector.locator("details[data-more-details]")).toHaveJSProperty("open", true);
-  await expect(inspector.getByText("ข้อมูลจำลอง · ไม่ใช่ภาพจริง")).toBeVisible();
+  // The demo label is never folded away.
+  await expect(inspector.locator("details[data-more-details]")).toHaveJSProperty("open", false);
+  await expect(inspector.getByText("ข้อมูลจำลอง ไม่ใช่ภาพจริง", { exact: true })).toBeVisible();
+  await openFieldDetails(page);
   await expect(inspector.getByText("ถ่ายโดย")).toHaveCount(0);
-  await expect(inspector.getByRole("button", { name: "ตรวจสอบภาพดาวเทียมล่าสุด" })).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: "หาภาพล่าสุด" })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูสรุป NDVI" })).toHaveCount(0);
   expect(providerRequests).toEqual([]);
@@ -1047,7 +835,7 @@ test("farm workspace keeps geometry visible when imagery data is unavailable", a
     }
   });
   await page.goto(`/farms/${farm.id}`);
-  await page.getByRole("button", { name: /A02/ }).click();
+  await pick(page, "A02");
   await openFieldDetails(page);
   await expect(page.getByText("ข้อมูลยังไม่เพียงพอ")).toBeVisible();
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-id", fields[1].id);
@@ -1060,7 +848,7 @@ test("empty farm keeps the map and one manager action", async ({ page }) => {
   await page.goto(`/farms/${farm.id}`);
   await expect(page.getByLabel("Field map")).toBeVisible();
   await expect(page.getByText("ยังไม่มีแปลงในพื้นที่นี้")).toBeVisible();
-  await expect(page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "+ เพิ่มแปลงแรก", exact: true })).toHaveCount(1);
   await captureVisual(page, "workspace-empty");
 });
 
@@ -1070,9 +858,10 @@ test("mobile farm keeps the map dominant and opens selected details as a bottom 
   await page.goto(`/farms/${farm.id}`);
 
   await expect(page.getByLabel("Field map")).toBeVisible();
-  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toHaveCount(0);
-
-  await page.getByRole("button", { name: /A02/ }).click();
+  // One line on top, the map, and the answer: the list stays folded until asked for.
+  await expect(page.getByLabel("แปลงที่บันทึกไว้")).toBeHidden();
+  await pick(page, "A02");
+  await expect(page.getByLabel("แปลงที่บันทึกไว้")).toBeHidden();
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "selected");
   const geometry = await page.evaluate(() => {
     const map = document.querySelector<HTMLElement>("[aria-label='แผนที่แปลง']");
@@ -1096,53 +885,37 @@ test("mobile farm keeps the map dominant and opens selected details as a bottom 
   expect(geometry?.position).toBe("fixed");
   expect(geometry?.inspectorBottom).toBeLessThanOrEqual(845);
   expect(geometry?.inspectorHeight).toBeLessThanOrEqual(500);
-  await expect(page.getByRole("button", { name: "ปิดรายละเอียดแปลง" })).toBeVisible();
   const map = page.getByLabel("Field map");
   // Phones pinch to zoom: no map buttons, and the required credits sit in the panel, not on the map.
   await expect(map.getByRole("button")).toHaveCount(0);
   await expect(map.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
   await expectShortCreditVisible(page);
-  await page.getByRole("button", { name: "ปิดรายละเอียดแปลง" }).click();
+  await page.locator('button[aria-controls="field-list"]').click();
+  // The open list takes the screen; the answer comes back when it folds.
+  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeHidden();
+  await page.getByText("ตัวเลือกพื้นที่").click();
   await page.getByText("ที่มาของภาพแผนที่").click();
   await expect(page.getByLabel("แปลงทั้งหมด", { exact: true }).getByText("Fixture map contributors")).toBeVisible();
 });
 
-test("typing in mobile field search keeps the input in view and clears a filtered-out selection", async ({ page }) => {
+test("typing in the phone's field search keeps the input and its focus in view", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockWorkspace(page);
+  await mockWorkspace(page, { fieldsResponse: manyFields, inspectionResponse: [] });
   await page.goto(`/farms/${farm.id}`);
-  await page.getByRole("button", { name: /A02/ }).click();
-  const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
-  await expect(inspector).toContainText("A02");
-  // selectField scrolls the map to the top in a requestAnimationFrame; let that settle before measuring the search input.
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-
+  await page.locator('button[aria-controls="field-list"]').click();
   const search = page.getByPlaceholder("ค้นหาแปลง...");
+  // Below 16px, phones zoom the page on focus.
   expect(await search.evaluate((input) => parseFloat(getComputedStyle(input).fontSize))).toBeGreaterThanOrEqual(16);
-  await search.evaluate((input) => {
-    input.scrollIntoView({ block: "start" });
-    input.focus({ preventScroll: true });
-  });
-  const searchTop = () => search.evaluate((input) => input.getBoundingClientRect().top);
-  const originalTop = await searchTop();
-  await search.pressSequentially("A");
-  await expect(page.getByRole("button", { name: /A02/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(inspector).toBeHidden();
-  await expect(search).toBeFocused();
-  expect(Math.abs(await searchTop() - originalTop)).toBeLessThan(2);
-
-  await page.getByRole("button", { name: /A01/ }).click();
-  await expect(inspector).toBeVisible();
-  await expect(inspector).toContainText("A01");
-  // selectField scrolls the map to the top in a requestAnimationFrame; let that settle before focusing.
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await expect(search).toHaveValue("A");
   await search.focus();
-  await search.pressSequentially("02");
-  await expect(inspector).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /A02/ })).toBeVisible();
+  const top = () => search.evaluate((input) => input.getBoundingClientRect().top);
+  const before = await top();
+  await search.pressSequentially("A05");
+  await expect(page.getByLabel("แปลงที่บันทึกไว้").getByRole("listitem")).toHaveCount(1);
   await expect(search).toBeFocused();
   await expect(search).toBeInViewport();
+  expect(Math.abs(await top() - before)).toBeLessThan(2);
+  await pick(page, "A05");
+  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
 });
 
 async function scanMapPixels(
@@ -1203,7 +976,7 @@ test("landscape mobile keeps the selected polygon visible above the bottom inspe
   await mockWorkspace(page);
   await page.goto(`/farms/${farm.id}`);
 
-  await page.getByRole("button", { name: /A02/ }).click();
+  await pick(page, "A02");
   const map = page.getByLabel("Field map");
   const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
   await expect(map).toHaveAttribute("data-map-fit-mode", "selected");
@@ -1235,17 +1008,20 @@ for (const width of [820, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 800 });
     await mockWorkspaceWithMapCredits(page);
     await page.goto(`/farms/${farm.id}`);
-    await page.getByRole("button", { name: /A02/ }).click();
+    await pick(page, "A02");
     const map = page.getByLabel("Field map");
     await expect(map).toHaveAttribute("data-map-synced-field-id", fields[1].id);
     const canvas = map.locator("canvas");
     const rail = page.getByLabel("แปลงทั้งหมด", { exact: true });
     const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
-    await expect(rail).toBeVisible({ visible: width > 960 });
+    // At 960px and below the list folds into one line over the map instead of standing beside it.
+    const beside = width > 960;
+    await expect(rail.locator('button[aria-controls="field-list"]')).toBeVisible({ visible: !beside });
     const mapBox = await canvas.boundingBox();
     const inspectorBox = await inspector.boundingBox();
-    const railBox = await rail.boundingBox();
+    const railBox = beside ? await rail.boundingBox() : null;
     if (!mapBox || !inspectorBox) throw new Error("Map and inspector must be measurable");
+    if (!beside) expect((await rail.boundingBox())!.height).toBeLessThan(70);
     for (const panel of railBox ? [rail, inspector] : [inspector]) {
       const hasMapBehind = await panel.evaluate((element) => {
         const box = element.getBoundingClientRect();
@@ -1294,7 +1070,7 @@ test("reduced transparency gives the floating farm panels an opaque surface", as
   });
   await mockWorkspace(page);
   await page.goto(`/farms/${farm.id}`);
-  await page.getByRole("button", { name: /A02/ }).click();
+  await pick(page, "A02");
   await expect(page.getByRole("checkbox", { name: "ใช้พื้นทึบ" })).toHaveCount(0);
   for (const panel of [page.getByLabel("แปลงทั้งหมด", { exact: true }), page.getByLabel("รายละเอียดแปลงที่เลือก")]) {
     await expect(panel).toHaveCSS("backdrop-filter", "none");
@@ -1317,20 +1093,24 @@ test("map selection opens the inspector and scrolls the matching field row", asy
   await mockWorkspace(page);
   await page.goto(`/farms/${farm.id}`);
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true");
-  await page.getByRole("button", { name: "ปิดรายละเอียดแปลง" }).click();
-  await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-fit-mode", "overview");
+  await page.getByRole("button", { name: "ปรับมุมมองให้เห็นแปลงทั้งหมด" }).click();
   const canvas = page.locator(".maplibregl-canvas");
   const mapBox = await canvas.boundingBox();
   const railBox = await page.getByLabel("แปลงทั้งหมด", { exact: true }).boundingBox();
   if (!mapBox || !railBox) throw new Error("Map and field list must be measurable");
-  // A02 occupies the eastern part of the two-field overview.
+  const panelBox = await page.getByLabel("รายละเอียดแปลงที่เลือก").boundingBox();
+  // A02 occupies the eastern part of the two-field overview, between the two panels.
   const left = railBox.x + railBox.width;
-  const x = left + (mapBox.x + mapBox.width - left) * 0.75;
+  const x = left + (panelBox!.x - left) * 0.7;
   const y = mapBox.y + mapBox.height / 2;
-  await page.mouse.move(x, y);
-  await expect(canvas).toHaveCSS("cursor", "pointer");
+  // The map is still gliding to the overview, so keep pointing until A02 is under the pointer.
+  await expect(async () => {
+    await page.mouse.move(x, y);
+    await page.mouse.move(x + 1, y);
+    await expect(canvas).toHaveCSS("cursor", "pointer", { timeout: 200 });
+  }).toPass();
   await page.mouse.click(x, y);
-  await expect(page.getByRole("button", { name: /A02/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(fieldRow(page, "A02")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as typeof window & { __agriScrolledField?: string }).__agriScrolledField)).toContain("A02");
 });
@@ -1359,7 +1139,7 @@ test("same-route farm switching clears the previous selection before new fields 
     return route.fallback();
   });
   await page.goto(`/farms/${farm.id}`);
-  await page.getByRole("button", { name: /A02/ }).click();
+  await pick(page, "A02");
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toContainText("A02");
 
   await page.evaluate((next) => {
@@ -1376,8 +1156,8 @@ test("same-route farm switching clears the previous selection before new fields 
   } finally {
     releaseNextFields?.();
   }
-  await expect(page.getByRole("button", { name: /B01/ })).toBeVisible();
-  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toHaveCount(0);
+  await expect(fieldRow(page, "B01")).toBeVisible();
+  await expect(page.getByLabel("รายละเอียดแปลงที่เลือก").getByRole("heading", { level: 2 })).toHaveText("B01");
 });
 
 test("terminal auth from farm imagery hides protected farm geometry", async ({ page }) => {
@@ -1406,7 +1186,7 @@ test("map lifecycle keeps the latest selection and exposes style failure without
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page, { styleDelayMs: 250 });
   await page.goto(`/farms/${farm.id}`);
-  await page.getByRole("button", { name: /A02/ }).click();
+  await pick(page, "A02");
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-selected-field-id", fields[1].id);
   await expect(page.getByText("กำลังโหลดแผนที่...")).toHaveCount(0);
 
@@ -1450,7 +1230,7 @@ test("real cached Sentinel-2 demo is labelled real and hides live-provider actio
   });
 
   await page.goto(`/farms/${farm.id}`);
-  await page.getByRole("button", { name: /A02/ }).click();
+  await pick(page, "A02");
 
   const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
   await openFieldDetails(page);
@@ -1459,7 +1239,7 @@ test("real cached Sentinel-2 demo is labelled real and hides live-provider actio
   await expect(facts).toContainText("ภาพจริงที่เก็บไว้เป็นตัวอย่าง ไม่ใช่ภาพวันนี้");
   // Farmers read this panel: no system words.
   await expect(inspector).not.toContainText(/cache|CDSE|flow|API|เซิร์ฟเวอร์/);
-  await expect(inspector.getByRole("button", { name: "ตรวจสอบภาพดาวเทียมล่าสุด" })).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: "หาภาพล่าสุด" })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูสรุป NDVI" })).toHaveCount(0);
   await expect(inspector).toContainText("ไม่ใช่แนวเขตที่ดินตามโฉนด");

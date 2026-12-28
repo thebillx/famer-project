@@ -81,15 +81,15 @@ test("[api-backed] browser analysis reaches real FastAPI and disposable PostGIS 
   expect(setup.acquiredAt).toContain("2026-07-30");
 
   await page.goto(`/fields/${setup.fieldId}`);
-  await expect(page.getByRole("heading", { level: 1, name: "แปลง API-backed Field" })).toBeVisible();
-  await expect(page.getByText("0.44", { exact: true })).toBeVisible();
-  // One image: acquired, eligible and measured collapse into a single date.
-  await expect(page.locator("small", { hasText: /^ภาพล่าสุด/ })).toContainText("30 ก.ค.");
-  await expect(page.getByText("วัดสำเร็จและบันทึกแล้ว")).toBeVisible();
-
-  await page.getByRole("button", { name: "NDVI", exact: true }).click();
-  const map = page.locator(`[role="img"][data-field-id="${setup.fieldId}"]`);
-  await expect(map).toHaveAttribute("data-image-ready", "true");
+  const panel = page.getByLabel("รายละเอียดแปลงที่เลือก");
+  await expect(panel.getByRole("heading", { level: 2, name: "API-backed Field" })).toBeVisible();
+  await panel.getByText("ดูภาพย้อนหลังและตัวเลข", { exact: true }).click();
+  const date = panel.getByRole("group", { name: "เลือกวันที่ของภาพ" }).getByRole("button");
+  await expect(date).toHaveText(/30 ก\.ค\..*ยังไม่ได้วัด/);
+  await panel.getByRole("button", { name: "วัดความเขียวของภาพนี้" }).click();
+  await expect(panel.locator("dl > div").filter({ hasText: "ค่าความเขียว" }).locator("dd")).toHaveText("0.44");
+  await expect(date).toHaveText(/30 ก\.ค\..*วัดแล้ว/);
+  await expect(panel.getByRole("figure", { name: /30 ก\.ค\./ }).locator("image")).toHaveCount(1);
 
   const persisted = await page.evaluate(async ({ apiBase, fieldId, expectedVersion }) => {
     async function json<T>(path: string): Promise<T> {

@@ -358,7 +358,8 @@ test("farms announces loading before the delayed collection resolves", async ({ 
   }
 
   await expect(loadingStatus).toHaveCount(0);
-  await expect(page.getByRole("link", { name: farm.name })).toBeVisible();
+  // With an area to show, the entry page goes straight to it.
+  await expect(page).toHaveURL(new RegExp(`/farms/${farm.id}$`));
 });
 
 test("authenticated shell is Thai-first with one primary nav and a working skip target", async ({ page }) => {
@@ -382,20 +383,16 @@ test("authenticated shell is Thai-first with one primary nav and a working skip 
 test("reduced motion removes non-essential app transforms and transitions", async ({ browser }) => {
   const context = await browser.newContext({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
-  await mockWorkspace(page);
-  // Later routes win: one visible farm with no fields yet.
-  await page.route("http://localhost:8000/api/v1/farms", (route) => json(route, [farm]));
-  await page.route(`http://localhost:8000/api/v1/farms/${farm.id}/inspection-overview`, (route) => json(route, []));
+  await mockWorkspace(page, "organization_owner");
   await page.goto("/farms");
-  const card = page.getByRole("list", { name: "รายการแปลง" }).getByRole("link", { name: new RegExp(`^เปิดดูแปลง ${farm.name}`) });
-  await card.hover();
-
-  const cardMotion = await card.evaluate((element) => {
+  const action = page.getByRole("link", { name: "เพิ่มแปลงแรก" });
+  await action.hover();
+  const motion = await action.evaluate((element) => {
     const style = getComputedStyle(element);
     return { duration: style.transitionDuration, transform: style.transform };
   });
-  expect(cardMotion.duration.split(",").every((value) => Number.parseFloat(value) <= 0.00001)).toBe(true);
-  expect(cardMotion.transform).toBe("none");
+  expect(motion.duration.split(",").every((value) => Number.parseFloat(value) <= 0.00001)).toBe(true);
+  expect(motion.transform).toBe("none");
   await context.close();
 });
 
@@ -424,15 +421,14 @@ test("farm smoke routes retain active navigation and loading, permission, and er
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/farms");
   await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
-  await expect(page.getByRole("link", { name: "สร้างแปลง" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /เพิ่มแปลง/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "แปลง", exact: true })).toHaveAttribute("aria-current", "page");
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/farms/${farm.id}`);
   await expect(page.locator("main#main-content")).toHaveCount(1);
-  const farmsSection = page.getByRole("link", { name: "แปลง", exact: true });
-  await expect(farmsSection).toHaveAttribute("href", "/farms");
-  await expect(farmsSection).toHaveAttribute("aria-current", "location");
+  // This is where that link leads, so the page does not repeat it.
+  await expect(page.getByRole("navigation")).toHaveCount(0);
   await expect(page.getByText("ยังไม่มีขอบเขตแปลงที่บันทึกไว้")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
@@ -492,8 +488,7 @@ test("field and satellite failures remain errors rather than empty states", asyn
   });
 
   await page.reload();
-  await page.getByRole("button", { name: /Review Field/ }).click();
-  await page.getByText("ดูรายละเอียดเพิ่ม").click();
+  await page.getByText("ดูภาพย้อนหลังและตัวเลข", { exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "ยังไม่สามารถตรวจสอบข้อมูลดาวเทียมได้ กรุณาลองใหม่ภายหลัง" })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Satellite unavailable")).toHaveCount(0);
   await expect(page.getByText("ยังไม่มีการตรวจสอบภาพดาวเทียมล่าสุด")).toHaveCount(0);

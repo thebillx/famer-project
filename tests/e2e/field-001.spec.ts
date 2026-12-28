@@ -20,13 +20,25 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
-  await page.getByRole("link", { name: "สร้างแปลงแรก", exact: true }).click();
+  await page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true }).click();
+  await expect(page).toHaveURL(/\/farms\/new$/);
+  await page.getByLabel("ชื่อแปลง").fill("แปลง 1");
   await page.getByLabel("ชื่อพื้นที่").fill("North Farm");
   await page.getByLabel("จังหวัด").fill("Chiang Mai");
-  await page.getByRole("button", { name: "บันทึกและวาดแปลง" }).click();
-  await expect(page).toHaveURL(/\/farms\/[^/]+\/fields\/new/);
-  const farmId = new URL(page.url()).pathname.split("/")[2];
-  expect(farmId).toBeTruthy();
+  // Nothing is created until the person saves, so the server's own limits are checked on a separate area.
+  const farmId = await page.evaluate(async () => {
+    const csrfToken = document.cookie.split("; ").find((entry) => entry.startsWith("agriscope_csrf="))?.split("=")[1];
+    const organizations = await (await fetch("http://localhost:8000/api/v1/organizations", { credentials: "include" })).json();
+    const farms = await (await fetch("http://localhost:8000/api/v1/farms", { credentials: "include" })).json();
+    if (farms.length) throw new Error("the add page created an area before saving");
+    const created = await fetch("http://localhost:8000/api/v1/farms", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrfToken ?? "") },
+      body: JSON.stringify({ organization_id: organizations[0].id, name: "Bounds check", province: null })
+    });
+    return (await created.json()).id as string;
+  });
   const bypassResult = await page.evaluate(async (currentFarmId) => {
     const csrfToken = document.cookie
       .split("; ")
@@ -61,7 +73,6 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   expect(bypassResult).toEqual({ status: 422, errorCode: "invalid_geometry", fieldCount: 0 });
 
   await expect(page.getByRole("heading", { level: 1, name: "เพิ่มแปลง", exact: true })).toBeVisible();
-  await expect(page.getByText("อยู่ใน North Farm", { exact: true })).toBeVisible();
   const map = page.locator(".maplibregl-canvas");
   const mapContainer = page.getByLabel("Field map");
   const mapSurface = page.locator("[data-entry-mode]");
@@ -183,7 +194,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await expect(numberedMarkers).toHaveCount(4);
   const saved = page.waitForResponse((response) =>
     response.request().method() === "POST" &&
-    new URL(response.url()).pathname === `/api/v1/farms/${farmId}/fields`
+    /^\/api\/v1\/farms\/[^/]+\/fields$/.test(new URL(response.url()).pathname)
   );
   await page.getByRole("button", { name: "บันทึกแปลง" }).click();
   const response = await saved;
@@ -205,34 +216,27 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
 
   const fieldRow = page.getByRole("list", { name: "แปลงที่บันทึกไว้" }).getByRole("button", { name: /^แปลง 1/ });
   const inspector = page.getByLabel("รายละเอียดแปลงที่เลือก");
-  const area = inspector.locator("dl > div").filter({ has: page.getByText("ขนาดแปลง", { exact: true }) }).locator("dd");
-  await fieldRow.click();
-  await inspector.getByText("ดูรายละเอียดเพิ่ม").click();
-  await expect(area).toHaveText(`${area_rai} ไร่ ${area_sqm} ตร.ม.`);
-  await page.getByRole("button", { name: "ตรวจสอบภาพดาวเทียมล่าสุด" }).click();
+  await expect(page).toHaveURL(/\/farms\/[^/]+\?field=/);
+  await expect(page.getByRole("heading", { level: 1, name: "North Farm" })).toBeVisible();
+  await expect(fieldRow).toHaveAttribute("aria-pressed", "true");
+  await inspector.getByText("ดูภาพย้อนหลังและตัวเลข", { exact: true }).click();
+  await page.getByRole("button", { name: "หาภาพล่าสุด" }).click();
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
   await expect(page.getByText("ดาวเทียม Sentinel-2", { exact: true })).toBeVisible();
   await expect(page.getByText("12.4%")).toBeVisible();
   await expect(page.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   expect(ndviRequests).toBe(0);
-  await page.getByRole("button", { name: "ดูสรุป NDVI" }).click();
-  const ndviSummary = page.getByRole("region", { name: "สรุป NDVI ของแปลง" });
-  await expect(ndviSummary).toContainText("0.440");
-  await expect(ndviSummary).toContainText("85.0%");
-  await expect(ndviSummary).toContainText("agriscope-ndvi-summary-v1");
-  await expect(ndviSummary).toContainText("ไม่ใช่การวินิจฉัย");
-  expect(ndviRequests).toBe(1);
-  await page.getByText("รหัสภาพต้นทาง").click();
-  await expect(page.getByText("S2A_MSIL2A_20260730T034541_E2E")).toBeVisible();
+  // The found image joins the list of dates, and is measured only when the person asks.
+  const found = inspector.getByRole("group", { name: "เลือกวันที่ของภาพ" }).getByRole("button");
+  await expect(found).toHaveText(/30 ก\.ค\..*ยังไม่ได้วัด/);
   await page.reload();
-  await fieldRow.click();
-  await inspector.getByText("ดูรายละเอียดเพิ่ม").click();
-  await expect(area).toHaveText(`${area_rai} ไร่ ${area_sqm} ตร.ม.`);
+  await expect(fieldRow).toHaveAttribute("aria-pressed", "true");
+  await inspector.getByText("ดูภาพย้อนหลังและตัวเลข", { exact: true }).click();
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
   await expect(page.getByText("ดาวเทียม Sentinel-2", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "สรุป NDVI ของแปลง" })).toHaveCount(0);
-  expect(ndviRequests).toBe(1);
+  await expect(found).toHaveText(/ยังไม่ได้วัด/);
+  expect(ndviRequests).toBe(0);
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
 });
 
@@ -249,11 +253,9 @@ test("field draft stays recoverable when the base map is unavailable", async ({ 
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
-  await page.getByRole("link", { name: "สร้างแปลงแรก", exact: true }).click();
+  await page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true }).click();
+  await page.getByLabel("ชื่อแปลง").fill("แปลงสำรอง");
   await page.getByLabel("ชื่อพื้นที่").fill("Fallback Farm");
-  await page.getByLabel("จังหวัด").fill("เชียงใหม่");
-  await page.getByRole("button", { name: "บันทึกและวาดแปลง" }).click();
-  await expect(page).toHaveURL(/\/farms\/[^/]+\/fields\/new/);
 
   const mapContainer = page.getByLabel("Field map");
   await expect(mapContainer).toHaveAttribute("data-map-status", "error");
@@ -311,12 +313,8 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
-  await page.getByRole("link", { name: "สร้างแปลงแรก", exact: true }).click();
+  await page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true }).click();
   await page.getByLabel("ชื่อพื้นที่").fill("Mobile Farm");
-  await page.getByLabel("จังหวัด").fill("เชียงใหม่");
-  await page.getByRole("button", { name: "บันทึกและวาดแปลง" }).click();
-  await expect(page).toHaveURL(/\/farms\/[^/]+\/fields\/new/);
-
   await page.getByLabel("ชื่อแปลง").fill("แปลงแผนที่");
   await expect(page.getByRole("button", { name: /วาดบนแผนที่/ })).toHaveAttribute("aria-pressed", "true");
 
@@ -337,14 +335,15 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
   }
 
   await expect(mapContainer).toHaveAttribute("data-vertex-count", "4");
-  await expect(page.getByText("พร้อมบันทึกแปลง", { exact: true })).toBeVisible();
+  await expect(page.getByText("พร้อมบันทึก", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeEnabled();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
 
   await page.getByRole("button", { name: "บันทึกแปลง" }).click();
-  await expect(page.getByRole("button", { name: /^แปลงแผนที่/ })).toBeVisible();
+  const opened = page.getByLabel("รายละเอียดแปลงที่เลือก").getByRole("heading", { level: 2, name: "แปลงแผนที่" });
+  await expect(opened).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("button", { name: /^แปลงแผนที่/ })).toBeVisible();
+  await expect(opened).toBeVisible();
 });

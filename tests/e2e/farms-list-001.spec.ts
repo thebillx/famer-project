@@ -86,6 +86,12 @@ async function mockWorkspace(page: Page, options: WorkspaceMock = {}) {
         status: options.memberStatus ?? "active"
       }]);
     }
+    if (/^\/api\/v1\/farms\/[^/]+\/fields$/.test(path)) return json(route, []);
+    const one = path.match(/^\/api\/v1\/farms\/([^/]+)$/);
+    if (one) {
+      const found = (Array.isArray(options.farmResponse) ? options.farmResponse as typeof farms : farms).find((farm) => farm.id === one[1]);
+      return found ? json(route, found) : json(route, { error: { code: "not_found", message: "Not found" } }, 404);
+    }
     if (path === "/api/v1/farms") {
       await options.delayFarms;
       return json(
@@ -107,126 +113,122 @@ async function mockWorkspace(page: Page, options: WorkspaceMock = {}) {
   return counts;
 }
 
-test("manager sees truthful Thai farm data in response order without fabricated content", async ({ page, baseURL }) => {
+test("the entry page opens the area with the most fields to visit", async ({ page, baseURL }) => {
   const externalRequests: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
-    if (![new URL(baseURL ?? "http://localhost:3000").origin, "http://localhost:8000"].includes(url.origin)) {
+    if (![new URL(baseURL ?? "http://localhost:3000").origin, "http://localhost:8000"].includes(url.origin) && !/openfreemap/.test(url.host)) {
       externalRequests.push(request.url());
     }
   });
-  const counts = await mockWorkspace(page);
-
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route("https://tiles.openfreemap.org/**", (route) => json(route, { version: 8, sources: {}, layers: [] }));
+  let release: (() => void) | undefined;
+  const delayOverview = new Promise<void>((resolve) => { release = resolve; });
+  await mockWorkspace(page, {
+    delayOverview,
+    overviews: {
+      [farms[0].id]: [overviewItem("f1", "MEASURED", "2026-08-22T03:50:00Z")],
+      [farms[1].id]: [overviewItem("f2", "NEEDS_INSPECTION", "2026-08-22T03:50:00Z")]
+    }
+  });
   await page.goto("/farms");
-
-  await expect(page.getByRole("heading", { level: 1, name: "แปลงของคุณ" })).toBeVisible();
-  await expect(page.getByText("2 พื้นที่", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "เพิ่มแปลง", exact: true })).toHaveAttribute("href", `/farms/${farms[0].id}/fields/new`);
-  await expect(page.getByRole("link", { name: /^สร้างแปลงใหม่/ })).toHaveAttribute("href", "/farms/new");
-  const cards = page.getByRole("list", { name: "รายการแปลง" });
-  await expect(cards).toBeVisible();
-  const cardNames = await cards.locator("h3").allTextContents();
-  expect(cardNames).toEqual(farms.map((farm) => farm.name));
-  await expect(cards.getByText("ยังไม่ได้ระบุ")).toBeVisible();
-  await expect(cards.getByText(organizations[0].name)).toBeVisible();
-  await expect(cards.getByText("ยังไม่พบชื่อองค์กร")).toBeVisible();
-  await expect(cards.locator("img")).toHaveCount(0);
-  await expect(cards.getByRole("link", { name: `เปิดดูแปลง ${farms[0].name}` })).toHaveAttribute("href", `/farms/${farms[0].id}`);
-  await expect(cards.getByRole("link", { name: `เปิดดูแปลง ${farms[1].name}` })).toHaveAttribute("href", `/farms/${farms[1].id}`);
-
-  expect(counts.get("/api/v1/auth/me")).toBe(1);
-  expect(counts.get("/api/v1/organizations")).toBe(1);
-  expect(counts.get("/api/v1/farms")).toBe(1);
-  expect([...counts.keys()].filter((path) => path.endsWith("/members"))).toHaveLength(2);
+  // It waits for every area's saved answer rather than guessing.
+  await expect(page.getByRole("status").filter({ hasText: "กำลังเปิดแปลงของคุณ…" })).toBeVisible();
+  await expect(page).toHaveURL(/\/farms$/);
+  release?.();
+  await expect(page).toHaveURL(new RegExp(`/farms/${farms[1].id}$`));
+  // A name is text, whatever it contains.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(farms[1].name);
+  await expect(page.locator("main img")).toHaveCount(0);
   expect(externalRequests).toEqual([]);
 });
 
-test("responsive collection keeps one visible card list with minimum-size open actions", async ({ page }) => {
-  await mockWorkspace(page, { role: "viewer" });
-  await page.setViewportSize({ width: 390, height: 844 });
+test("with nothing to visit the first area opens, and other areas keep their own status", async ({ page }) => {
+  const third = { ...farms[0], id: "30000000-0000-0000-0000-000000000003", name: "ไร่ดอยสะเก็ด" };
+  const fourth = { ...farms[0], id: "30000000-0000-0000-0000-000000000004", name: "สวนสันกำแพง" };
+  await mockWorkspace(page, {
+    farmResponse: [farms[0], farms[1], third, fourth],
+    overviews: {
+      [farms[0].id]: [overviewItem("f1", "MEASURED", "2026-08-22T03:50:00Z")],
+      [farms[1].id]: [overviewItem("f2", "MEASURED", "2026-08-22T03:50:00Z"), overviewItem("f3", "NOT_ASSESSABLE", "2026-08-22T03:50:00Z")],
+      [third.id]: "error"
+    }
+  });
   await page.goto("/farms");
-
-  const cards = page.getByRole("list", { name: "รายการแปลง" });
-  await expect(cards).toBeVisible();
-  await expect(cards.getByRole("listitem")).toHaveCount(2);
-  await expect(page.getByText("สิทธิ์สำหรับการดูข้อมูล")).toBeVisible();
-  await expect(page.getByRole("link", { name: "สร้างแปลง" })).toHaveCount(0);
-  await expect(page.getByText("เพิ่มแปลง", { exact: true })).toHaveCount(0);
-  for (const action of await cards.getByRole("link").all()) {
-    const size = await action.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return { width: rect.width, height: rect.height };
-    });
-    expect(size.width).toBeGreaterThanOrEqual(44);
-    expect(size.height).toBeGreaterThanOrEqual(44);
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-
-  await page.setViewportSize({ width: 768, height: 1024 });
-  await expect(cards).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await expect(cards).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await expect(page).toHaveURL(new RegExp(`/farms/${farms[0].id}$`));
+  await page.getByText("เปลี่ยนหรือแก้ไขพื้นที่").click();
+  const others = page.getByRole("list", { name: "พื้นที่อื่น" }).getByRole("listitem");
+  // An unknown field, a failed read and an empty area never read as fine.
+  await expect(others.locator("small")).toHaveText(["ยังบอกไม่ได้ 1 จาก 2 แปลง", "ยังอ่านผลไม่ได้", "ยังไม่มีแปลง"]);
+  await others.nth(1).getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`/farms/${third.id}$`));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(third.name);
 });
 
-test("initial farm loading withholds every create action", async ({ page }) => {
-  let releaseFarms: (() => void) | undefined;
-  const farmsReleased = new Promise<void>((resolve) => {
-    releaseFarms = resolve;
+test("another area with fields to visit is said without opening the menu", async ({ page }) => {
+  await mockWorkspace(page, {
+    overviews: { [farms[1].id]: [overviewItem("f1", "NEEDS_INSPECTION", "2026-08-22T03:50:00Z"), overviewItem("f2", "MEASURED", "2026-08-22T03:50:00Z")] }
   });
-  await mockWorkspace(page, { delayFarms: farmsReleased });
-  await page.goto("/farms");
+  await page.goto(`/farms/${farms[0].id}`);
+  await expect(page.getByRole("link", { name: /ควรไปดู 1 จาก 2 แปลง/ })).toHaveAttribute("href", `/farms/${farms[1].id}`);
+});
 
+test("an area that cannot be read still opens instead of holding the entry page", async ({ page }) => {
+  await mockWorkspace(page, { overviews: { [farms[0].id]: "error", [farms[1].id]: "error" } });
+  await page.goto("/farms");
+  await expect(page).toHaveURL(new RegExp(`/farms/${farms[0].id}$`));
+});
+
+test("the add page keeps the asked-for area, offers only areas the account manages, and can start a new one", async ({ page }) => {
+  await mockWorkspace(page);
+  await page.goto(`/farms/new?farm=${farms[0].id}`);
+  const area = page.getByLabel("อยู่ในพื้นที่ไหน");
+  await expect(area).toHaveValue(farms[0].id);
+  // farms[1] belongs to an organization this account is not in.
+  await expect(area.locator("option")).toHaveText([farms[0].name, "+ พื้นที่ใหม่"]);
+  await expect(page.getByLabel("ชื่อพื้นที่")).toHaveCount(0);
+  await area.selectOption({ label: "+ พื้นที่ใหม่" });
+  await expect(page.getByLabel("ชื่อพื้นที่")).toBeVisible();
+  await expect(page.getByLabel("องค์กร")).toBeVisible();
+  await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeDisabled();
+});
+
+for (const [name, options, text] of [
+  ["a viewer", { role: "viewer" }, "บัญชีนี้มีสิทธิ์ดูข้อมูลเท่านั้น"],
+  ["an unknown role", { role: "future_admin" }, "บัญชีนี้มีสิทธิ์ดูข้อมูลเท่านั้น"],
+  ["a failed role check", { membershipFailure: true }, "ยังเปิดหน้าเพิ่มแปลงไม่ได้"]
+] as const) {
+  test(`the add page stays closed for ${name}`, async ({ page }) => {
+    await mockWorkspace(page, options);
+    await page.goto("/farms/new");
+    await expect(page.getByText(text)).toBeVisible();
+    await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toHaveCount(0);
+  });
+}
+
+test("initial loading withholds the add action, and a failed role check keeps it closed", async ({ page }) => {
+  let release: (() => void) | undefined;
+  const delayFarms = new Promise<void>((resolve) => { release = resolve; });
+  await mockWorkspace(page, { delayFarms, farmResponse: [], membershipFailure: true });
+  await page.goto("/farms");
   await expect(page.getByRole("status").filter({ hasText: "กำลังโหลดรายการแปลง…" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "เพิ่มแปลง", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "สร้างแปลงแรก", exact: true })).toHaveCount(0);
-
-  releaseFarms?.();
-  await expect(page.getByRole("link", { name: "เพิ่มแปลง", exact: true })).toBeVisible();
-});
-
-test("farm data stays readable while permission is pending and create stays hidden", async ({ page }) => {
-  let releaseMembership: (() => void) | undefined;
-  const membershipReleased = new Promise<void>((resolve) => {
-    releaseMembership = resolve;
-  });
-  await mockWorkspace(page, { delayMembership: membershipReleased });
-  await page.goto("/farms");
-
-  await expect(page.getByText(farms[0].name).first()).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "กำลังตรวจสอบสิทธิ์การสร้างแปลง…" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "สร้างแปลง" })).toHaveCount(0);
-  await expect(page.getByText("เพิ่มแปลง", { exact: true })).toHaveCount(0);
-  releaseMembership?.();
-  await expect(page.getByRole("link", { name: "เพิ่มแปลง", exact: true })).toBeVisible();
-});
-
-test("permission failure keeps farms readable and fails closed", async ({ page }) => {
-  await mockWorkspace(page, { membershipFailure: true });
-  await page.goto("/farms");
-
-  await expect(page.getByText(farms[0].name).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /เพิ่มแปลง/ })).toHaveCount(0);
+  release?.();
   await expect(page.getByRole("alert").filter({ hasText: "ยังตรวจสอบสิทธิ์การสร้างแปลงไม่ได้" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "สร้างแปลง" })).toHaveCount(0);
-  await expect(page.getByText("เพิ่มแปลง", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("สิทธิ์สำหรับการดูข้อมูล")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /เพิ่มแปลง/ })).toHaveCount(0);
 });
 
 test("empty states distinguish manager, viewer, and no organization", async ({ page }) => {
   await mockWorkspace(page, { farmResponse: [], role: "organization_owner" });
   await page.goto("/farms");
   await expect(page.getByText("ยังไม่มีแปลง", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "เพิ่มแปลง", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "สร้างแปลงแรก", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "เพิ่มแปลงแรก", exact: true })).toHaveAttribute("href", "/farms/new");
 
   await page.unrouteAll({ behavior: "wait" });
   await mockWorkspace(page, { farmResponse: [], role: "viewer" });
   await page.reload();
   await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
-  await expect(page.getByRole("link", { name: /สร้างแปลง/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /เพิ่มแปลง/ })).toHaveCount(0);
 
   await page.unrouteAll({ behavior: "wait" });
   await mockWorkspace(page, { farmResponse: [], organizationsResponse: [] });
@@ -235,16 +237,16 @@ test("empty states distinguish manager, viewer, and no organization", async ({ p
 });
 
 test("unknown and disabled memberships fail closed", async ({ page }) => {
-  await mockWorkspace(page, { role: "future_admin" });
+  await mockWorkspace(page, { role: "future_admin", farmResponse: [] });
   await page.goto("/farms");
-  await expect(page.getByText("สิทธิ์สำหรับการดูข้อมูล")).toBeVisible();
-  await expect(page.getByRole("link", { name: /สร้างแปลง/ })).toHaveCount(0);
+  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
+  await expect(page.getByRole("link", { name: /เพิ่มแปลง/ })).toHaveCount(0);
 
   await page.unrouteAll({ behavior: "wait" });
-  await mockWorkspace(page, { role: "organization_owner", memberStatus: "disabled" });
+  await mockWorkspace(page, { role: "organization_owner", memberStatus: "disabled", farmResponse: [] });
   await page.reload();
-  await expect(page.getByText("สิทธิ์สำหรับการดูข้อมูล")).toBeVisible();
-  await expect(page.getByRole("link", { name: /สร้างแปลง/ })).toHaveCount(0);
+  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
+  await expect(page.getByRole("link", { name: /เพิ่มแปลง/ })).toHaveCount(0);
 });
 
 test("cached empty data never becomes a false empty state after refresh failure", async ({ page }) => {
@@ -290,14 +292,14 @@ test("terminal auth error takes precedence over earlier permission noise", async
     if (path === "/api/v1/auth/refresh") {
       return json(route, { error: { code: "invalid_refresh_token", message: "Invalid refresh" } }, 401);
     }
-    if (path === "/api/v1/farms") return json(route, farms);
+    // No area to open, so the page stays here and has to choose which problem to tell.
+    if (path === "/api/v1/farms") return json(route, []);
     return json(route, {}, 404);
   });
   await page.goto("/farms");
 
   await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
-  await expect(page.getByText(farms[0].name)).toHaveCount(0);
-  await expect(page.getByText("ยังตรวจสอบสิทธิ์การสร้างแปลงไม่ได้")).toHaveCount(0);
+  await expect(page.getByText(/ยังไม่มีแปลง|ยังตรวจสอบสิทธิ์การสร้างแปลงไม่ได้/)).toHaveCount(0);
 });
 
 test("429 is not retried automatically and explicit retry can recover", async ({ page }) => {
@@ -325,8 +327,7 @@ test("429 is not retried automatically and explicit retry can recover", async ({
   expect(farmCalls).toBe(1);
   await expect(page.getByText("raw detail")).toHaveCount(0);
   await page.getByRole("button", { name: "ลองโหลดอีกครั้ง" }).click();
-  await expect(page.getByText(farms[0].name).first()).toBeVisible();
-  expect(farmCalls).toBe(2);
+  await expect(page).toHaveURL(new RegExp(`/farms/${farms[0].id}$`));
 });
 
 for (const scenario of [
@@ -371,12 +372,17 @@ test("network failure is explicit and never retried automatically", async ({ pag
 });
 
 test("tenant query purge covers every existing authenticated query root", async () => {
-  const source = await readFile("apps/web/app/farms/page.tsx", "utf8");
+  const source = await readFile("apps/web/lib/tenantQueries.ts", "utf8");
   for (const root of [
     "current-user",
     "farms",
     "farm",
     "fields",
+    "field",
+    "observations",
+    "observation-analysis",
+    "farm-inspection-overview",
+    "field-change",
     "organizations",
     "organization-members",
     "satellite-latest"
@@ -412,6 +418,8 @@ test("principal A content is suppressed at terminal auth and never reappears for
       return json(route, [{ id: "member", user_id: activeUser.id, role: "viewer", status: "active" }]);
     }
     if (path === "/api/v1/farms") return json(route, phase === "a" ? [farms[0]] : [farmB]);
+    if (path === `/api/v1/farms/${phase === "a" ? farms[0].id : farmB.id}`) return json(route, phase === "a" ? farms[0] : farmB);
+    if (/\/(fields|inspection-overview)$/.test(path)) return json(route, []);
     return json(route, {}, 404);
   });
 
@@ -477,116 +485,3 @@ function overviewItem(fieldId: string, status: string, acquiredAt: string | null
     change_guidance: null
   };
 }
-
-test("farm cards say how many fields need a visit and the latest satellite date", async ({ page }) => {
-  let releaseOverview: (() => void) | undefined;
-  const overviewGate = new Promise<void>((resolve) => { releaseOverview = resolve; });
-  await mockWorkspace(page, {
-    delayOverview: overviewGate,
-    overviews: {
-      [farms[0].id]: [
-        overviewItem("f1", "NEEDS_INSPECTION", "2026-08-22T03:50:00Z"),
-        overviewItem("f2", "NEEDS_INSPECTION", "2026-08-17T03:50:00Z"),
-        overviewItem("f3", "MEASURED", "2026-08-22T03:50:00Z")
-      ],
-      [farms[1].id]: [
-        overviewItem("f4", "MEASURED", "2026-08-12T03:50:00Z"),
-        overviewItem("f5", "NOT_ASSESSABLE", "2026-08-12T03:50:00Z")
-      ]
-    }
-  });
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/farms");
-  const cards = page.getByRole("list", { name: "รายการแปลง" });
-  await expect(cards.locator("[aria-busy=true]")).toHaveCount(2);
-  releaseOverview?.();
-  const first = cards.getByRole("listitem").nth(0);
-  const second = cards.getByRole("listitem").nth(1);
-  await expect(first).toContainText("ควรไปดู 2 แปลง");
-  await expect(first).toContainText("ภาพดาวเทียมล่าสุด");
-  await expect(first).toContainText("22 ส.ค. 2569");
-  // A field that cannot be assessed never reads as "no need to visit".
-  await expect(second).toContainText("ยังบอกไม่ได้ 1 แปลง");
-  await expect(second).not.toContainText("ยังไม่ต้องไปดู");
-  await expect(cards.getByRole("link", { name: `เปิดดูแปลง ${farms[0].name} · ควรไปดู 2 แปลง` })).toBeVisible();
-  await expect(cards).not.toContainText("อัปเดตล่าสุด");
-});
-
-test("a farm card says visited only when no flagged or unknown field is left", async ({ page }) => {
-  const visited = { ...overviewItem("f1", "NEEDS_INSPECTION", "2026-08-22T03:50:00Z"), visited_at: "2026-08-23T03:00:00Z" };
-  await mockWorkspace(page, {
-    overviews: {
-      [farms[0].id]: [visited, overviewItem("f2", "MEASURED", "2026-08-22T03:50:00Z")],
-      [farms[1].id]: [visited, overviewItem("f3", "NOT_ASSESSABLE", "2026-08-22T03:50:00Z")]
-    }
-  });
-  await page.goto("/farms");
-  const cards = page.getByRole("list", { name: "รายการแปลง" });
-  await expect(cards.getByRole("listitem").nth(0)).toContainText("ไปดูแล้ว 1 แปลง");
-  await expect(cards.getByRole("listitem").nth(1)).toContainText("ยังบอกไม่ได้ 1 แปลง");
-});
-
-test("farm cards keep clear, empty and failed field status distinct", async ({ page }) => {
-  await mockWorkspace(page, {
-    overviews: {
-      [farms[0].id]: [overviewItem("f1", "MEASURED", "2026-08-22T03:50:00Z")],
-      [farms[1].id]: "error"
-    }
-  });
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto("/farms");
-  const cards = page.getByRole("list", { name: "รายการแปลง" });
-  await expect(cards.getByRole("listitem").nth(0)).toContainText("ยังไม่ต้องไปดู");
-  await expect(cards.getByRole("listitem").nth(1)).toContainText("ยังอ่านสถานะแปลงไม่ได้");
-  // A failed read does not claim there is no image.
-  await expect(cards.getByRole("listitem").nth(1)).not.toContainText("ยังไม่มีภาพ");
-  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
-});
-
-test("a farm with saved fields shows its outline over the basemap with the full licence credit", async ({ page }) => {
-  await mockWorkspace(page, {
-    overviews: { [farms[0].id]: [overviewItem("f1", "MEASURED", "2026-08-22T03:50:00Z")] }
-  });
-  // Later routes win: real boundaries for the first farm only, and stand-in tiles (no network in tests).
-  await page.route(`http://localhost:8000/api/v1/farms/${farms[0].id}/fields`, (route) => json(route, [{
-    id: "f1",
-    farm_id: farms[0].id,
-    organization_id: farms[0].organization_id,
-    name: "แปลงเหนือ",
-    geometry: { type: "Polygon", coordinates: [[[98.98, 18.79], [98.99, 18.79], [98.99, 18.8], [98.98, 18.79]]] },
-    area_sqm: "1200",
-    area_rai: "0.75",
-    status: "active",
-    created_at: "2026-08-01T00:00:00Z",
-    updated_at: "2026-08-01T00:00:00Z"
-  }]));
-  const tile = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
-  await page.route("https://tiles.maps.eox.at/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: tile }));
-
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/farms");
-  const cards = page.getByRole("list", { name: "รายการแปลง" });
-  await expect(cards.getByRole("listitem").nth(0).locator("polygon")).toHaveCount(1);
-  await expect(cards.getByRole("listitem").nth(1).locator("img")).toHaveCount(0);
-  // The licence credit stays one tap away on the picture, not on the page.
-  const credit = page.getByText(/EOX IT Services GmbH \(Contains modified Copernicus Sentinel data 2025\)/);
-  await expect(credit).toHaveCount(1);
-  await expect(credit).toBeHidden();
-  await cards.getByLabel("ที่มาของภาพพื้นหลัง").click();
-  await expect(page).toHaveURL(/\/farms$/);
-  await expect(credit).toBeVisible();
-  await expect(page.getByRole("link", { name: "CC BY-NC-SA 4.0" })).toHaveAttribute("href", "https://creativecommons.org/licenses/by-nc-sa/4.0/");
-});
-
-test("with several farms, add field asks which farm first", async ({ page }) => {
-  const second = { ...farmB, organization_id: organizations[0].id };
-  await mockWorkspace(page, { farmResponse: [farms[0], second] });
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto("/farms");
-  const choices = page.getByRole("list", { name: "เลือกพื้นที่ที่จะเพิ่มแปลง" });
-  await expect(choices).toBeHidden();
-  await page.locator("summary", { hasText: "เพิ่มแปลง" }).click();
-  await expect(choices.getByRole("link")).toHaveCount(2);
-  await expect(choices.getByRole("link", { name: second.name })).toHaveAttribute("href", `/farms/${second.id}/fields/new`);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-});
