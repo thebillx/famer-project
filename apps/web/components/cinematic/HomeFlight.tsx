@@ -14,13 +14,13 @@ const RegistrationForm = dynamic(() => import("../RegistrationForm").then(module
 const mediaRoot = "/cinematic/home-flight";
 const portraitQuery = "(max-aspect-ratio: 1/1)";
 const chapters = [
-  { start: 0, name: "earth", title: "จากอวกาศถึงแปลงนา", description: "เลื่อนดูว่าภาพดาวเทียมสองวันช่วยให้เห็นความเปลี่ยนแปลงในแปลงได้อย่างไร" },
-  { start: .095, name: "spacecraft", title: "ดาวเทียมสำรวจโลก", description: "เมื่อดาวเทียมกลับมาถ่ายภาพพื้นที่เดิม เราก็เทียบภาพคนละวันได้" },
-  { start: .38, name: "turn", title: "กล้องหันเข้าหาโลก" },
-  { start: .52, name: "orbit", title: "จากขอบฟ้าสู่ผืนดิน" },
-  { start: .68, name: "river", title: "ตามสายน้ำไปหาผืนนา" },
-  { start: .80, name: "field", title: "ใกล้ถึงแปลงริมคลอง" },
-  { start: .90, name: "landed", title: "แปลงนาริมคลอง" },
+  { start: 0, name: "earth", title: "รู้ว่าแปลงไหนควรไปดูก่อน", description: "AgriScope ดูแปลงจากภาพดาวเทียม แล้วบอกว่าตรงไหนเขียวน้อยลง" },
+  { start: .095, name: "spacecraft", title: "ดาวเทียมกลับมาถ่ายแปลงเดิมเรื่อยๆ", description: "ถ้าวันไหนเมฆบัง ต้องรอภาพถัดไป" },
+  { start: .38, name: "turn", title: "เห็นได้ทั้งแปลงในภาพเดียว" },
+  { start: .52, name: "orbit", title: "เทียบภาพใหม่กับภาพก่อนหน้า" },
+  { start: .68, name: "river", title: "หาส่วนที่เขียวน้อยลง" },
+  { start: .80, name: "field", title: "แล้วบอกว่าควรไปดูด้านไหน" },
+  { start: .90, name: "landed", title: "เริ่มจากแปลงของคุณ" },
 ] as const;
 
 function FlightStill({ field = false }: { field?: boolean }) {
@@ -175,7 +175,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
   const displayed = live || showFieldStill ? chapter : chapters[0];
   const caption = "description" in displayed ? displayed.description : undefined;
   const showFieldActions = !live || showGroundShortcut || displayed.name === "earth" || (displayed.name === "landed" && atField);
-  const storyLink = <a className={styles.fieldLink} href="#explore-field">{showGroundShortcut ? "ข้ามไปดูวิธีติดตามแปลง" : "ดูวิธีติดตามแปลง"} <span aria-hidden="true">↓</span></a>;
+  const storyLink = <a className={styles.fieldLink} href="#explore-field">{showGroundShortcut ? "ข้ามไปดูวิธีใช้" : "ดูวิธีใช้"} <span aria-hidden="true">↓</span></a>;
   return (
     <main>
       <div className={styles.fieldChapters}>
@@ -200,7 +200,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
                 <FlightStill field={showFieldStill} />
                 <canvas ref={flight} id="flight" aria-hidden="true" />
                 <figcaption className={styles.overlay}>
-                  <div className={styles.credit}><span className={styles.track} aria-hidden="true" />ภาพจำลอง
+                  <div className={styles.credit}><span className={styles.track} aria-hidden="true" />
                     {loading && <span role="status">กำลังโหลดภาพ…</span>}
                     {waitingForGround && <span role="status">กำลังโหลดภาพพื้นดิน…</span>}
                     {groundReadyToContinue && <span role="status">เลื่อนต่อเพื่อชมแปลงนา</span>}
@@ -225,15 +225,14 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
           <section ref={results} id="results" className={styles.results} tabIndex={-1} aria-label="ตัวอย่างภาพดาวเทียมที่แม่เหียะ">
             <div id="field" className={styles.resultsInner} tabIndex={-1}>
               {evidence}
-              <a className={styles.primary} href="#start-field">เริ่มติดตามแปลงของคุณ <span aria-hidden="true">↓</span></a>
+              <a className={styles.primary} href="#start-field">ลองกับแปลงของคุณ <span aria-hidden="true">↓</span></a>
             </div>
           </section>
         </details>
         <section id="start-field" className={styles.ending} aria-labelledby="start-field-title">
           <div className={styles.endingCopy}>
-            <div className={styles.credit}>ภาพจำลอง · แปลงนาริมคลอง</div>
-            <h2 id="start-field-title" tabIndex={-1}>เริ่มติดตาม<br />แปลงของคุณ</h2>
-            <p>วาดขอบแปลง แล้วดูความเปลี่ยนแปลงจากภาพดาวเทียม</p>
+            <h2 id="start-field-title" tabIndex={-1}>ลองกับ<br />แปลงของคุณ</h2>
+            <p>สมัคร แล้ววาดแปลงแรกได้เลย</p>
             <div className={styles.accountActions}>
               <a ref={signupTrigger} href="/login?mode=register" aria-haspopup="dialog" onClick={openSignup}>สมัครสมาชิก <span aria-hidden="true">→</span></a>
               <a href="/login?mode=login">เข้าสู่ระบบ</a>

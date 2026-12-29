@@ -1,6 +1,6 @@
 import styles from "./sample-answer.module.css";
 
-/** Fills its positioned parent. The photo is simulated: say so next to it. */
+/** Fills its positioned parent. The photo is simulated: call it an example next to it. */
 export function SampleFieldPhoto({ alt, loading = "lazy" }: { alt: string; loading?: "lazy" | "eager" }) {
   return <img className={styles.photo} src="/product/sample-field.webp" width={502} height={365} loading={loading} alt={alt} />;
 }

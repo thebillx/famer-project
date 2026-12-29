@@ -298,7 +298,7 @@ test("the first-field page works without its map and says the answer shown is an
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/farms");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("วาดแปลงแรก แล้วจะรู้ว่าต้องไปดูไหม");
-  await expect(page.getByText("ตัวอย่าง · ภาพจำลอง", { exact: true })).toBeVisible();
+  await expect(page.getByText("ตัวอย่าง", { exact: true })).toBeVisible();
   await expect(page.locator("[data-map-watermark]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "ออกจากระบบ" })).toBeVisible();
   await page.getByRole("link", { name: "วาดแปลงแรก", exact: true }).click();

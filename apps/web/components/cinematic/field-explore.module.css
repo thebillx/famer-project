@@ -38,7 +38,6 @@
   text-wrap: balance;
 }
 
-.header h2 span { display: inline-block; }
 
 .controls { display: none; }
 .controls button {
@@ -120,12 +119,13 @@
   text-wrap: balance;
 }
 .description {
+  white-space: pre-line;
   margin: .75rem 0 0;
   max-width: 39ch;
   color: var(--ink-muted);
   font-size: clamp(.95rem, 1.23vw, 1.17rem);
   line-height: 1.65;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 .action {
   display: inline-flex;
