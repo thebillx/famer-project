@@ -34,6 +34,8 @@ secrets, approves the start, and first gets an approved security review of the e
    would all share one abuse limit.
 2. `cp pilot.env.example pilot.env`, fill it in on the server, `chmod 600 pilot.env`.
 3. `./start.sh` builds and starts everything. Run it again after an update; it backs up first.
+   Then open a field and see that its satellite image and measurement appear: the health checks
+   stay green even when images cannot be opened.
 4. `./backup.sh`, then `./restore.sh backups/FILE.dump` to prove the backup opens.
 5. Add the daily job with `crontab -e`:
    `30 1 * * * cd /path/to/deploy && ./daily.sh >> daily.log 2>&1`
