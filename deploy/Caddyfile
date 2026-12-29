@@ -1,3 +1,10 @@
+{
+	servers {
+		# Only Traefik, when it stands in front, may say who the visitor is.
+		trusted_proxies static {$EDGE_PROXY:127.0.0.1/32}
+		trusted_proxies_strict
+	}
+}
 {$SITE_HOST} {
 	encode zstd gzip
 	# The largest real request is a field outline. Without this, one huge request fills the memory.
@@ -13,7 +20,10 @@
 	}
 	# Only the versioned API is public; health and API docs stay inside.
 	handle /api/v1/* {
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			# The API accepts exactly one address here; with a list all visitors would share one limit.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle {
 		header Permissions-Policy "geolocation=(self), microphone=(), camera=()"
