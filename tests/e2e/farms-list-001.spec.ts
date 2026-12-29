@@ -322,6 +322,11 @@ test("drawing the first field opens on the same map picture, with its credit, wh
   expect(box).toMatchObject({ x: 0, y: 0, width: page.viewportSize()!.width, height: page.viewportSize()!.height });
   await expect(page.locator("[data-map-watermark]")).toHaveCount(1);
   await expect(page.getByPlaceholder("กรุณากรอกชื่อพื้นที่")).toBeVisible();
+  // Clearing the ready-made name says what to put there instead.
+  const naming = page.getByText("ตั้งชื่อให้รู้ว่าเป็นแปลงไหน เช่น นาหลังบ้าน");
+  await expect(naming).toHaveCount(0);
+  await page.getByPlaceholder("กรุณากรอกชื่อแปลง").fill("");
+  await expect(naming).toBeVisible();
   // It was only for that one step: a reload starts without it.
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "เพิ่มแปลง" })).toBeVisible();

@@ -38,6 +38,7 @@ function NewField() {
   useEffect(dropMapStill, []);
   const [name, setName] = useState("แปลง 1");
   const [geometry, setGeometry] = useState<GeoJsonPolygon | null>(null);
+  const [byCoordinates, setByCoordinates] = useState(false);
   const [pointCount, setPointCount] = useState(0);
   const [mapStatus, setMapStatus] = useState<"loading" | "ready" | "error">("loading");
   const [pickedArea, setPickedArea] = useState<string | null>(null);
@@ -137,7 +138,9 @@ function NewField() {
     : still || farms.data.length === 0 ? FIRST_FIELD_VIEW : undefined;
 
   const missing = pointCount < 3
-    ? pointCount === 0 ? "แตะมุมแปลงบนแผนที่ทีละจุด" : `แตะเพิ่มอีก ${3 - pointCount} จุด`
+    ? pointCount === 0
+      ? byCoordinates ? "ใส่พิกัดอย่างน้อย 3 จุด" : "แตะมุมแปลงบนแผนที่ทีละจุด"
+      : `${byCoordinates ? "ใส่พิกัด" : "แตะ"}เพิ่มอีก ${3 - pointCount} จุด`
     : !geometry ? "เส้นขอบแปลงตัดกัน ลองขยับจุด"
     : fieldTooLarge(geometry) ? "แปลงใหญ่เกินไป ซูมเข้าใกล้แปลงแล้ววาดใหม่"
     : mapStatus === "loading" ? "กำลังเตรียมแผนที่…"
@@ -154,6 +157,7 @@ function NewField() {
         onGeometryChange={setGeometry}
         onPointCountChange={setPointCount}
         onMapStatusChange={setMapStatus}
+        onEntryModeChange={(mode) => setByCoordinates(mode === "coordinates")}
         panel={{
           top: (
             <>
@@ -162,7 +166,8 @@ function NewField() {
                 label="ชื่อแปลง"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="เช่น แปลงริมคลอง"
+                placeholder="กรุณากรอกชื่อแปลง"
+                hint={name.trim() ? undefined : "ตั้งชื่อให้รู้ว่าเป็นแปลงไหน เช่น นาหลังบ้าน"}
                 maxLength={200}
                 aria-required="true"
               />

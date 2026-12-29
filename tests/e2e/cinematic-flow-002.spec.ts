@@ -367,7 +367,7 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
         await trigger.press("Enter");
         const dialog = page.locator("dialog:modal");
         await expect(dialog.getByRole("heading", { name: "สมัครสมาชิก", exact: true })).toBeVisible();
-        await expect(dialog.getByRole("textbox", { name: "ชื่อองค์กร" })).toBeVisible();
+        await expect(dialog.getByRole("textbox", { name: "ชื่อของคุณ" })).toBeVisible();
         await expect(page).toHaveURL(/#start-field$/);
         await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
         if (close === "Escape") await page.keyboard.press("Escape");

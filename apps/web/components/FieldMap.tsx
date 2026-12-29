@@ -12,7 +12,7 @@ import { FormInput } from "./Primitives";
 import draw from "./field-draw.module.css";
 
 type LngLat = [number, number];
-type EntryMode = "map" | "coordinates";
+export type EntryMode = "map" | "coordinates";
 type MapStatus = "loading" | "ready" | "error";
 
 const THAILAND_CENTER: LngLat = [100.5232, 13.7367];
@@ -133,7 +133,7 @@ function drawingInstruction(
   if (mode === "coordinates") {
     return pointCount >= 3
       ? "ขอบเขตพร้อมบันทึก คุณยังเพิ่มพิกัดหรือลากจุดบนแผนที่เพื่อปรับได้"
-      : `กรอกพิกัดด้านล่างอีก ${Math.max(3 - pointCount, 1)} จุดเพื่อสร้างขอบเขต`;
+      : `ใส่พิกัดอีก ${Math.max(3 - pointCount, 1)} จุด`;
   }
   if (pointCount === 0) return "เลื่อนไปหาแปลงของคุณ แล้วแตะมุมแรก";
   if (pointCount === 1) return "แตะบนแผนที่เพื่อเพิ่มจุดที่ 2";
@@ -156,6 +156,7 @@ export function FieldMap({
   onGeometryChange,
   onPointCountChange,
   onMapStatusChange,
+  onEntryModeChange,
   editable = false,
   startView,
   still,
@@ -165,6 +166,7 @@ export function FieldMap({
   onGeometryChange?: (geometry: GeoJsonPolygon | null) => void;
   onPointCountChange?: (count: number) => void;
   onMapStatusChange?: (status: MapStatus) => void;
+  onEntryModeChange?: (mode: EntryMode) => void;
   editable?: boolean;
   /** Where an empty map opens. Read once; without it the whole country shows. */
   startView?: MapView;
@@ -207,6 +209,7 @@ export function FieldMap({
   const changeEntryMode = (mode: EntryMode) => {
     entryModeRef.current = mode;
     setEntryMode(mode);
+    onEntryModeChange?.(mode);
     setCoordinateError(null);
   };
 
@@ -642,7 +645,7 @@ export function FieldMap({
             >
               <h2 className="font-bold text-[var(--as-primary)]">เพิ่มจุดด้วยพิกัด</h2>
               <p className="mt-2 text-sm leading-6 text-[var(--as-ink-muted)]">
-                กรอก WGS84 แบบทศนิยมตามลำดับรอบขอบเขตอย่างน้อย 3 จุด ระบบจะปิดรูปให้อัตโนมัติเมื่อบันทึก
+                ใส่พิกัดมุมแปลงทีละจุด เรียงไปรอบแปลง อย่างน้อย 3 จุด
               </p>
               <form className="mt-4 space-y-3" noValidate onSubmit={addCoordinatePoint}>
                 <div className="grid gap-3 md:grid-cols-2">

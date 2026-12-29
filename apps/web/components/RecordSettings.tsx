@@ -102,7 +102,7 @@ export function RecordSettings({
             />
             {withProvince ? (
               <FormInput
-                label="จังหวัด"
+                label="จังหวัด (ไม่ใส่ก็ได้)"
                 value={province}
                 onChange={(event) => { setProvince(event.target.value); saveRecord.reset(); }}
                 maxLength={120}

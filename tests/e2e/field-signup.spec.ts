@@ -6,7 +6,8 @@ const registrationValues = {
   email: "cinematic-signup@example.test",
   password: "StrongPass12345",
   display_name: "ผู้สมัครทดสอบ",
-  organization_name: "องค์กรทดสอบ"
+  // Not asked for: made from the name.
+  organization_name: "แปลงของผู้สมัครทดสอบ"
 };
 
 const user = {
@@ -70,7 +71,6 @@ test("registration submits the four-field auth contract, retries safely, and rea
   await form.getByLabel("อีเมล").fill(registrationValues.email);
   await form.getByLabel("รหัสผ่าน").fill(registrationValues.password);
   await form.getByLabel("ชื่อของคุณ").fill(registrationValues.display_name);
-  await form.getByLabel("ชื่อองค์กร").fill(registrationValues.organization_name);
   expect(state.csrfCalls).toBe(0);
   expect(state.registerCalls).toBe(0);
 

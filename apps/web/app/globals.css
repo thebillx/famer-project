@@ -482,8 +482,9 @@ button:disabled {
 .as-field-message {
   display: grid;
   gap: 4px;
-  min-height: 22px;
-  padding-top: 6px;
+  min-height: 28px;
+  /* Clear of the focus ring around the box above. */
+  padding-top: 10px;
   font-size: 0.8125rem;
   line-height: 1.35;
 }
