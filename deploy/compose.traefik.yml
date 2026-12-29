@@ -1,0 +1,21 @@
+# Added by lib.sh when pilot.env sets the two TRAEFIK_ names. The Traefik already on
+# the server (host network) keeps ports 80 and 443 and https; our Caddy publishes no port.
+services:
+  # Traefik may publish every container by default; only our Caddy may be reached from outside.
+  db: { labels: { traefik.enable: "false" } }
+  migrate: { labels: { traefik.enable: "false" } }
+  api: { labels: { traefik.enable: "false" } }
+  web: { labels: { traefik.enable: "false" } }
+  proxy:
+    environment:
+      SITE_HOST: "http://${SITE_HOST}"
+      # Traefik on the host network reaches the containers from this gateway address.
+      EDGE_PROXY: 172.30.58.1/32
+    ports: !reset []
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: agriscope-pilot_outside
+      traefik.http.routers.agriscope.rule: Host(`${SITE_HOST}`)
+      traefik.http.routers.agriscope.entrypoints: ${TRAEFIK_ENTRYPOINT:?set TRAEFIK_ENTRYPOINT in pilot.env}
+      traefik.http.routers.agriscope.tls.certresolver: ${TRAEFIK_CERTRESOLVER:?set TRAEFIK_CERTRESOLVER in pilot.env}
+      traefik.http.services.agriscope.loadbalancer.server.port: "80"

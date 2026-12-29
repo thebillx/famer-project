@@ -15,6 +15,8 @@ anything that can cost money.
 
 1. **One server, Docker Compose, Caddy for https.** Only Caddy listens publicly. PostgreSQL sits
    on an internal network. The API stays one process, because the abuse limiter counts in memory.
+   On a server where Traefik already serves other sites, Traefik keeps the public ports and https,
+   and Caddy stands behind it with the same limits and headers (added 2026-12-29).
 2. **Open sign-up.** The owner decided on 2026-12-28 that people register from the web page
    like any normal user, without an invite code. The existing per-address and per-email
    registration limits stay, and the daily CDSE limit (ADR-0016) is shared by everyone.

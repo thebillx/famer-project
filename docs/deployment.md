@@ -32,6 +32,9 @@ secrets, approves the start, and first gets an approved security review of the e
 1. Use an x86-64 server. Point the address at it and allow only ports 22, 80 and 443 in its firewall.
    Use an IPv4 (A) record only: over IPv6 Docker shows every visitor as one address, so they
    would all share one abuse limit.
+   If Traefik already holds ports 80 and 443 there, keep it and set `TRAEFIK_ENTRYPOINT` and
+   `TRAEFIK_CERTRESOLVER` in step 2. It must run on the host network and must keep its default of
+   ignoring `X-Forwarded-For` from visitors, and it must redirect http to https itself.
 2. `cp pilot.env.example pilot.env`, fill it in on the server, `chmod 600 pilot.env`.
 3. `./start.sh` builds and starts everything. Run it again after an update; it backs up first.
    Then open a field and see that its satellite image and measurement appear: the health checks

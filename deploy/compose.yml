@@ -87,7 +87,7 @@ services:
 networks:
   inside: { internal: true }
   outside:
-    ipam: { config: [{ subnet: 172.30.58.0/24 }] }
+    ipam: { config: [{ subnet: 172.30.58.0/24, gateway: 172.30.58.1 }] }
 
 volumes:
   db-data:
