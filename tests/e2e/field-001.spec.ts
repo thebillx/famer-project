@@ -335,7 +335,13 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
     for (const position of corners) await map.click({ position });
   };
 
-  // The map opens on the whole country, where the same four taps outline half of it.
+  // Zoomed out to the whole country, the same four taps outline half of it.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let turn = 0; turn < 14; turn++) {
+    await page.mouse.wheel(0, 500);
+    await page.waitForTimeout(100);
+  }
+  await page.waitForTimeout(500);
   await draw();
   await expect(page.getByText("แปลงใหญ่เกินไป ซูมเข้าใกล้แปลงแล้ววาดใหม่", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeDisabled();

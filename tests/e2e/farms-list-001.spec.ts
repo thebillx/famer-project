@@ -306,6 +306,28 @@ test("the first-field page works without its map and says the answer shown is an
   expect(errors).toEqual([]);
 });
 
+test("drawing the first field opens on the same map picture, with its credit, while the new map loads", async ({ page }) => {
+  await mockWorkspace(page, { farmResponse: [], role: "organization_owner" });
+  let hold = false;
+  const style = { version: 8, sources: {}, layers: [{ id: "ground", type: "background", paint: { "background-color": "#1c5a2c" } }] };
+  await page.route("https://tiles.openfreemap.org/**", (route) => (hold ? undefined : json(route, style)));
+  await page.goto("/farms");
+  await expect(page.locator("[data-ready=true]")).toBeAttached();
+  hold = true; // The next page's map now never arrives.
+  await page.getByRole("link", { name: "วาดแปลงแรก", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "เพิ่มแปลง" })).toBeVisible();
+  const still = page.locator('img[src^="data:image/jpeg"]');
+  await expect(still).toBeVisible();
+  const box = await still.boundingBox();
+  expect(box).toMatchObject({ x: 0, y: 0, width: page.viewportSize()!.width, height: page.viewportSize()!.height });
+  await expect(page.locator("[data-map-watermark]")).toHaveCount(1);
+  await expect(page.getByPlaceholder("กรุณากรอกชื่อพื้นที่")).toBeVisible();
+  // It was only for that one step: a reload starts without it.
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "เพิ่มแปลง" })).toBeVisible();
+  await expect(still).toHaveCount(0);
+});
+
 test("coming back to the tab keeps the first-field page until a fresh check says otherwise", async ({ page }) => {
   await mockWorkspace(page, { farmResponse: [], role: "organization_owner" });
   await page.goto("/farms");

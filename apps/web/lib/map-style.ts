@@ -35,6 +35,11 @@ export const SATELLITE_BASEMAP_STYLE: StyleSpecification = {
   ]
 };
 
+export type MapView = { center: [number, number]; zoom: number };
+
+/** Rice land in the central plain: what a person with no fields sees, before and while drawing the first one. */
+export const FIRST_FIELD_VIEW: MapView = { center: [100.13, 14.52], zoom: 13 };
+
 export function mapStyle(): string | StyleSpecification {
   return process.env.NEXT_PUBLIC_MAP_STYLE_URL || SATELLITE_BASEMAP_STYLE;
 }

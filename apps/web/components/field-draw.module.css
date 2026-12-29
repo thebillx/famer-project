@@ -1,22 +1,50 @@
-/* Drawing a new field: the map fills the left, one quiet panel on the right (same frame as the field page). */
-.layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  height: calc(100dvh - 64px);
+/* Drawing a new field: the map fills the page behind the logo, with one glass panel over its right side,
+   as on the first-field and area pages. Doubled, so it wins over .workspace whichever stylesheet loads first. */
+.layout.layout {
+  --panel-width: 380px;
+  --panel-room: calc(var(--panel-width) + 2 * var(--farm-gap));
+  display: block;
+  height: calc(100dvh - var(--farm-header-bleed));
   min-height: 560px;
+  background: #14251c;
+  /* The sign-out button must rise above the shade behind the logo. */
+  isolation: auto;
 }
 
 .canvas {
-  position: relative;
-  min-width: 0;
+  position: absolute;
+  inset: calc(-1 * var(--farm-header-bleed)) 0 0;
+  /* Whatever is stacked on the map stays under the panel. */
+  isolation: isolate;
   overflow: hidden;
-  background: var(--as-surface-map);
 }
+/* The map brings its own ground; until then the page's dark one shows, not a light flash. */
+.canvas > [data-map-status] { background: none; }
+
+/* Same size and center as the map it stands in for, so nothing moves when the map takes over. */
+.still { position: absolute; top: 50%; left: 50%; max-width: none; height: auto; transform: translate(-50%, -50%); pointer-events: none; }
+
+.signOut {
+  position: absolute;
+  top: calc(10px - var(--farm-header-bleed));
+  right: calc(var(--farm-gap) + 4px);
+  z-index: 21;
+}
+.signOut button, .signOut button:hover { color: #fff; font-size: 14px; text-shadow: 0 1px 3px rgb(9 26 19 / .6); }
+.signOut p { top: 100%; right: 0; width: max-content; }
+
+/* What sits on the map keeps clear of the logo above and the panel on the right. */
+.hint { top: calc(var(--farm-header-bleed) + var(--farm-gap)); right: var(--panel-room); left: var(--farm-gap); }
+.sketch { padding: calc(var(--farm-header-bleed) + var(--farm-gap)) var(--panel-room) 20px var(--farm-gap); }
+.canvas :global(.maplibregl-ctrl-bottom-right) { right: var(--panel-room); bottom: var(--farm-gap); }
+.canvas :global(.maplibregl-ctrl-bottom-right .maplibregl-ctrl) { margin: 0; }
+.locate { right: calc(var(--panel-room) + 42px); bottom: var(--farm-gap); }
+.locateStatus { right: calc(var(--panel-room) + 42px); bottom: calc(var(--farm-gap) + 54px); }
 
 /* Undo and clear sit on the map, close to the points they change. */
 .tools {
   position: absolute;
-  left: 50%;
+  left: calc((100% - var(--panel-room)) / 2);
   /* Above the map watermark. */
   bottom: 28px;
   z-index: 20;
@@ -53,10 +81,22 @@
 .panel {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  border-left: 1px solid rgb(25 45 36 / .08);
-  background: #fbfbf7;
+  position: absolute;
+  top: var(--farm-gap);
+  right: var(--farm-gap);
+  z-index: 2;
+  width: var(--panel-width);
+  max-height: calc(100% - 2 * var(--farm-gap));
+  overflow: hidden;
+  border: 1px solid var(--farm-glass-edge, #c8d3ce);
+  border-radius: 26px;
+  background: var(--farm-glass, #eef3f0);
+  -webkit-backdrop-filter: var(--farm-glass-filter, none);
+  backdrop-filter: var(--farm-glass-filter, none);
+  box-shadow: var(--farm-glass-shadow, 0 5px 18px -6px rgb(20 46 42 / .2));
 }
+
+.foot { border-top: 1px solid rgb(25 45 36 / .12); padding: 14px 22px 16px; }
 
 .panelScroll {
   flex: 1;
@@ -110,22 +150,39 @@
 }
 
 @media (max-width: 900px) {
-  .layout {
-    display: block;
-    height: auto;
-    min-height: 0;
-  }
+  /* The panel is a sheet under the map: nothing covers the map's right side. */
+  .layout.layout { --panel-room: var(--farm-gap); height: auto; min-height: 0; overflow: visible; background: #fbfbf7; }
 
   .canvas {
+    position: relative;
+    inset: auto;
     height: 58vh;
     min-height: 360px;
+    margin-top: calc(-1 * var(--farm-header-bleed));
+    background: #14251c;
   }
 
-  .panel { border-left: 0; }
+  .panel { position: static; width: auto; max-height: none; overflow: visible; border: 0; border-radius: 0; background: #fbfbf7; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
   .panelScroll { overflow: visible; }
+  .foot { position: sticky; bottom: 0; z-index: 10; background: #fbfbf7; }
+}
+
+/* Phones pinch to zoom; the map stays clear of buttons, and there is no logo bar to sign out from. */
+@media (max-width: 720px) {
+  .signOut, .canvas :global(.maplibregl-ctrl-bottom-right) { display: none; }
+  .locate { right: 10px; bottom: 28px; }
+  .locateStatus { right: 10px; bottom: 82px; }
+  .tools { left: 10px; transform: none; }
+}
+
+/* Too narrow for undo, clear and location side by side. */
+@media (max-width: 370px) {
+  .canvas:has(.tools button:first-child:enabled) .locate { bottom: 84px; }
+  .canvas:has(.tools button:first-child:enabled) .locateStatus { bottom: 138px; }
 }
 
 @media (forced-colors: active) {
+  .signOut button { color: LinkText; text-shadow: none; }
   .tools,
   .segmented { border: 1px solid CanvasText; }
   .segmented button[aria-pressed="true"] { outline: 2px solid Highlight; }
