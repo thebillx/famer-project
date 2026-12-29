@@ -10,24 +10,24 @@ import styles from "./field-explore.module.css";
 const cards = [
   {
     id: "your-field",
-    label: "แปลงตัวอย่าง · ภาพจำลอง",
-    title: "วาดขอบแปลงบนแผนที่",
-    description: "แตะมุมแปลงทีละจุดให้เส้นล้อมรอบแปลง แล้วตั้งชื่อ",
+    label: "แปลงตัวอย่าง",
+    title: "วาดรอบแปลงของคุณ",
+    description: "แตะมุมแปลงบนแผนที่ทีละจุดจนครบรอบ",
   },
   {
     id: "mae-hia-archive",
-    label: "ตัวอย่างพื้นที่จริงอีกแห่ง · แม่เหียะ เชียงใหม่",
-    title: "เทียบภาพที่ถ่ายห่างกัน 10 วัน",
-    description: "ลองดูในกรอบสีทองของทั้งสองภาพ เพื่อเทียบบริเวณเดียวกัน",
-    action: "ดูภาพทั้งสองวัน",
+    label: "ภาพจริง · แม่เหียะ เชียงใหม่",
+    title: "เราเทียบภาพให้",
+    description: "สองภาพนี้คือที่เดียวกัน ถ่ายห่างกัน 10 วัน",
+    action: "ดูภาพจริง",
     href: "#results",
   },
   {
     id: "visit-answer",
-    label: "แปลงตัวอย่าง · ภาพจำลอง",
-    title: "รู้ว่าต้องไปดูแปลงไหม",
-    description: "ถ้ามีส่วนที่เขียวน้อยลง จะบอกว่าให้ไปดูด้านไหน ส่วนสาเหตุต้องไปดูด้วยตาเอง",
-    action: "ดูวิธีวัดความเขียว",
+    label: "แปลงตัวอย่าง",
+    title: "บอกว่าควรไปดูด้านไหน",
+    description: "เราเห็นว่าตรงไหนเขียวน้อยลง\nแต่ไม่รู้สาเหตุ คุณต้องไปดูเอง",
+    action: "เราวัดความเขียวยังไง",
     href: "#field-reading",
   },
 ] as const;
@@ -238,7 +238,7 @@ export function FieldExplore() {
     <section ref={chapter} id="explore-field" className={styles.section} aria-labelledby="explore-field-title">
       <div ref={stage} className={styles.stage}>
         <header className={styles.header}>
-          <h2 id="explore-field-title" tabIndex={-1}><span>ติดตามแปลง</span> <span>ด้วยภาพดาวเทียม</span></h2>
+          <h2 id="explore-field-title" tabIndex={-1}>ใช้งาน 3 ขั้น</h2>
           <div className={styles.controls}>
             <span className={styles.counter} aria-hidden="true">{String((position?.current ?? 0) + 1).padStart(2, "0")} <i>/</i> 03</span>
             <button type="button" aria-label="การ์ดก่อนหน้า" aria-controls="field-card-track"
@@ -249,7 +249,7 @@ export function FieldExplore() {
         </header>
 
         <ul ref={track} id="field-card-track" className={styles.track} tabIndex={position ? 0 : undefined}
-          aria-label="วิธีติดตามแปลงด้วยภาพดาวเทียม" onKeyDown={onTrackKey}>
+          aria-label="วิธีใช้งาน 3 ขั้น" onKeyDown={onTrackKey}>
           {cards.map((card, index) => <li key={card.id} className={styles.card} data-card={card.id}
             onFocus={event => { if (event.target.matches(":focus-visible")) goToCard(index); }}>
             <article className={styles.cardInner} aria-labelledby={card.id + "-title"}>

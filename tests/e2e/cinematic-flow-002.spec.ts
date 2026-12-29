@@ -53,7 +53,7 @@ test.beforeEach(async ({ page }) => {
 
 const desktop = { width: 1280, height: 800 };
 const portrait = { width: 390, height: 844 };
-const archiveInvitation = (page: Page) => page.locator("#results").getByRole("link", { name: "เริ่มติดตามแปลงของคุณ" });
+const archiveInvitation = (page: Page) => page.locator("#results").getByRole("link", { name: "ลองกับแปลงของคุณ" });
 const realHeading = (page: Page) => page.locator("#results").getByRole("heading", { name: "แม่เหียะ เชียงใหม่" });
 const archiveDisclosure = (page: Page) => page.locator("details").filter({ has: page.locator("#results") });
 const explore = (page: Page) => page.locator("#explore-field");
@@ -224,7 +224,7 @@ async function expectStatic(page: Page) {
   const height = await page.locator("#journey").evaluate(el => el.getBoundingClientRect().height);
   expect(height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
   const hero = page.locator("#journey");
-  await expect(hero.getByRole("link", { name: "ดูวิธีติดตามแปลง" })).toHaveAttribute("href", "#explore-field");
+  await expect(hero.getByRole("link", { name: "ดูวิธีใช้" })).toHaveAttribute("href", "#explore-field");
   await expect(hero.getByRole("link", { name: "ดูภาพนิ่งแปลงนาริมคลอง" })).toHaveAttribute("href", "/cinematic/home-flight/field-desktop.jpg");
   await expectEnding(page);
 }
@@ -278,7 +278,7 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       await at(page, distance / viewport.height);
       expect((await cameraFrame(canvas)).equals(early)).toBe(false);
       expect(await page.evaluate(() => scrollY)).toBe(0);
-      await expect(page.locator("#viewer figcaption")).toContainText("ภาพจำลอง");
+      await expect(page.locator("#viewer figcaption h1")).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole("link", { name: "ดูภาพดาวเทียมจริง" })).toBeInViewport();
       const held = await settledFrame(canvas);
       await page.waitForTimeout(250);
@@ -296,7 +296,7 @@ for (const [format, viewport] of [["desktop", desktop], ["portrait", portrait]] 
       await prepareGround(page);
       await wheel(page, viewport.height * 2.88);
       await at(page, .96);
-      await expect(page.getByText("แปลงนาริมคลอง", { exact: true })).toBeInViewport();
+      await expect(page.getByRole("heading", { level: 1, name: "เริ่มจากแปลงของคุณ" })).toBeInViewport();
       const remainder = Math.ceil(viewport.height * .12);
       await wheel(page, remainder + 120);
       await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
@@ -948,7 +948,7 @@ test("loading preserves the opening view and eases to the pending wheel position
     await wheel(page, page.viewportSize()!.height * .75);
     await at(page, 0);
     await expect(journey).toHaveAttribute("data-chapter", "earth");
-    await expect(journey.getByRole("link", { name: "ดูวิธีติดตามแปลง" })).toBeInViewport();
+    await expect(journey.getByRole("link", { name: "ดูวิธีใช้" })).toBeInViewport();
     await expect(page.getByRole("status")).toContainText("กำลังโหลด");
     expect(await page.evaluate(() => scrollY)).toBe(0);
   } finally {
@@ -1027,7 +1027,7 @@ test("the loading shortcut opens the cards immediately and a late scene cannot p
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.locator("#journey")).toHaveAttribute("data-loading", "true");
     await wheel(page, 540);
-    await page.locator("#journey").getByRole("link", { name: "ดูวิธีติดตามแปลง" }).click();
+    await page.locator("#journey").getByRole("link", { name: "ดูวิธีใช้" }).click();
     await expect(exploreHeading(page)).toBeFocused();
     await expect(exploreHeading(page)).toBeInViewport();
   } finally {
@@ -1088,7 +1088,7 @@ for (const action of ["continue", "reverse", "skip", "expire", "held-input"] as 
       await expect(canvas).toBeInViewport();
       const orbitFrame = () => cameraFrame(canvas);
       const frame = await orbitFrame();
-      await expect(page.locator("#journey h1")).not.toHaveText("แปลงนาริมคลอง");
+      await expect(page.locator("#journey h1")).not.toHaveText("เริ่มจากแปลงของคุณ");
       if (action === "continue") {
         await page.keyboard.press("ArrowDown");
         release();
@@ -1101,7 +1101,7 @@ for (const action of ["continue", "reverse", "skip", "expire", "held-input"] as 
         await at(page, .64);
         expect((await orbitFrame()).equals(frame)).toBe(false);
       } else if (action === "held-input") {
-        const shortcut = page.getByRole("link", { name: "ข้ามไปดูวิธีติดตามแปลง" });
+        const shortcut = page.getByRole("link", { name: "ข้ามไปดูวิธีใช้" });
         await expect(shortcut).toBeInViewport();
         for (let i = 0; i < 5; i++) {
           await page.clock.runFor(400);
@@ -1189,18 +1189,18 @@ test("keyboard focus marks the card row and a visible link on the next card work
   await expect(page).toHaveURL(/#results$/);
 });
 
-test("the answer card is marked as simulated and leads to how greenness is measured", async ({ page }) => {
+test("the answer card is marked as an example and leads to how greenness is measured", async ({ page }) => {
   await page.setViewportSize(portrait);
   await page.goto("/#explore-field");
   await expect(exploreHeading(page)).toBeFocused();
   await cardTrack(page).focus();
   await page.keyboard.press("End");
   const card = page.locator('[data-card="visit-answer"]');
-  await expect(card.getByRole("heading", { name: "รู้ว่าต้องไปดูแปลงไหม" })).toBeInViewport({ ratio: 1 });
-  await expect(card.getByText("แปลงตัวอย่าง · ภาพจำลอง", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(card.getByRole("heading", { name: "บอกว่าควรไปดูด้านไหน" })).toBeInViewport({ ratio: 1 });
+  await expect(card.getByText("แปลงตัวอย่าง", { exact: true })).toBeInViewport({ ratio: 1 });
   await expect(card.getByText("ไปดูด้านเหนือของแปลง", { exact: true })).toBeInViewport({ ratio: 1 });
   // It says where to look, never why.
-  await expect(card).toContainText("ส่วนสาเหตุต้องไปดูด้วยตาเอง");
+  await expect(card).toContainText("ไม่รู้สาเหตุ คุณต้องไปดูเอง");
   await expect(card).not.toContainText(/โรค|แมลง|ปุ๋ย|น้ำท่วม|NDVI/);
   await expect(card.getByRole("link")).toHaveAttribute("href", "#field-reading");
 });

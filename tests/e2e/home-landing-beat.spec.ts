@@ -38,7 +38,7 @@ function watchLanding(page: Page) {
     function sample() {
       if (scrollY > 1) result.released = true;
       const link = viewer.querySelector<HTMLAnchorElement>('a[href="#explore-field"]');
-      if (!result.released && renderedField && title.textContent === "แปลงนาริมคลอง" && link && inViewport(link) && inViewport(title)) {
+      if (!result.released && renderedField && title.textContent === "เริ่มจากแปลงของคุณ" && link && inViewport(link) && inViewport(title)) {
         const box = link.getBoundingClientRect();
         const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
         if (Math.abs(viewer.getBoundingClientRect().top) <= 1 && link.contains(hit)) result.centeredFrames++;

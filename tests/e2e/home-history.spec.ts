@@ -72,7 +72,7 @@ for (const mobile of [false, true]) {
       await page.emulateMedia({ reducedMotion: mobile ? "reduce" : "no-preference" });
       await page.goto("/#explore-field");
       await expect(page.locator("#explore-field h2")).toBeFocused();
-      const link = page.getByRole("link", { name: "ดูวิธีวัดความเขียว" });
+      const link = page.getByRole("link", { name: "เราวัดความเขียวยังไง" });
       if (mobile) {
         await link.scrollIntoViewIfNeeded();
       } else {

@@ -55,7 +55,7 @@ export default function FirstField() {
           </div>
           <div className={styles.sample}>
             <SampleAnswer loading="eager" />
-            <small>ตัวอย่าง · ภาพจำลอง</small>
+            <small>ตัวอย่าง</small>
           </div>
           <Link href="/farms/new" className={buttonClassName({ size: "lg", className: styles.action })}>วาดแปลงแรก</Link>
           <div className={styles.credits} hidden={!mapShown}><MapCreditsDetails hostRef={creditsRef} /></div>

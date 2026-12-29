@@ -147,6 +147,8 @@
 .credit {
   display: flex;
   align-items: center;
+  /* Keeps the title still when the loading text comes and goes. */
+  min-height: 1.45em;
   gap: .75rem;
   margin-bottom: .7rem;
   color: #fff2c6;
@@ -187,7 +189,7 @@
   margin: .55rem 0 0;
   font-size: clamp(.9375rem, 1.2vw, 1.15rem);
   line-height: 1.55;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .stillLink {
@@ -540,7 +542,7 @@
   background: linear-gradient(#15291f, transparent);
   pointer-events: none;
 }
-.endingCopy { position: relative; align-self: center; max-width: 32rem; }
+.endingCopy { position: relative; align-self: center; max-width: 44rem; }
 .endingCopy h2 {
   margin: 0;
   width: fit-content;
@@ -549,7 +551,6 @@
   letter-spacing: -.045em;
   line-height: 1.04;
 }
-.endingCopy .credit { margin-bottom: clamp(.7rem, 1.9vw, 2.25rem); }
 .endingCopy h2:focus-visible { outline-offset: .35rem; }
 .endingCopy p {
   max-width: 29rem;
