@@ -142,6 +142,21 @@ test("Back dismisses signup, Forward opens a fresh form, and explicit close cons
   await expect(page).toHaveURL(/#results$/);
 });
 
+test("the phone signup sheet shows every box whole and at full width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#start-field");
+  await page.locator('#start-field a[aria-haspopup="dialog"]').click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  const email = await dialog.getByLabel("อีเมล").boundingBox();
+  const name = await dialog.getByLabel("ชื่อของคุณ").boundingBox();
+  const submit = await dialog.getByRole("button", { name: "สมัครสมาชิก", exact: true }).boundingBox();
+  expect(name!.width).toBe(email!.width);
+  expect(name!.y + name!.height).toBeLessThan(submit!.y);
+  // Nothing is left to scroll to before the first mistake.
+  expect(await dialog.locator(".as-registration-fields").evaluate((box) => box.scrollHeight - box.clientHeight)).toBeLessThanOrEqual(0);
+});
+
 test("a late signup close keeps the section the reader went back to", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
