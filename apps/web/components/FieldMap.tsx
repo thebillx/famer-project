@@ -2,15 +2,17 @@
 
 import maplibregl, { LngLatBounds, Map, Marker } from "maplibre-gl";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { mapStyle } from "../lib/map-style";
+import { mapStyle, type MapView } from "../lib/map-style";
+import type { MapStill } from "../lib/map-still";
 import type { GeoJsonPolygon } from "../lib/types";
 import { Button } from "./Button";
 import { MapCreditsDetails, MapWatermark, writeFullCredits } from "./MapCredits";
+import { LogoutButton, mapWorkspaceStyles } from "./MapWorkspaceShell";
 import { FormInput } from "./Primitives";
 import draw from "./field-draw.module.css";
 
 type LngLat = [number, number];
-type EntryMode = "map" | "coordinates";
+export type EntryMode = "map" | "coordinates";
 type MapStatus = "loading" | "ready" | "error";
 
 const THAILAND_CENTER: LngLat = [100.5232, 13.7367];
@@ -131,12 +133,22 @@ function drawingInstruction(
   if (mode === "coordinates") {
     return pointCount >= 3
       ? "ขอบเขตพร้อมบันทึก คุณยังเพิ่มพิกัดหรือลากจุดบนแผนที่เพื่อปรับได้"
-      : `กรอกพิกัดด้านล่างอีก ${Math.max(3 - pointCount, 1)} จุดเพื่อสร้างขอบเขต`;
+      : `ใส่พิกัดอีก ${Math.max(3 - pointCount, 1)} จุด`;
   }
-  if (pointCount === 0) return "แตะบนแผนที่เพื่อเพิ่มจุดที่ 1";
+  if (pointCount === 0) return "เลื่อนไปหาแปลงของคุณ แล้วแตะมุมแรก";
   if (pointCount === 1) return "แตะบนแผนที่เพื่อเพิ่มจุดที่ 2";
   if (pointCount === 2) return "เพิ่มอีก 1 จุดเพื่อสร้างขอบเขต";
   return "ขอบเขตพร้อมบันทึก เพิ่มจุดต่อหรือลากหมุดเพื่อปรับได้";
+}
+
+export function MapStillPicture({ still }: { still: MapStill }) {
+  return (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a picture made in this browser, nothing to optimize */}
+      <img src={still.src} alt="" className={draw.still} style={{ width: still.width }} />
+      <MapWatermark />
+    </>
+  );
 }
 
 export function FieldMap({
@@ -144,21 +156,31 @@ export function FieldMap({
   onGeometryChange,
   onPointCountChange,
   onMapStatusChange,
+  onEntryModeChange,
   editable = false,
+  startView,
+  still,
   panel
 }: {
   initialGeometry?: GeoJsonPolygon;
   onGeometryChange?: (geometry: GeoJsonPolygon | null) => void;
   onPointCountChange?: (count: number) => void;
   onMapStatusChange?: (status: MapStatus) => void;
+  onEntryModeChange?: (mode: EntryMode) => void;
   editable?: boolean;
+  /** Where an empty map opens. Read once; without it the whole country shows. */
+  startView?: MapView;
+  /** The last page's picture of the same view, shown until this map is ready. */
+  still?: MapStill | null;
   /**
-   * Drawing-page layout: the map fills the left and a side panel holds these parts around the
-   * method switch and coordinate form. Without it the map and its controls stack as before.
+   * Drawing-page layout: the map fills the page and a glass panel over it holds these parts around
+   * the method switch and coordinate form. Without it the map and its controls stack as before.
    */
   panel?: { top: ReactNode; bottom: ReactNode };
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const [openingView] = useState<MapView>(startView ?? { center: THAILAND_CENTER, zoom: THAILAND_ZOOM });
   const mapRef = useRef<Map | null>(null);
   const creditsHostRef = useRef<HTMLDivElement | null>(null);
   const markersRef = useRef<Marker[]>([]);
@@ -187,6 +209,7 @@ export function FieldMap({
   const changeEntryMode = (mode: EntryMode) => {
     entryModeRef.current = mode;
     setEntryMode(mode);
+    onEntryModeChange?.(mode);
     setCoordinateError(null);
   };
 
@@ -198,8 +221,8 @@ export function FieldMap({
       map = new maplibregl.Map({
         container: containerRef.current,
         style: styleUrl,
-        center: pointsRef.current[0] ?? THAILAND_CENTER,
-        zoom: pointsRef.current.length ? 14 : THAILAND_ZOOM,
+        center: pointsRef.current[0] ?? openingView.center,
+        zoom: pointsRef.current.length ? 14 : openingView.zoom,
         maxBounds: editable ? THAILAND_BOUNDS : undefined,
         attributionControl: false
       });
@@ -220,7 +243,7 @@ export function FieldMap({
       onMapStatusChange?.("error");
     };
     canvas.addEventListener("webglcontextlost", handleContextLost);
-    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
+    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), panel ? "bottom-right" : "top-right");
     map.on("dragstart", () => {
       dragStateRef.current.dragging = true;
     });
@@ -267,7 +290,7 @@ export function FieldMap({
       map.remove();
       if (mapRef.current === map) mapRef.current = null;
     };
-  }, [editable, mapAttempt, onMapStatusChange, styleUrl]);
+  }, [editable, mapAttempt, onMapStatusChange, openingView, styleUrl]);
 
   useEffect(() => {
     setGeolocationAvailable(typeof navigator !== "undefined" && "geolocation" in navigator);
@@ -363,15 +386,22 @@ export function FieldMap({
     map.fitBounds(bounds, { padding: 72, maxZoom: 16, duration: 0 });
   }
 
+  /** How much of the map's right side the panel covers; nothing where the panel sits below the map. */
+  function coveredRight() {
+    const box = containerRef.current?.getBoundingClientRect();
+    const side = panelRef.current?.getBoundingClientRect();
+    return box && side && side.top < box.bottom && side.left > box.left ? box.right - side.left : 0;
+  }
+
   function fitCoordinateSequence(map: Map, currentPoints: LngLat[]) {
     if (!mapReadyRef.current || !currentPoints.length) return;
     if (currentPoints.length === 1) {
-      map.jumpTo({ center: currentPoints[0], zoom: Math.max(map.getZoom(), 15) });
+      map.easeTo({ center: currentPoints[0], zoom: Math.max(map.getZoom(), 15), offset: [-coveredRight() / 2, 0], duration: 0 });
       return;
     }
     const bounds = new LngLatBounds(currentPoints[0], currentPoints[0]);
     currentPoints.forEach((point) => bounds.extend(point));
-    map.fitBounds(bounds, { padding: 72, maxZoom: 16, duration: 0 });
+    map.fitBounds(bounds, { padding: { top: 72, bottom: 72, left: 72, right: 72 + coveredRight() }, maxZoom: 16, duration: 0 });
   }
 
   function locateMe() {
@@ -391,6 +421,7 @@ export function FieldMap({
         mapRef.current?.flyTo({
           center: point,
           zoom: 15,
+          offset: [-coveredRight() / 2, 0],
           essential: true
         });
       },
@@ -472,9 +503,10 @@ export function FieldMap({
           }
           data-map-bounds={editable ? "97.34,5.61,105.64,20.47" : undefined}
         />
+        {still && !mapLoaded && !mapError ? <MapStillPicture still={still} /> : null}
         {fallbackPoints.length > 0 ? (
           <div
-            className="absolute inset-0 z-10 flex flex-col bg-[var(--as-surface-map)] p-5"
+            className={`absolute inset-0 z-10 flex flex-col bg-[var(--as-surface-map)] p-5 ${panel ? draw.sketch : ""}`}
             aria-label="ตัวอย่างขอบเขตจากพิกัด"
           >
             <div>
@@ -521,7 +553,7 @@ export function FieldMap({
             </button>
           </div>
         ) : null}
-        <div hidden={fallbackPoints.length > 0} className="pointer-events-none absolute left-3 right-3 top-3 flex flex-wrap items-start justify-between gap-3">
+        <div hidden={fallbackPoints.length > 0} className={`pointer-events-none absolute left-3 right-3 top-3 flex flex-wrap items-start justify-between gap-3 ${panel ? draw.hint : ""}`}>
           <div className="max-w-[min(82%,34rem)] rounded-2xl border border-[var(--as-border)] bg-white/94 px-3 py-2 shadow-[var(--as-shadow-sm)] backdrop-blur">
             <p className="text-xs font-bold text-[var(--as-primary)]">
               {editable ? `กำหนดขอบเขต · ${points.length} จุด` : "ขอบเขตที่บันทึกแล้ว"}
@@ -540,7 +572,7 @@ export function FieldMap({
         </div>
 
         {mapLoaded ? <MapWatermark /> : null}
-        {!mapLoaded && !mapError ? (
+        {!mapLoaded && !mapError && !still ? (
           <div className="absolute bottom-4 left-4 rounded-[var(--as-radius-md)] bg-white px-3 py-2 text-sm font-semibold text-[var(--as-primary)] shadow-[var(--as-shadow-sm)]">
             กำลังโหลดแผนที่…
           </div>
@@ -564,13 +596,13 @@ export function FieldMap({
           <button
             type="button"
             onClick={locateMe}
-            className="absolute bottom-24 right-4 min-h-11 rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/92 px-4 text-sm font-bold text-[var(--as-primary)] shadow-[var(--as-shadow-sm)] backdrop-blur transition hover:bg-[var(--as-surface-soft)]"
+            className={`${panel ? draw.locate : "bottom-24 right-4"} absolute min-h-11 rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/92 px-4 text-sm font-bold text-[var(--as-primary)] shadow-[var(--as-shadow-sm)] backdrop-blur transition hover:bg-[var(--as-surface-soft)]`}
           >
             ไปที่ตำแหน่งฉัน
           </button>
         ) : null}
         {locationStatus ? (
-          <div className="absolute bottom-36 right-4 max-w-xs rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/94 px-3 py-2 text-sm text-[var(--as-ink-muted)] shadow-[var(--as-shadow-sm)]">
+          <div className={`${panel ? draw.locateStatus : "bottom-36 right-4"} absolute max-w-xs rounded-[var(--as-radius-sm)] border border-[var(--as-border)] bg-white/94 px-3 py-2 text-sm text-[var(--as-ink-muted)] shadow-[var(--as-shadow-sm)]`}>
             {locationStatus}
           </div>
         ) : null}
@@ -613,7 +645,7 @@ export function FieldMap({
             >
               <h2 className="font-bold text-[var(--as-primary)]">เพิ่มจุดด้วยพิกัด</h2>
               <p className="mt-2 text-sm leading-6 text-[var(--as-ink-muted)]">
-                กรอก WGS84 แบบทศนิยมตามลำดับรอบขอบเขตอย่างน้อย 3 จุด ระบบจะปิดรูปให้อัตโนมัติเมื่อบันทึก
+                ใส่พิกัดมุมแปลงทีละจุด เรียงไปรอบแปลง อย่างน้อย 3 จุด
               </p>
               <form className="mt-4 space-y-3" noValidate onSubmit={addCoordinatePoint}>
                 <div className="grid gap-3 md:grid-cols-2">
@@ -676,9 +708,10 @@ export function FieldMap({
 
   if (panel && editable) {
     return (
-      <div className={draw.layout}>
+      <div className={`${mapWorkspaceStyles.workspace} ${draw.layout}`}>
         {mapBox}
-        <aside className={draw.panel} aria-label="ข้อมูลแปลงใหม่">
+        <div className={draw.signOut}><LogoutButton /></div>
+        <aside ref={panelRef} className={draw.panel} aria-label="ข้อมูลแปลงใหม่">
           <div className={draw.panelScroll}>
             {panel.top}
             <div className={draw.method}>

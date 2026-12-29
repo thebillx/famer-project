@@ -21,8 +21,7 @@ const registrationSchema = z.object({
     .regex(/[A-Z]/, "เพิ่มตัวพิมพ์ใหญ่ภาษาอังกฤษ (A-Z) อย่างน้อย 1 ตัว")
     .regex(/[a-z]/, "เพิ่มตัวพิมพ์เล็กภาษาอังกฤษ (a-z) อย่างน้อย 1 ตัว")
     .regex(/[0-9]/, "เพิ่มตัวเลข (0-9) อย่างน้อย 1 ตัว"),
-  display_name: z.string().trim().min(1, "กรุณากรอกชื่อของคุณ"),
-  organization_name: z.string().trim().min(1, "กรุณากรอกชื่อองค์กร")
+  display_name: z.string().trim().min(1, "กรุณากรอกชื่อของคุณ")
 });
 
 type RegistrationValues = z.infer<typeof registrationSchema>;
@@ -35,8 +34,7 @@ export function useRegistrationForm(): UseFormReturn<RegistrationValues> {
     defaultValues: {
       email: "",
       password: "",
-      display_name: "",
-      organization_name: ""
+      display_name: ""
     }
   });
 }
@@ -62,7 +60,8 @@ export function RegistrationFields({ form, onPendingChange, replaceOnSuccess }: 
     try {
       await apiFetch("/api/v1/auth/register", {
         method: "POST",
-        body: JSON.stringify(values)
+        // Every account needs an organization behind it; one person signing up has no name for that.
+        body: JSON.stringify({ ...values, organization_name: `แปลงของ${values.display_name}` })
       });
       clearTenantAuthCache(queryClient);
       if (replaceOnSuccess) router.replace("/farms");
@@ -92,7 +91,7 @@ export function RegistrationFields({ form, onPendingChange, replaceOnSuccess }: 
           type="password"
           autoComplete="new-password"
           aria-required="true"
-          hint="ใช้อย่างน้อย 12 ตัว โดยมีตัวพิมพ์ใหญ่ (A-Z) ตัวพิมพ์เล็ก (a-z) และตัวเลข (0-9) อย่างละ 1 ตัวขึ้นไป"
+          hint="อย่างน้อย 12 ตัว มี A-Z, a-z และ 0-9 ครบ"
           error={form.formState.errors.password?.message}
           disabled={pending}
           {...form.register("password")}
@@ -104,15 +103,6 @@ export function RegistrationFields({ form, onPendingChange, replaceOnSuccess }: 
           error={form.formState.errors.display_name?.message}
           disabled={pending}
           {...form.register("display_name")}
-        />
-        <FormInput
-          label="ชื่อองค์กร"
-          autoComplete="organization"
-          aria-required="true"
-          hint="ตั้งชื่อเองได้ เช่น นาริมคลอง"
-          error={form.formState.errors.organization_name?.message}
-          disabled={pending}
-          {...form.register("organization_name")}
         />
         {serverError ? (
           <p className="as-server-error" role="alert">

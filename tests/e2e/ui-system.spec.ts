@@ -131,11 +131,9 @@ test("public auth frame is Thai-first, sample-safe, and separate from app naviga
   await expect(authModeButton(page, "เข้าสู่ระบบ")).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("img", { name: "ภาพประกอบขอบเขตแปลงตัวอย่างบนพื้นผิวแผนที่" })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "รหัสผ่าน", exact: true })).toHaveAccessibleDescription(
-    "ใช้อย่างน้อย 12 ตัว โดยมีตัวพิมพ์ใหญ่ (A-Z) ตัวพิมพ์เล็ก (a-z) และตัวเลข (0-9) อย่างละ 1 ตัวขึ้นไป"
+    "อย่างน้อย 12 ตัว มี A-Z, a-z และ 0-9 ครบ"
   );
-  await expect(page.getByRole("textbox", { name: "ชื่อองค์กร", exact: true })).toHaveAccessibleDescription(
-    "ตั้งชื่อเองได้ เช่น นาริมคลอง"
-  );
+  await expect(page.getByRole("textbox", { name: /องค์กร/ })).toHaveCount(0);
   await expect(page.locator("main .as-auth-layout > :first-child")).toHaveClass(/as-auth-form-panel/);
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(248, 247, 239)");
   await expect(page.locator(".as-auth-modes")).toHaveCSS("background-color", "rgb(239, 238, 229)");

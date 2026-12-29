@@ -3,13 +3,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Button, buttonClassName } from "../../../components/Button";
-import { FieldMap } from "../../../components/FieldMap";
-import { AppShell } from "../../../components/MapWorkspaceShell";
+import { FieldMap, MapStillPicture } from "../../../components/FieldMap";
+import draw from "../../../components/field-draw.module.css";
+import { AppShell, MapWorkspaceShell, mapWorkspaceStyles } from "../../../components/MapWorkspaceShell";
 import { EmptyState, FormInput, LoadingBlock } from "../../../components/Primitives";
 import { apiFetch } from "../../../lib/api";
 import { fieldTooLarge } from "../../../lib/fieldSize";
+import { FIRST_FIELD_VIEW, type MapView } from "../../../lib/map-style";
+import { dropMapStill, readMapStill } from "../../../lib/map-still";
 import { useFarmListPermissions } from "../../../lib/permissions";
 import { isTerminalAuthError, usePurgeOnTerminalAuth } from "../../../lib/tenantQueries";
 import type { Farm, FieldBoundary, GeoJsonPolygon, User } from "../../../lib/types";
@@ -30,8 +33,12 @@ function NewField() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const wantedArea = search.get("farm");
+  // Only for arriving from the first-field page; a later visit starts without it.
+  const [still] = useState(readMapStill);
+  useEffect(dropMapStill, []);
   const [name, setName] = useState("แปลง 1");
   const [geometry, setGeometry] = useState<GeoJsonPolygon | null>(null);
+  const [byCoordinates, setByCoordinates] = useState(false);
   const [pointCount, setPointCount] = useState(0);
   const [mapStatus, setMapStatus] = useState<"loading" | "ready" | "error">("loading");
   const [pickedArea, setPickedArea] = useState<string | null>(null);
@@ -87,11 +94,27 @@ function NewField() {
 
   if (terminalAuth || !organizations.length || !farms.isSuccess) {
     const loading = !terminalAuth && (identity.isPending || (identity.isSuccess && (farms.isPending || permissions.isPending || permissions.isFetching)));
+    // The same dark map page as before and after, so waiting does not flash a white one.
+    if (loading) {
+      return (
+        <MapWorkspaceShell accountLabel={null} showNav={false} skipLabel="ข้ามไปยังเนื้อหา">
+          <div className={`${mapWorkspaceStyles.workspace} ${draw.layout}`}>
+            <div className={draw.canvas}>{still ? <MapStillPicture still={still} /> : null}</div>
+            <aside className={draw.panel} aria-label="ข้อมูลแปลงใหม่">
+              <div className={draw.panelScroll}>
+                <h1 className="text-[1.45rem] font-bold leading-snug text-[var(--as-ink)]">เพิ่มแปลง</h1>
+                <LoadingBlock label="กำลังตรวจสอบสิทธิ์การเพิ่มแปลง…" />
+              </div>
+            </aside>
+          </div>
+        </MapWorkspaceShell>
+      );
+    }
     return (
       <AppShell>
         <div className="mx-auto w-full max-w-[640px] space-y-5 px-5 py-8">
           <h1 className="text-[2rem] font-bold leading-tight text-[var(--as-ink)]">เพิ่มแปลง</h1>
-          {loading ? <LoadingBlock label="กำลังตรวจสอบสิทธิ์การเพิ่มแปลง…" /> : terminalAuth ? (
+          {terminalAuth ? (
             <EmptyState
               title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง"
               description="เข้าสู่ระบบแล้วกลับมาเพิ่มแปลงได้"
@@ -108,8 +131,16 @@ function NewField() {
     );
   }
 
+  // Open where the last page was looking: the area's own fields, or the first-field backdrop.
+  const nearby = queryClient.getQueryData<FieldBoundary[]>(["fields", identity.data?.id, area])?.[0]?.geometry.coordinates[0][0];
+  const startView: MapView | undefined = nearby
+    ? { center: [nearby[0], nearby[1]], zoom: 14 }
+    : still || farms.data.length === 0 ? FIRST_FIELD_VIEW : undefined;
+
   const missing = pointCount < 3
-    ? pointCount === 0 ? "แตะมุมแปลงบนแผนที่ทีละจุด" : `แตะเพิ่มอีก ${3 - pointCount} จุด`
+    ? pointCount === 0
+      ? byCoordinates ? "ใส่พิกัดอย่างน้อย 3 จุด" : "แตะมุมแปลงบนแผนที่ทีละจุด"
+      : `${byCoordinates ? "ใส่พิกัด" : "แตะ"}เพิ่มอีก ${3 - pointCount} จุด`
     : !geometry ? "เส้นขอบแปลงตัดกัน ลองขยับจุด"
     : fieldTooLarge(geometry) ? "แปลงใหญ่เกินไป ซูมเข้าใกล้แปลงแล้ววาดใหม่"
     : mapStatus === "loading" ? "กำลังเตรียมแผนที่…"
@@ -118,12 +149,15 @@ function NewField() {
     : null;
 
   return (
-    <AppShell>
+    <MapWorkspaceShell accountLabel={null} showNav={false} skipLabel="ข้ามไปยังเนื้อหา">
       <FieldMap
         editable
+        startView={startView}
+        still={startView === FIRST_FIELD_VIEW ? still : null}
         onGeometryChange={setGeometry}
         onPointCountChange={setPointCount}
         onMapStatusChange={setMapStatus}
+        onEntryModeChange={(mode) => setByCoordinates(mode === "coordinates")}
         panel={{
           top: (
             <>
@@ -132,7 +166,8 @@ function NewField() {
                 label="ชื่อแปลง"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="เช่น แปลงริมคลอง"
+                placeholder="กรุณากรอกชื่อแปลง"
+                hint={name.trim() ? undefined : "ตั้งชื่อให้รู้ว่าเป็นแปลงไหน เช่น นาหลังบ้าน"}
                 maxLength={200}
                 aria-required="true"
               />
@@ -161,8 +196,8 @@ function NewField() {
                     label="ชื่อพื้นที่"
                     value={areaName}
                     onChange={(event) => setAreaName(event.target.value)}
-                    placeholder="เช่น บ้านแม่เหียะ"
-                    hint="หนึ่งพื้นที่มีได้หลายแปลง"
+                    placeholder="กรุณากรอกชื่อพื้นที่"
+                    hint="ตั้งชื่อที่คุณจำง่าย หนึ่งพื้นที่มีได้หลายแปลง"
                     maxLength={200}
                     aria-required="true"
                   />
@@ -180,7 +215,7 @@ function NewField() {
             </>
           ),
           bottom: (
-            <div className="sticky bottom-0 z-10 space-y-3 border-t border-[rgb(25_45_36/0.08)] bg-[#fbfbf7] px-[22px] pb-4 pt-3.5">
+            <div className={`${draw.foot} space-y-3`}>
               <p className="text-[0.9375rem] font-semibold text-[var(--as-ink)]" role="status">{missing ?? "พร้อมบันทึก"}</p>
               {save.isError ? (
                 <p role="alert" className="rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] p-3 text-sm font-semibold text-[var(--as-danger)]">
@@ -200,6 +235,6 @@ function NewField() {
           )
         }}
       />
-    </AppShell>
+    </MapWorkspaceShell>
   );
 }

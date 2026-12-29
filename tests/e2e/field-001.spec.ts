@@ -16,7 +16,6 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await page.getByLabel("อีเมล").fill(email);
   await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
   await page.getByLabel("ชื่อของคุณ").fill("Field Farmer");
-  await page.getByLabel("ชื่อองค์กร").fill("Field Org");
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
@@ -97,6 +96,7 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await page.getByRole("button", { name: "ล้างขอบเขต" }).click();
   await expect(mapContainer).toHaveAttribute("data-vertex-count", "0");
 
+  await expect(page.getByText("ใส่พิกัดอย่างน้อย 3 จุด", { exact: true })).toBeVisible();
   const latitude = page.getByLabel("ละติจูด");
   const longitude = page.getByLabel("ลองจิจูด");
   await expect(page.getByText("เช่น 18.7901", { exact: true })).toBeVisible();
@@ -249,7 +249,6 @@ test("field draft stays recoverable when the base map is unavailable", async ({ 
   await page.getByLabel("อีเมล").fill(email);
   await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
   await page.getByLabel("ชื่อของคุณ").fill("Fallback Farmer");
-  await page.getByLabel("ชื่อองค์กร").fill("Fallback Org");
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
@@ -309,7 +308,6 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
   await page.getByLabel("อีเมล").fill(email);
   await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
   await page.getByLabel("ชื่อของคุณ").fill("Map Farmer");
-  await page.getByLabel("ชื่อองค์กร").fill("Map Org");
   await page.locator("form").getByRole("button", { name: "สมัครสมาชิก", exact: true }).click();
   await expect(page).toHaveURL(/\/farms$/);
 
@@ -335,7 +333,13 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
     for (const position of corners) await map.click({ position });
   };
 
-  // The map opens on the whole country, where the same four taps outline half of it.
+  // Zoomed out to the whole country, the same four taps outline half of it.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let turn = 0; turn < 14; turn++) {
+    await page.mouse.wheel(0, 500);
+    await page.waitForTimeout(100);
+  }
+  await page.waitForTimeout(500);
   await draw();
   await expect(page.getByText("แปลงใหญ่เกินไป ซูมเข้าใกล้แปลงแล้ววาดใหม่", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeDisabled();

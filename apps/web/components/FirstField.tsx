@@ -2,20 +2,19 @@
 
 import maplibregl from "maplibre-gl";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { mapStyle } from "../lib/map-style";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { FIRST_FIELD_VIEW, mapStyle } from "../lib/map-style";
+import { keepMapStill } from "../lib/map-still";
 import { buttonClassName } from "./Button";
 import { MapCreditsDetails, MapWatermark, writeFullCredits } from "./MapCredits";
 import { LogoutButton, MapWorkspaceShell, mapWorkspaceStyles } from "./MapWorkspaceShell";
 import { SampleAnswer } from "./SampleAnswer";
 import styles from "./first-field.module.css";
 
-// Rice land in the central plain. Only a backdrop: nobody's field has been drawn yet.
-const BACKDROP = { center: [100.13, 14.52] as [number, number], zoom: 13 };
-
 /** What a person with no fields sees: why to draw one, and the way to do it. */
 export default function FirstField() {
   const mapRef = useRef<HTMLDivElement>(null);
+  const liveMapRef = useRef<maplibregl.Map | null>(null);
   const creditsRef = useRef<HTMLDivElement>(null);
   const [mapShown, setMapShown] = useState(false);
   const [mapReady, setMapReady] = useState(false);
@@ -24,7 +23,7 @@ export default function FirstField() {
     if (!mapRef.current) return;
     let map: maplibregl.Map;
     try {
-      map = new maplibregl.Map({ container: mapRef.current, style: mapStyle(), ...BACKDROP, interactive: false, attributionControl: false });
+      map = new maplibregl.Map({ container: mapRef.current, style: mapStyle(), ...FIRST_FIELD_VIEW, interactive: false, attributionControl: false });
     } catch {
       return; // Without WebGL the plain backdrop stays, and everything on the page still works.
     }
@@ -32,12 +31,22 @@ export default function FirstField() {
     // Tiles appear one by one, so the credit is there before the first of them.
     const removeCredits = writeFullCredits(map, creditsRef.current);
     setMapShown(true);
-    map.once("load", () => setMapReady(true));
+    map.once("load", () => {
+      liveMapRef.current = map;
+      setMapReady(true);
+    });
     return () => {
+      liveMapRef.current = null;
       removeCredits();
       map.remove();
     };
   }, []);
+
+  const openDrawing = (event: MouseEvent) => {
+    // A click that opens another tab leaves this page, and its map, where they are.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (liveMapRef.current) keepMapStill(liveMapRef.current);
+  };
 
   return (
     <MapWorkspaceShell accountLabel={null} showNav={false} skipLabel="ข้ามไปยังเนื้อหา">
@@ -57,7 +66,7 @@ export default function FirstField() {
             <SampleAnswer loading="eager" />
             <small>ตัวอย่าง</small>
           </div>
-          <Link href="/farms/new" className={buttonClassName({ size: "lg", className: styles.action })}>วาดแปลงแรก</Link>
+          <Link href="/farms/new" onClick={openDrawing} className={buttonClassName({ size: "lg", className: styles.action })}>วาดแปลงแรก</Link>
           <div className={styles.credits} hidden={!mapShown}><MapCreditsDetails hostRef={creditsRef} /></div>
         </section>
       </div>
