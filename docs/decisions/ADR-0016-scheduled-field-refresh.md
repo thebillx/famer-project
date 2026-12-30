@@ -244,10 +244,13 @@ Unique key: `(usage_date, provider, kind)`. The design-only `api_usage_daily`
 ### Amendment, 2026-12-30: the first measurement follows the save
 
 Accepted by the owner. Right after a person saves a new field, the web app calls the
-existing latest-image search and then measures the newest clear image, once. A field
-that still has no measurement offers the same step as one button. No endpoint, table or
-limit is added: both calls are user-triggered paths already covered by the quota guard
-(§4), and opening a field never starts them.
+existing latest-image search and the ADR-0011 history search for the 45 days before that
+image, then measures the newest clear image and the clear one before it, once, trying at
+most three images. The field can then be compared from its first day. A field with no
+measurement, or only one, offers the same step as one button. No endpoint, table or
+limit is added: the searches use the free catalog, measuring is covered by the quota guard
+(§4), and opening a field never starts them. This amends ADR-0011's "without automatic
+provider work" for the moment after a save only.
 
 ## Validation plan
 

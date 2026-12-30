@@ -349,7 +349,7 @@ test("farm inspection overview prioritizes cached evidence across list map and i
 
   await pick(page, "A01");
   await expect(verdict.getByRole("heading", { name: "ยังไม่ต้องไป" })).toBeVisible();
-  await expect(verdict).toContainText("ภาพ 22 ส.ค. ไม่มีส่วนไหนเขียวน้อยลงชัดเจน");
+  await expect(verdict).toContainText("ภาพ 22 ส.ค. เทียบกับ 12 ส.ค. ไม่มีส่วนไหนเขียวน้อยลงชัดเจน");
   // A calm answer is one line: no pictures until asked for.
   await expect(page.getByRole("region", { name: "ภาพเทียบสองวัน" })).toHaveCount(0);
 });
@@ -420,6 +420,7 @@ test("the phone line sums up the area without calling an unknown field fine", as
   for (const [items, text, tone] of [
     [[flaggedItem(fields[1]), unknown], "ควรไปดู 1 จาก 2 แปลง", "attention"],
     [[visited, unknown], "ยังบอกไม่ได้ 1 จาก 2 แปลง", "unknown"],
+    [[clear, { ...unknown, field_id: fields[1].id, status: "FIRST_OBSERVATION" }], "เพิ่งวัดได้ครั้งแรก 1 จาก 2 แปลง", "unknown"],
     [[visited, clear], "ไปดูครบแล้ว", "visited"],
     [[clear, { ...clear, field_id: fields[1].id }], "ยังไม่ต้องไป ทั้ง 2 แปลง", "clear"]
   ] as const) {
@@ -716,6 +717,7 @@ for (const outcome of [
       cloud_percent: 6, source: "Sentinel-2", status: "USABLE", imagery_available: true, geometry_hash: "a".repeat(64),
       analysis_eligible: true, analysis_ready: false, comparison_eligible: true, ...outcome.observation
     }] : []));
+    await page.route(`${api}/observations/backfill`, (route) => json(route, {}));
     await page.route(`${api}/observations/*/ndvi-summary`, (route) => json(route, { error: { code: outcome.error?.code, message: "-" } }, outcome.error?.status));
     await page.goto(`/farms/${farm.id}?field=${fields[0].id}`);
 
@@ -730,6 +732,64 @@ for (const outcome of [
     expect(searches).toBe(1);
   });
 }
+
+test("a field measured once leads with its greenness, and says when no earlier image helps", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const once = flaggedItem(fields[0], {
+    status: "FIRST_OBSERVATION", needs_inspection: false, previous_observation_id: null, previous_acquired_at: null, previous_ndvi_mean: null,
+    ndvi_delta: null, direction: null, changed_area_rai: null, common_support_ratio: null,
+    level_guidance: { code: "HIGH", tone: "positive", title: "พืชเขียวดี", meaning: "-", actions: ["-"], caution: "-", policy_version: "agriscope-ndvi-guidance-v1" }
+  });
+  await mockWorkspace(page, { inspectionResponse: [once], fieldsResponse: [fields[0]] });
+  await mockCsrf(page);
+  const api = `http://localhost:8000/api/v1/fields/${fields[0].id}`;
+  const ranges: unknown[] = [];
+  await page.route(`${api}/satellite/search-latest`, (route) => json(route, { ...latest, field_id: fields[0].id }));
+  await page.route(`${api}/observations/backfill`, (route) => {
+    ranges.push(route.request().postDataJSON());
+    return json(route, {});
+  });
+  await page.route(`${api}/observations`, (route) => json(route, [{
+    observation_id: "10000000-0000-0000-0000-000000000009", field_id: fields[0].id, acquired_at: "2026-08-12T03:00:00Z",
+    cloud_percent: 88, source: "Sentinel-2", status: "POOR_QUALITY", imagery_available: true, geometry_hash: "a".repeat(64),
+    analysis_eligible: false, analysis_ready: false, comparison_eligible: false
+  }]));
+  await page.goto(`/farms/${farm.id}`);
+
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await expect(verdict.getByRole("heading", { name: "พืชเขียวดี" })).toBeVisible();
+  await expect(verdict).not.toContainText(/ยังบอกไม่ได้|ปกติ|ไปดู|ยังไม่ต้องไป/);
+  expect(ranges).toEqual([]);
+  await verdict.getByRole("button", { name: "หาภาพก่อนหน้ามาเทียบ" }).click();
+  await expect(verdict.getByRole("status")).toContainText("มีเมฆมาก (88%)");
+  await expect(verdict.getByRole("button")).toHaveCount(0);
+  expect(ranges).toEqual([{ start_at: "2026-07-08T03:00:00.000Z", end_at: "2026-08-22T03:00:00Z" }]);
+});
+
+test("a view-only account measures without claiming that earlier images were searched", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page, { role: "viewer" });
+  await mockCsrf(page);
+  const api = `http://localhost:8000/api/v1/fields/${fields[0].id}`;
+  const observation = {
+    observation_id: "10000000-0000-0000-0000-000000000009", field_id: fields[0].id, acquired_at: "2026-08-22T03:00:00Z",
+    cloud_percent: 6, source: "Sentinel-2", status: "USABLE", imagery_available: true, geometry_hash: "a".repeat(64),
+    analysis_eligible: true, analysis_ready: false, comparison_eligible: true
+  };
+  const analysis = { ...observation, algorithm_version: "agriscope-ndvi-summary-v1+agriscope-ndvi-raster-v1", bounds: [98.9, 18.7, 98.91, 18.71] };
+  let historySearches = 0;
+  await page.route(`${api}/satellite/search-latest`, (route) => json(route, { ...latest, field_id: fields[0].id }));
+  await page.route(`${api}/observations/backfill`, (route) => { historySearches += 1; return json(route, {}, 403); });
+  await page.route(`${api}/observations`, (route) => json(route, [observation]));
+  await page.route(`${api}/observations/*/ndvi-*`, (route) => json(route, analysis));
+  await page.route(`${api}/observations/*/ndvi-raster/image`, (route) => route.fulfill({ contentType: "image/png", body: "png" }));
+  await page.goto(`/farms/${farm.id}?field=${fields[0].id}`);
+
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await verdict.getByRole("button", { name: "วัดความเขียวของแปลงนี้" }).click();
+  await expect(verdict.getByRole("status")).toHaveText("รออีกภาพมาเทียบ");
+  expect(historySearches).toBe(0);
+});
 
 test("each field keeps its own zone state: one ready, one failed", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

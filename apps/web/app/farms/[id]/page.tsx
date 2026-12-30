@@ -64,6 +64,7 @@ function FieldVerdict({
   const places = zone && !extent ? zonePlacement(field.geometry, zone.geometry) : [];
   const share = changedShare(areaRai, field.area_rai);
   const latest = item?.latest_acquired_at ? imageDate(item.latest_acquired_at) : null;
+  const previous = item?.previous_acquired_at ? imageDate(item.previous_acquired_at) : null;
   // FIRST_OBSERVATION and NO_ANALYSIS share an attention value but not a meaning.
   const notMeasured = item?.status === "FIRST_OBSERVATION"
     ? { title: "ยังบอกไม่ได้", body: `มีภาพ${latest ? ` ${latest} ` : ""}ภาพเดียว รออีกภาพมาเทียบ` }
@@ -74,7 +75,7 @@ function FieldVerdict({
       body: `${zone ? "ส่วนสีส้มเขียวน้อยลง" : "บางส่วนเขียวน้อยลง"}${share ? ` ${share}` : ""}`
     },
     visited: { title: "ไปดูแล้ว", body: "ถ้าภาพรอบใหม่เขียวน้อยลงอีก จะบอกให้ไปดูใหม่" },
-    clear: { title: "ยังไม่ต้องไป", body: `${latest ? `ภาพ ${latest} ` : ""}ไม่มีส่วนไหนเขียวน้อยลงชัดเจน` },
+    clear: { title: "ยังไม่ต้องไป", body: `${latest ? `ภาพ ${latest} ${previous ? `เทียบกับ ${previous} ` : ""}` : ""}ไม่มีส่วนไหนเขียวน้อยลงชัดเจน` },
     // The server uses this status for more than one reason, so no cause (such as cloud) is named.
     insufficient: { title: "ยังบอกไม่ได้", body: "ภาพล่าสุดยังเทียบกับครั้งก่อนไม่ได้ รอภาพรอบใหม่" },
     awaiting: notMeasured,
@@ -83,7 +84,6 @@ function FieldVerdict({
   return (
     <section className={styles.verdict} data-attention={attention} aria-label="สรุปแปลงนี้">
       <h3 ref={titleRef} tabIndex={-1}>{copy.title}</h3>
-      {item?.status === "FIRST_OBSERVATION" && item.level_guidance ? <p>วัดความเขียวครั้งแรกแล้ว: {item.level_guidance.title}</p> : null}
       <p>{copy.body}</p>
       {attention === "attention" && !zone && zoneState !== "missing" ? (
         <p className={styles.verdictPlace} role="status">{zoneState === "loading" ? "กำลังหาว่าอยู่ตรงไหนของแปลง…" : "ยังโหลดตำแหน่งในแปลงไม่ได้"}</p>
@@ -539,11 +539,14 @@ export default function FarmDetailPage() {
                 <section className={styles.verdict} data-attention="pending" aria-label="สรุปแปลงนี้">
                   <h3>กำลังอ่านผล…</h3>
                 </section>
-              ) : selectedInspection?.status === "NO_ANALYSIS" && !latestIsDemoSource ? (
+              ) : (selectedInspection?.status === "NO_ANALYSIS" || selectedInspection?.status === "FIRST_OBSERVATION") && !latestIsDemoSource ? (
                 <FirstResult
                   key={selectedField.id}
                   fieldId={selectedField.id}
                   identityId={identity.data.id}
+                  item={selectedInspection}
+                  ready={!satelliteLatest.isPending && !permission.isLoading}
+                  canManage={permission.canManage}
                   onTerminalAuth={handleSatelliteTerminalAuth}
                 />
               ) : (

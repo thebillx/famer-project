@@ -644,7 +644,7 @@ test("[mocked-api] a single image says there is nothing to compare with", async 
     overview: () => ({ status: "FIRST_OBSERVATION", previous_observation_id: null, previous_acquired_at: null, previous_ndvi_mean: null, ndvi_delta: null, direction: null, changed_area_rai: null })
   });
   await openHistory(page);
-  await expect(panel(page).getByRole("region", { name: "สรุปแปลงนี้" })).toContainText("มีภาพ 22 ส.ค. ภาพเดียว รออีกภาพมาเทียบ");
+  await expect(panel(page).getByRole("region", { name: "สรุปแปลงนี้" })).toContainText(/วัดจากภาพ 22 ส\.ค\.\s*รออีกภาพมาเทียบ/);
   await expect(details(page).getByText("ไม่มีภาพก่อนหน้านี้ให้เทียบ")).toBeVisible();
   await expect(number(page, "ค่าความเขียว")).toHaveText("0.62");
   await expect(number(page, "ต่างจากครั้งก่อน")).toHaveText("—");

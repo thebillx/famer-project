@@ -23,7 +23,8 @@ export const SATELLITE_BASEMAP_STYLE: StyleSpecification = {
       type: "raster",
       tiles: [`${EOX_WMTS}/overlay_bright_3857/default/g/{z}/{y}/{x}.png`],
       tileSize: 256,
-      maxzoom: 16,
+      // EOX has no labels past 14; stretched ones turn into huge blurred letters.
+      maxzoom: 14,
       attribution:
         'Labels © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Rendering © <a href="https://maps.eox.at" target="_blank" rel="noopener">EOX</a>'
     }
@@ -31,7 +32,7 @@ export const SATELLITE_BASEMAP_STYLE: StyleSpecification = {
   layers: [
     { id: "background", type: "background", paint: { "background-color": "#1f2a22" } },
     { id: "eox-cloudless", type: "raster", source: "eox-cloudless" },
-    { id: "eox-labels", type: "raster", source: "eox-labels", paint: { "raster-opacity": 0.85 } }
+    { id: "eox-labels", type: "raster", source: "eox-labels", maxzoom: 14, paint: { "raster-opacity": 0.85 } }
   ]
 };
 
