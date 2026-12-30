@@ -6,12 +6,10 @@ import { ApiError, apiFetch, isQuotaExhausted, QUOTA_EXHAUSTED_MESSAGE } from ".
 import { imageDate } from "../lib/imageDate";
 import { takeNewField } from "../lib/newField";
 import type { FarmInspectionOverviewItem, Observation, SatelliteSearch } from "../lib/types";
-import { measuredQuery, unusableNote } from "./FieldEvidence";
+import { measuredQuery, unmeasurable, unusableNote } from "./FieldEvidence";
 import { mapWorkspaceStyles as styles } from "./MapWorkspaceShell";
 
 const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
-/** The image itself cannot be measured: trying the same one again would not help. */
-const UNMEASURABLE = new Set(["satellite_insufficient_quality", "satellite_no_data"]);
 
 function problemText(error: unknown): string {
   if (isQuotaExhausted(error)) return QUOTA_EXHAUSTED_MESSAGE;
@@ -22,6 +20,16 @@ function problemText(error: unknown): string {
 /** How far back an earlier image may be to compare with, and how many images one run may measure. */
 const COMPARE_DAYS = 45;
 const MAX_MEASURED = 3;
+/** Up to this much cloud in the whole scene a field is usually visible; cloudier images are tried last. */
+const LIKELY_CLEAR_PERCENT = 30;
+
+/** Newest first among the likely clear images, then the rest from the least cloudy. */
+function byChance(newest: Observation[]): Observation[] {
+  const cloud = (item: Observation) => item.cloud_percent ?? 100;
+  const likely = newest.filter((item) => cloud(item) <= LIKELY_CLEAR_PERCENT);
+  const rest = newest.filter((item) => cloud(item) > LIKELY_CLEAR_PERCENT).sort((a, b) => cloud(a) - cloud(b));
+  return [...likely, ...rest];
+}
 
 const utcDay = (item: Observation) => item.acquired_at.slice(0, 10);
 
@@ -78,7 +86,7 @@ export function FirstResult({ fieldId, identityId, item, ready, canManage, onTer
       const measuredDays = new Set<string>();
       let tried = 0;
       let failure: unknown = null;
-      for (const entry of clear) {
+      for (const entry of byChance(clear)) {
         if (measuredDays.size === 2 || tried === MAX_MEASURED) break;
         // Two pictures of one pass are not two dates.
         if (measuredDays.has(utcDay(entry))) continue;
@@ -88,7 +96,7 @@ export function FirstResult({ fieldId, identityId, item, ready, canManage, onTer
           measuredDays.add(utcDay(entry));
         } catch (error) {
           // An unclear image is skipped for an earlier one; anything else ends the run.
-          if (error instanceof ApiError && UNMEASURABLE.has(error.code)) continue;
+          if (unmeasurable(error)) continue;
           failure = error;
           break;
         }

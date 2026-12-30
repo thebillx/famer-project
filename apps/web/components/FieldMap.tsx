@@ -1,6 +1,6 @@
 "use client";
 
-import maplibregl, { LngLatBounds, Map, Marker } from "maplibre-gl";
+import maplibregl, { LngLatBounds, Map, Marker, type IControl } from "maplibre-gl";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { mapStyle, type MapView } from "../lib/map-style";
 import type { MapStill } from "../lib/map-still";
@@ -112,6 +112,31 @@ function fallbackPreviewPoints(points: LngLat[]) {
   ]);
 }
 
+/** The same buttons as the field page's map, without the ones that need saved fields. */
+class ZoomButtons implements IControl {
+  private container: HTMLElement | null = null;
+
+  onAdd(map: Map): HTMLElement {
+    this.container = document.createElement("div");
+    this.container.className = "maplibregl-ctrl agri-map-controls";
+    for (const [label, glyph, zoom] of [["ขยายแผนที่", "+", () => map.zoomIn()], ["ย่อแผนที่", "−", () => map.zoomOut()]] as const) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      button.textContent = glyph;
+      button.addEventListener("click", () => zoom());
+      this.container.append(button);
+    }
+    return this.container;
+  }
+
+  onRemove(): void {
+    this.container?.remove();
+    this.container = null;
+  }
+}
+
 function drawingInstruction(
   mode: EntryMode,
   pointCount: number,
@@ -194,6 +219,7 @@ export function FieldMap({
   const [mapLoaded, setMapLoaded] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
   const [mapAttempt, setMapAttempt] = useState(0);
+  const [tilesLate, setTilesLate] = useState(false);
   const [locationStatus, setLocationStatus] = useState<string | null>(null);
   const [geolocationAvailable, setGeolocationAvailable] = useState(false);
   const [latitudeInput, setLatitudeInput] = useState("");
@@ -243,7 +269,26 @@ export function FieldMap({
       onMapStatusChange?.("error");
     };
     canvas.addEventListener("webglcontextlost", handleContextLost);
-    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), panel ? "bottom-right" : "top-right");
+    if (panel) map.addControl(new ZoomButtons(), "bottom-right");
+    else map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
+    let lateTimer: number | undefined;
+    map.on("movestart", () => {
+      lateTimer ??= window.setTimeout(() => setTilesLate(!map.areTilesLoaded()), 800);
+    });
+    map.on("idle", () => {
+      window.clearTimeout(lateTimer);
+      lateTimer = undefined;
+      setTilesLate(false);
+    });
+    const handleOnline = () => {
+      if (!mapReadyRef.current) return;
+      setMapError(null);
+      // Pictures asked for while offline are not asked for again by themselves.
+      for (const [id, source] of Object.entries(map.getStyle().sources)) {
+        if (source.type === "raster" || source.type === "vector") map.refreshTiles(id);
+      }
+    };
+    window.addEventListener("online", handleOnline);
     map.on("dragstart", () => {
       dragStateRef.current.dragging = true;
     });
@@ -278,6 +323,8 @@ export function FieldMap({
       }
     });
     map.on("error", () => {
+      // Without a connection the page says so once, and the map catches up when it is back.
+      if (mapReadyRef.current && !navigator.onLine) return;
       setMapError("ไม่สามารถโหลดแผนที่พื้นฐานได้ กรุณาตรวจสอบการเชื่อมต่อหรือค่าแผนที่");
       if (!mapReadyRef.current) onMapStatusChange?.("error");
     });
@@ -285,6 +332,9 @@ export function FieldMap({
       mapReadyRef.current = false;
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
+      window.clearTimeout(lateTimer);
+      window.removeEventListener("online", handleOnline);
+      setTilesLate(false);
       canvas.removeEventListener("webglcontextlost", handleContextLost);
       removeCredits();
       map.remove();
@@ -572,6 +622,7 @@ export function FieldMap({
         </div>
 
         {mapLoaded ? <MapWatermark /> : null}
+        {panel && mapLoaded && tilesLate && !mapError ? <p className={draw.mapWait} role="status">กำลังโหลดแผนที่…</p> : null}
         {!mapLoaded && !mapError && !still ? (
           <div className="absolute bottom-4 left-4 rounded-[var(--as-radius-md)] bg-white px-3 py-2 text-sm font-semibold text-[var(--as-primary)] shadow-[var(--as-shadow-sm)]">
             กำลังโหลดแผนที่…
@@ -580,7 +631,7 @@ export function FieldMap({
         {mapError && fallbackPoints.length === 0 ? (
           <div
             role="alert"
-            className="absolute bottom-8 left-4 flex max-w-sm flex-wrap items-center gap-2 rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] px-3 py-2 text-sm font-semibold text-[var(--as-danger)] shadow-[var(--as-shadow-sm)]"
+            className={`${panel ? draw.mapAlert : "bottom-8 left-4"} absolute flex max-w-sm flex-wrap items-center gap-2 rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] px-3 py-2 text-sm font-semibold text-[var(--as-danger)] shadow-[var(--as-shadow-sm)]`}
           >
             <span>{mapError}</span>
             <button

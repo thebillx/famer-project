@@ -79,6 +79,7 @@ class FarmInspectionOverviewItemResponse(BaseModel):
     field_id: str
     status: Literal[
         "NEEDS_INSPECTION",
+        "AWAITING_CONFIRMATION",
         "MEASURED",
         "NOT_ASSESSABLE",
         "FIRST_OBSERVATION",

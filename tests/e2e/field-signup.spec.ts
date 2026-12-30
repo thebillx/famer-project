@@ -85,7 +85,7 @@ test("registration submits the four-field auth contract, retries safely, and rea
     expect(state.registerCalls).toBe(1);
   } finally { release(); }
   const formError = form.getByRole("alert");
-  await expect(formError).toContainText("สมัครสมาชิกไม่สำเร็จ ตรวจสอบข้อมูลที่กรอกแล้วลองอีกครั้ง");
+  await expect(formError).toContainText("ติดต่อระบบไม่ได้ตอนนี้ ลองอีกครั้งในอีกสักครู่");
   await expect(formError).not.toContainText("private fixture detail");
   await expect(submit).toBeEnabled();
 
@@ -242,7 +242,7 @@ test("a signed-in user can retry logout and the protected page hides its actions
   expect(logoutCalls).toBe(2);
 
   await page.goto("/farms");
-  await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "กรุณาเข้าสู่ระบบ" })).toBeVisible();
   await expect(logout).toHaveCount(0);
   await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toHaveCount(0);
 });

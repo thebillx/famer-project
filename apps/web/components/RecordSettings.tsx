@@ -41,8 +41,12 @@ export function RecordSettings({
 }) {
   const queryClient = useQueryClient();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [name, setName] = useState(record.name);
-  const [province, setProvince] = useState(record.province ?? "");
+  // Null until typed in: a box drawn again (the account is checked after the connection returns)
+  // must show the saved name, not an older one that a second save would bring back.
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const [typedProvince, setTypedProvince] = useState<string | null>(null);
+  const name = typedName ?? record.name;
+  const province = typedProvince ?? record.province ?? "";
   const [confirming, setConfirming] = useState(false);
   // A background re-check of the role briefly reports "cannot manage"; keep the last settled answer meanwhile.
   const [allowed, setAllowed] = useState<boolean | null>(null);
@@ -95,7 +99,7 @@ export function RecordSettings({
             <FormInput
               label={`ชื่อ${kind}`}
               value={name}
-              onChange={(event) => { setName(event.target.value); saveRecord.reset(); }}
+              onChange={(event) => { setTypedName(event.target.value); saveRecord.reset(); }}
               maxLength={200}
               aria-required="true"
               error={name.trim() ? undefined : `กรุณาตั้งชื่อ${kind}`}
@@ -104,7 +108,7 @@ export function RecordSettings({
               <FormInput
                 label="จังหวัด (ไม่ใส่ก็ได้)"
                 value={province}
-                onChange={(event) => { setProvince(event.target.value); saveRecord.reset(); }}
+                onChange={(event) => { setTypedProvince(event.target.value); saveRecord.reset(); }}
                 maxLength={120}
               />
             ) : null}
@@ -114,7 +118,7 @@ export function RecordSettings({
                 {saveRecord.isPending ? "กำลังบันทึก…" : "บันทึก"}
               </Button>
               <p role="status" className="text-sm text-[var(--as-ink-muted)]">
-                {saveRecord.isSuccess ? "บันทึกแล้ว" : ""}
+                {saveRecord.isSuccess ? "บันทึกแล้ว" : saveRecord.isPaused || deleteRecord.isPaused ? "ไม่มีอินเทอร์เน็ต ต่อได้แล้วจะทำต่อให้เอง" : ""}
               </p>
             </div>
             {saveRecord.isError ? <p role="alert" className="text-sm font-semibold text-[var(--as-danger)]">บันทึกไม่สำเร็จ ลองอีกครั้ง</p> : null}

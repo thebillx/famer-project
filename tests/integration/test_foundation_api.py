@@ -2198,6 +2198,7 @@ def _cached_overview_analysis(
     geometry_hash: str | None = None,
     valid_mask=None,
     raster_bounds: tuple[float, float, float, float] | None = None,
+    lower_corner: float | None = None,
 ) -> str:
     import numpy as np
     from rasterio.io import MemoryFile
@@ -2212,6 +2213,8 @@ def _cached_overview_analysis(
         west, south, east, north = raster_bounds
     transform = from_bounds(west, south, east, north, 4, 4)
     values = np.full((4, 4), value, dtype="float32")
+    if lower_corner is not None:
+        values[0, 0] = lower_corner
     valid = (
         np.ones((4, 4), dtype="float32")
         if valid_mask is None
@@ -2403,6 +2406,55 @@ def test_farm_inspection_overview_uses_cached_current_geometry_only(client: Test
     with _connect() as conn:
         conn.execute("UPDATE farms SET status='disabled' WHERE id=%s", (farm["id"],))
     assert client.get(f"/api/v1/farms/{farm['id']}/inspection-overview").status_code == 404
+
+
+def test_overview_asks_for_a_visit_only_when_the_drop_is_large_enough(client: TestClient):
+    registered = _register(client, "inspection-extent@example.com")
+    farm = _create_farm(client, registered["organization"]["id"], "Extent Farm")
+    field = _create_field(client, farm["id"], "One corner")
+    with _connect() as conn:
+        for day, corner in ((12, None), (22, 0.40)):
+            _cached_overview_analysis(
+                conn, field=field, acquired_at=datetime(2026, 8, day, 3, tzinfo=UTC),
+                value=0.60, lower_corner=corner, item_id=f"EXTENT_{day}"
+            )
+        # One cell in sixteen: under 5% only once the field is larger than the raster's own size.
+        conn.execute("UPDATE fields SET area_sqm = area_sqm * 2 WHERE id = %s", (field["id"],))
+    item = _overview_item(client, field)
+    assert item["changed_area_rai"] > 0
+    assert (item["status"], item["needs_inspection"]) == ("MEASURED", False)
+    assert item["change_guidance"]["code"] == "STABLE"
+
+
+@pytest.mark.parametrize(
+    ("third", "status", "compared_with_first"),
+    [(None, "AWAITING_CONFIRMATION", True), (0.12, "NEEDS_INSPECTION", True), (0.69, "MEASURED", True)],
+)
+def test_a_sudden_whole_field_drop_waits_for_the_next_image(
+    client: TestClient, third: float | None, status: str, compared_with_first: bool
+):
+    registered = _register(client, f"inspection-sudden-{status.lower()}@example.com")
+    farm = _create_farm(client, registered["organization"]["id"], "Sudden Farm")
+    field = _create_field(client, farm["id"], "Sudden drop")
+    with _connect() as conn:
+        first = _cached_overview_analysis(
+            conn, field=field, acquired_at=datetime(2026, 8, 12, 3, tzinfo=UTC),
+            value=0.70, item_id="SUDDEN_1"
+        )
+        latest = _cached_overview_analysis(
+            conn, field=field, acquired_at=datetime(2026, 8, 17, 3, tzinfo=UTC),
+            value=0.10, item_id="SUDDEN_2"
+        )
+        if third is not None:
+            latest = _cached_overview_analysis(
+                conn, field=field, acquired_at=datetime(2026, 8, 22, 3, tzinfo=UTC),
+                value=third, item_id="SUDDEN_3"
+            )
+    item = _overview_item(client, field)
+    assert (item["status"], item["needs_inspection"]) == (status, status == "NEEDS_INSPECTION")
+    assert item["latest_observation_id"] == latest
+    # A confirming image is read against the greenness before the drop, not against the drop itself.
+    assert (item["previous_observation_id"] == first) is compared_with_first
 
 
 def _visit_path(field: dict, observation_id: str) -> str:

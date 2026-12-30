@@ -23,7 +23,7 @@ STABLE_TOLERANCE = 0.03
 
 GuidanceTone = Literal["positive", "neutral", "watch", "insufficient"]
 LevelCode = Literal["VERY_LOW", "LOW", "MODERATE", "HIGH"]
-ChangeCode = Literal["INSPECT", "DECREASED", "STABLE", "INCREASED", "NOT_ASSESSABLE"]
+ChangeCode = Literal["INSPECT", "UNCONFIRMED", "DECREASED", "STABLE", "INCREASED", "NOT_ASSESSABLE"]
 
 CAUTION = "ดาวเทียมบอกได้แค่ความเขียว ไม่บอกสาเหตุ ควรดูแปลงจริงก่อนตัดสินใจ"
 
@@ -80,6 +80,13 @@ _CHANGES: dict[str, NdviGuidance] = {
             "ไปดูจุดที่ไฮไลต์ก่อน",
             "ถ้าเพิ่งเก็บเกี่ยวหรือไถ ถือว่าปกติ",
         ),
+    ),
+    "UNCONFIRMED": NdviGuidance(
+        code="UNCONFIRMED",
+        tone="insufficient",
+        title="รอภาพถัดไปยืนยัน",
+        meaning="เขียวน้อยลงมากเกือบทั้งแปลงในครั้งเดียว ภาพอาจไม่ชัด หรือแปลงเพิ่งเก็บเกี่ยวหรือไถ",
+        actions=("ถ้าไม่ได้เพิ่งเก็บเกี่ยวหรือไถ ไปดูแปลงได้เลย",),
     ),
     "DECREASED": NdviGuidance(
         code="DECREASED",
@@ -184,8 +191,10 @@ def overview_change_guidance(
 
     if status == "NEEDS_INSPECTION":
         return _CHANGES["INSPECT"]
+    if status == "AWAITING_CONFIRMATION":
+        return _CHANGES["UNCONFIRMED"]
     if status == "MEASURED":
-        # MEASURED means the server found no area at the decrease threshold.
+        # MEASURED means no drop large enough for a visit (ADR-0020), so only the mean speaks.
         return ndvi_change_guidance(assessable=True, changed_area_sqm=0.0, ndvi_delta=ndvi_delta)
     if status == "NOT_ASSESSABLE":
         return _CHANGES["NOT_ASSESSABLE"]

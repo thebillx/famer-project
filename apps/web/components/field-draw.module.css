@@ -38,8 +38,28 @@
 .sketch { padding: calc(var(--farm-header-bleed) + var(--farm-gap)) var(--panel-room) 20px var(--farm-gap); }
 .canvas :global(.maplibregl-ctrl-bottom-right) { right: var(--panel-room); bottom: var(--farm-gap); }
 .canvas :global(.maplibregl-ctrl-bottom-right .maplibregl-ctrl) { margin: 0; }
-.locate { right: calc(var(--panel-room) + 42px); bottom: var(--farm-gap); }
-.locateStatus { right: calc(var(--panel-room) + 42px); bottom: calc(var(--farm-gap) + 54px); }
+.locate { right: calc(var(--panel-room) + 84px); bottom: var(--farm-gap); }
+.locateStatus { right: calc(var(--panel-room) + 84px); bottom: calc(var(--farm-gap) + 54px); }
+
+/* Under the hint, clear of the undo and location buttons at the bottom. */
+.mapAlert { top: calc(var(--farm-header-bleed) + var(--farm-gap) + 84px); left: var(--farm-gap); max-width: min(24rem, calc(100% - var(--panel-room) - var(--farm-gap))); }
+
+/* The map moved to ground it has not drawn yet: say so, or it looks broken. */
+.mapWait {
+  position: absolute;
+  top: 50%;
+  left: calc((100% - var(--panel-room)) / 2);
+  z-index: 5;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  border-radius: 14px;
+  background: rgb(255 255 255 / .94);
+  padding: 10px 16px;
+  color: var(--as-ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+  pointer-events: none;
+}
 
 /* Undo and clear sit on the map, close to the points they change. */
 .tools {
@@ -173,6 +193,7 @@
   .locate { right: 10px; bottom: 28px; }
   .locateStatus { right: 10px; bottom: 82px; }
   .tools { left: 10px; transform: none; }
+  .mapWait { left: 50%; }
 }
 
 /* Too narrow for undo, clear and location side by side. */

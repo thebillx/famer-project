@@ -14,7 +14,8 @@ import {
   RegistrationFields,
   useRegistrationForm
 } from "../../components/RegistrationForm";
-import { apiFetch } from "../../lib/api";
+import { apiFetch, notYourTyping } from "../../lib/api";
+import { noteSignedIn } from "../../lib/signedIn";
 
 const LOGIN_FAILURE = "เข้าสู่ระบบไม่สำเร็จ ตรวจสอบอีเมลและรหัสผ่านแล้วลองอีกครั้ง";
 
@@ -56,9 +57,10 @@ export default function LoginScreen({ initialMode }: { initialMode: AuthMode }) 
         body: JSON.stringify(values)
       });
       clearTenantAuthCache(queryClient);
+      noteSignedIn(true);
       router.push("/farms");
-    } catch {
-      setServerError(LOGIN_FAILURE);
+    } catch (error) {
+      setServerError(notYourTyping(error) ?? LOGIN_FAILURE);
     }
   }
 

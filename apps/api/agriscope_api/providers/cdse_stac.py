@@ -2,16 +2,28 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import json
 from typing import Any, Awaitable, Callable
 from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
+from weakref import WeakKeyDictionary
 
 
 CDSE_STAC_PROVIDER = "cdse_stac"
 SENTINEL_2_L2A_COLLECTION = "sentinel-2-l2a"
 MAX_HISTORY_PAGES = 100
+# The free catalog refuses more than about four searches at once from one address (seen 2026-12-30).
+MAX_CONCURRENT_SEARCHES = 3
+RATE_LIMIT_RETRY_SECONDS = (1.0, 2.0, 4.0)
+
+_search_slots: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = WeakKeyDictionary()
+
+
+def _search_slot() -> asyncio.Semaphore:
+    """This process's shared queue for the catalog; a semaphore belongs to one event loop."""
+    return _search_slots.setdefault(asyncio.get_running_loop(), asyncio.Semaphore(MAX_CONCURRENT_SEARCHES))
 
 
 class CdseStacError(Exception):
@@ -66,7 +78,9 @@ class CdseStacClient:
         max_cloud_cover_percent: float,
         post_json: Callable[[str, dict[str, Any], int], Awaitable[tuple[int, dict[str, Any]]]]
         | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        self._sleep = sleep
         self.stac_url = stac_url
         self.timeout_seconds = timeout_seconds
         self.lookback_days = lookback_days
@@ -156,6 +170,18 @@ class CdseStacClient:
         return CdseStacHistoryResult(tuple(items), searched_at, page_count, False)
 
     async def _send(
+        self, payload: dict[str, Any], *, url: str | None = None
+    ) -> tuple[int, dict[str, Any]]:
+        """One search, waiting for a free slot and trying again when the catalog is busy."""
+        for delay in (*RATE_LIMIT_RETRY_SECONDS, None):
+            async with _search_slot():
+                status_code, body = await self._send_once(payload, url=url)
+            if status_code != 429 or delay is None:
+                return status_code, body
+            await self._sleep(delay)
+        raise AssertionError("unreachable")
+
+    async def _send_once(
         self, payload: dict[str, Any], *, url: str | None = None
     ) -> tuple[int, dict[str, Any]]:
         request_url = url or self.stac_url

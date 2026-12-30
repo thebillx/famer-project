@@ -194,8 +194,8 @@ test("the add page keeps the asked-for area, offers only areas the account manag
 });
 
 for (const [name, options, text] of [
-  ["a viewer", { role: "viewer" }, "บัญชีนี้มีสิทธิ์ดูข้อมูลเท่านั้น"],
-  ["an unknown role", { role: "future_admin" }, "บัญชีนี้มีสิทธิ์ดูข้อมูลเท่านั้น"],
+  ["a viewer", { role: "viewer" }, "บัญชีนี้ดูได้อย่างเดียว"],
+  ["an unknown role", { role: "future_admin" }, "บัญชีนี้ดูได้อย่างเดียว"],
   ["a failed role check", { membershipFailure: true }, "ยังเปิดหน้าเพิ่มแปลงไม่ได้"]
 ] as const) {
   test(`the add page stays closed for ${name}`, async ({ page }) => {
@@ -282,13 +282,13 @@ test("empty states distinguish manager, viewer, and no organization", async ({ p
   await page.unrouteAll({ behavior: "wait" });
   await mockWorkspace(page, { farmResponse: [], role: "viewer" });
   await page.reload();
-  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
+  await expect(page.getByText("ยังไม่มีแปลงให้ดู")).toBeVisible();
   await expect(page.getByRole("link", { name: /เพิ่มแปลง/ })).toHaveCount(0);
 
   await page.unrouteAll({ behavior: "wait" });
   await mockWorkspace(page, { farmResponse: [], organizationsResponse: [] });
   await page.reload();
-  await expect(page.getByText("บัญชีนี้ยังไม่มีพื้นที่ทำงานขององค์กร")).toBeVisible();
+  await expect(page.getByText("บัญชีนี้ยังเพิ่มแปลงไม่ได้")).toBeVisible();
 });
 
 test("the first-field page works without its map and says the answer shown is an example", async ({ page }) => {
@@ -353,7 +353,7 @@ test("coming back to the tab keeps the first-field page until a fresh check says
   await page.unrouteAll({ behavior: "wait" });
   await mockWorkspace(page, { farmResponse: [], role: "viewer" });
   await comeBack();
-  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
+  await expect(page.getByText("ยังไม่มีแปลงให้ดู")).toBeVisible();
   await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toHaveCount(0);
 });
 
@@ -364,20 +364,20 @@ test("coming back to the first-field page after the session ended asks to sign i
   await page.route("http://localhost:8000/api/v1/**", (route) =>
     json(route, { error: { code: "authentication_required", message: "Authentication required" } }, 401));
   await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); });
-  await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "กรุณาเข้าสู่ระบบ" })).toBeVisible();
   await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toHaveCount(0);
 });
 
 test("unknown and disabled memberships fail closed", async ({ page }) => {
   await mockWorkspace(page, { role: "future_admin", farmResponse: [] });
   await page.goto("/farms");
-  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
+  await expect(page.getByText("ยังไม่มีแปลงให้ดู")).toBeVisible();
   await expect(page.getByRole("link", { name: /เพิ่มแปลง/ })).toHaveCount(0);
 
   await page.unrouteAll({ behavior: "wait" });
   await mockWorkspace(page, { role: "organization_owner", memberStatus: "disabled", farmResponse: [] });
   await page.reload();
-  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
+  await expect(page.getByText("ยังไม่มีแปลงให้ดู")).toBeVisible();
   await expect(page.getByRole("link", { name: /เพิ่มแปลง/ })).toHaveCount(0);
 });
 
@@ -399,12 +399,12 @@ test("cached empty data never becomes a false empty state after refresh failure"
     return json(route, {}, 404);
   });
   await page.goto("/farms");
-  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
+  await expect(page.getByText("ยังไม่มีแปลงให้ดู")).toBeVisible();
 
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await expect(page.getByRole("alert").filter({ hasText: "ยังยืนยันไม่ได้ว่ารายการแปลงว่างอยู่" })).toBeVisible();
   await expect(page.getByText("แปลงที่เข้าถึงได้ 0 แห่ง")).toHaveCount(0);
-  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toHaveCount(0);
+  await expect(page.getByText("ยังไม่มีแปลงให้ดู")).toHaveCount(0);
   await expect(page.getByText("raw detail")).toHaveCount(0);
   expect(farmCalls).toBe(2);
 });
@@ -430,7 +430,7 @@ test("terminal auth error takes precedence over earlier permission noise", async
   });
   await page.goto("/farms");
 
-  await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "กรุณาเข้าสู่ระบบ" })).toBeVisible();
   await expect(page.getByText(/ยังไม่มีแปลง|ยังตรวจสอบสิทธิ์การสร้างแปลงไม่ได้/)).toHaveCount(0);
 });
 
@@ -560,7 +560,7 @@ test("principal A content is suppressed at terminal auth and never reappears for
 
   phase = "terminal";
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-  await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "กรุณาเข้าสู่ระบบ" })).toBeVisible();
   await expect(page.getByText(farms[0].name)).toHaveCount(0);
 
   await page.getByRole("link", { name: "ไปหน้าเข้าสู่ระบบ" }).click();
@@ -592,7 +592,7 @@ test("terminal authentication failure hides tenant content and offers login", as
   });
   await page.goto("/farms");
 
-  await expect(page.getByRole("alert").filter({ hasText: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "กรุณาเข้าสู่ระบบ" })).toBeVisible();
   await expect(page.getByRole("link", { name: "ไปหน้าเข้าสู่ระบบ" })).toHaveAttribute("href", "/login?mode=login");
   await expect(page.getByText(/สวนลำไยแม่ริม|สหกรณ์แม่ริม/)).toHaveCount(0);
   expect(paths).toEqual(["/api/v1/auth/me", "/api/v1/auth/csrf", "/api/v1/auth/refresh"]);

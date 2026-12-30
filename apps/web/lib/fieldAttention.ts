@@ -14,6 +14,7 @@ export function fieldAttention(item: FarmInspectionOverviewItem | undefined): Fi
       return item.visited_at ? "visited" : "attention";
     case "MEASURED":
       return "clear";
+    case "AWAITING_CONFIRMATION":
     case "NOT_ASSESSABLE":
       return "insufficient";
     case "FIRST_OBSERVATION":
@@ -27,6 +28,8 @@ export function fieldAttentionLabel(item: FarmInspectionOverviewItem | undefined
   switch (item.status) {
     case "NEEDS_INSPECTION":
       return item.visited_at ? "ไปดูแล้ว" : "ควรไปดู";
+    case "AWAITING_CONFIRMATION":
+      return "รอภาพยืนยัน";
     case "MEASURED":
       return "ยังไม่ต้องไป";
     case "NOT_ASSESSABLE":

@@ -106,6 +106,8 @@ class OverviewGuidanceTests(unittest.TestCase):
         from packages.geospatial.agriscope_geospatial.ndvi_guidance import overview_change_guidance
 
         self.assertEqual(overview_change_guidance(status="NEEDS_INSPECTION", ndvi_delta=0.2).code, "INSPECT")
+        unconfirmed = overview_change_guidance(status="AWAITING_CONFIRMATION", ndvi_delta=-0.43)
+        self.assertEqual((unconfirmed.code, unconfirmed.tone), ("UNCONFIRMED", "insufficient"))
         self.assertEqual(overview_change_guidance(status="MEASURED", ndvi_delta=0.10).code, "INCREASED")
         self.assertEqual(overview_change_guidance(status="MEASURED", ndvi_delta=0.017).code, "STABLE")
         self.assertEqual(overview_change_guidance(status="MEASURED", ndvi_delta=-0.05).code, "DECREASED")
@@ -126,7 +128,7 @@ class GuidanceLanguageTests(unittest.TestCase):
                 self.assertTrue(guidance.caution.strip())
                 self.assertEqual(guidance.policy_version, "agriscope-ndvi-guidance-v1")
                 codes.add(guidance.code)
-        self.assertEqual(codes, {"VERY_LOW", "LOW", "MODERATE", "HIGH", "INSPECT", "DECREASED", "STABLE", "INCREASED", "NOT_ASSESSABLE"})
+        self.assertEqual(codes, {"VERY_LOW", "LOW", "MODERATE", "HIGH", "INSPECT", "UNCONFIRMED", "DECREASED", "STABLE", "INCREASED", "NOT_ASSESSABLE"})
 
     def test_no_diagnosis_or_prescription(self):
         for guidance in all_guidance():

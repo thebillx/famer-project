@@ -518,7 +518,7 @@ test("[mocked-api] dates that cannot be measured say why and ask for nothing", a
 });
 
 for (const [name, code, message] of [
-  ["a failed measurement", "satellite_insufficient_quality", "โหลดภาพไม่สำเร็จ"],
+  ["a failed measurement", "satellite_insufficient_quality", "ภาพวันนี้เห็นแปลงไม่ชัด"],
   ["a used-up daily quota", "provider_quota_exhausted", "ใช้โควต้าประมวลผลภาพดาวเทียมของวันนี้ครบแล้ว"]
 ] as const) {
   test(`[mocked-api] ${name} says so, shows no numbers and leaves other dates usable`, async ({ page }) => {
@@ -528,7 +528,9 @@ for (const [name, code, message] of [
     });
     await openHistory(page);
     await details(page).getByRole("button", { name: "วัดความเขียวของภาพนี้" }).click();
-    await expect(details(page).getByRole("alert").filter({ hasText: message })).toBeVisible();
+    await expect(details(page).getByText(message)).toBeVisible();
+    // Trying an unclear image again gives the same answer, so nothing offers to.
+    await expect(details(page).getByRole("alert")).toHaveCount(code === "satellite_insufficient_quality" ? 0 : 1);
     await expect(number(page, "ค่าความเขียว")).toHaveText("—");
     await expect(page.getByText("current attempt failed")).toHaveCount(0);
     await page.waitForTimeout(300);
@@ -758,7 +760,7 @@ for (const [name, options, act] of [
     await mockFieldWorkspace(page, { observations: [measuredAfter, before], ...options });
     await openHistory(page);
     if (act) await details(page).getByRole("button", { name: act }).click();
-    await expect(page.getByRole("heading", { name: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "กรุณาเข้าสู่ระบบ" })).toBeVisible();
     await expect(panel(page)).toHaveCount(0);
     await expect(page.getByLabel("Field map")).toHaveCount(0);
     await expect(page.getByText(field.name, { exact: true })).toHaveCount(0);

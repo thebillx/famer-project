@@ -29,6 +29,11 @@ from apps.api.agriscope_api.repositories.satellite import (
     SatelliteRepository,
 )
 from packages.geospatial.agriscope_geospatial.field_geometry import geometry_fingerprint
+from packages.geospatial.agriscope_geospatial.inspection_rule import (
+    SUDDEN_MEAN_DELTA,
+    sudden_whole_field_drop,
+    worth_a_visit,
+)
 
 OBSERVATION_ANALYSIS_VERSION = f"{NDVI_SUMMARY_EVALSCRIPT_VERSION}+{NDVI_RASTER_EVALSCRIPT_VERSION}"
 CHANGE_THRESHOLD = -0.10
@@ -137,6 +142,7 @@ class ComparisonRasterResult:
     changed_area_sqm: float | None
     assessable: bool
     support: ComparisonSupportMetadata
+    changed_share_of_compared: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -166,6 +172,7 @@ class FarmInspectionOverviewItem:
     field_id: UUID
     status: Literal[
         "NEEDS_INSPECTION",
+        "AWAITING_CONFIRMATION",
         "MEASURED",
         "NOT_ASSESSABLE",
         "FIRST_OBSERVATION",
@@ -325,6 +332,13 @@ class SatelliteService:
                 )
                 continue
 
+            # The image before may itself be a sudden drop that waited for this one to confirm it:
+            # then the question is what is left of the greenness from before that drop.
+            earlier = cached[2] if len(cached) > 2 else None
+            confirming = earlier is not None and self._dropped_suddenly(earlier, previous, field)
+            if confirming:
+                previous = earlier
+
             try:
                 comparison = _change_geometry(
                     previous.raster_tiff,
@@ -386,11 +400,20 @@ class SatelliteService:
             else:
                 direction = "unchanged"
             changed_area_rai = round(comparison.changed_area_sqm / 1600, 4)
-            needs_inspection = changed_area_rai > 0
+            unconfirmed = not confirming and sudden_whole_field_drop(
+                changed_share_of_compared=comparison.changed_share_of_compared, mean_delta=delta
+            )
+            needs_inspection = not unconfirmed and worth_a_visit(
+                changed_area_sqm=comparison.changed_area_sqm, field_area_sqm=float(field.area_sqm)
+            )
             items.append(
                 FarmInspectionOverviewItem(
                     field_id=field.id,
-                    status="NEEDS_INSPECTION" if needs_inspection else "MEASURED",
+                    status="AWAITING_CONFIRMATION"
+                    if unconfirmed
+                    else "NEEDS_INSPECTION"
+                    if needs_inspection
+                    else "MEASURED",
                     needs_inspection=needs_inspection,
                     latest_observation_id=latest.observation_id,
                     latest_acquired_at=latest.acquired_at,
@@ -441,10 +464,11 @@ class SatelliteService:
         ]
         rank = {
             "NEEDS_INSPECTION": 0,
-            "MEASURED": 1,
-            "NOT_ASSESSABLE": 2,
-            "FIRST_OBSERVATION": 3,
-            "NO_ANALYSIS": 4,
+            "AWAITING_CONFIRMATION": 1,
+            "MEASURED": 2,
+            "NOT_ASSESSABLE": 3,
+            "FIRST_OBSERVATION": 4,
+            "NO_ANALYSIS": 5,
         }
         return sorted(
             items,
@@ -454,6 +478,30 @@ class SatelliteService:
                 field_names[item.field_id].casefold(),
                 str(item.field_id),
             ),
+        )
+
+    def _dropped_suddenly(
+        self, before: ObservationAnalysisRecord, after: ObservationAnalysisRecord, field: FieldRecord
+    ) -> bool:
+        # The stored means are a cheap first look; only a large fall is worth reading both rasters.
+        if float(after.ndvi_mean) - float(before.ndvi_mean) > SUDDEN_MEAN_DELTA / 2:
+            return False
+        try:
+            comparison = _change_geometry(
+                before.raster_tiff,
+                after.raster_tiff,
+                field.geometry,
+                minimum_common_support_ratio=self.settings.satellite_comparison_min_common_support_ratio,
+            )
+        except ApiException as exc:
+            if exc.code not in {"incompatible_observations", "comparison_not_assessable"}:
+                raise
+            return False
+        if not comparison.assessable or comparison.before_mean is None or comparison.after_mean is None:
+            return False
+        return sudden_whole_field_drop(
+            changed_share_of_compared=comparison.changed_share_of_compared,
+            mean_delta=comparison.after_mean - comparison.before_mean,
         )
 
     async def mark_field_visited(
@@ -1288,4 +1336,5 @@ def _change_geometry(
         changed_area_sqm=float(projected.area),
         assessable=True,
         support=support,
+        changed_share_of_compared=float(changed_mask.sum()) / common_count,
     )

@@ -1,6 +1,7 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError } from "./api";
+import { noteSignedIn } from "./signedIn";
 
 const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
 
@@ -33,6 +34,8 @@ function purge(queryClient: QueryClient) {
 export function usePurgeOnTerminalAuth(terminalAuth: boolean) {
   const queryClient = useQueryClient();
   useEffect(() => {
-    if (terminalAuth) purge(queryClient);
+    if (!terminalAuth) return;
+    noteSignedIn(false);
+    purge(queryClient);
   }, [queryClient, terminalAuth]);
 }

@@ -43,7 +43,7 @@ export type FieldBoundary = {
 
 export type FarmInspectionOverviewItem = {
   field_id: string;
-  status: "NEEDS_INSPECTION" | "MEASURED" | "NOT_ASSESSABLE" | "FIRST_OBSERVATION" | "NO_ANALYSIS";
+  status: "NEEDS_INSPECTION" | "AWAITING_CONFIRMATION" | "MEASURED" | "NOT_ASSESSABLE" | "FIRST_OBSERVATION" | "NO_ANALYSIS";
   needs_inspection: boolean;
   latest_observation_id: string | null;
   latest_acquired_at: string | null;

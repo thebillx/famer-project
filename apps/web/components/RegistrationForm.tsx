@@ -9,7 +9,8 @@ import { useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "./Button";
 import { FormInput } from "./Primitives";
-import { apiFetch } from "../lib/api";
+import { apiFetch, notYourTyping } from "../lib/api";
+import { noteSignedIn } from "../lib/signedIn";
 
 const REGISTER_FAILURE = "สมัครสมาชิกไม่สำเร็จ ตรวจสอบข้อมูลที่กรอกแล้วลองอีกครั้ง";
 
@@ -64,10 +65,11 @@ export function RegistrationFields({ form, onPendingChange, replaceOnSuccess }: 
         body: JSON.stringify({ ...values, organization_name: `แปลงของ${values.display_name}` })
       });
       clearTenantAuthCache(queryClient);
+      noteSignedIn(true);
       if (replaceOnSuccess) router.replace("/farms");
       else router.push("/farms");
-    } catch {
-      form.setError("root.server", { type: "server", message: REGISTER_FAILURE });
+    } catch (error) {
+      form.setError("root.server", { type: "server", message: notYourTyping(error) ?? REGISTER_FAILURE });
     }
   }
 

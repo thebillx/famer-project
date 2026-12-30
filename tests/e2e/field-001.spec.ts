@@ -227,7 +227,6 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await inspector.getByText("ดูภาพย้อนหลังและตัวเลข", { exact: true }).click();
   const found = inspector.getByRole("group", { name: "เลือกวันที่ของภาพ" }).getByRole("button");
   await expect(found).toHaveText([/30 ก\.ค\..*วัดแล้ว/, /25 ก\.ค\..*เมฆมาก/, /20 ก\.ค\..*วัดแล้ว/]);
-  await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
   await expect(page.getByText("ดาวเทียม Sentinel-2", { exact: true })).toBeVisible();
   await expect(page.getByText("12.4%")).toBeVisible();
   await page.reload();
@@ -353,16 +352,18 @@ test("farmer can create a field using the map-only path on mobile", async ({ pag
     }
     await page.waitForTimeout(500);
     await draw();
-    await expect(page.getByText("พร้อมบันทึก", { exact: true })).toBeVisible({ timeout: 1000 });
+    await expect(page.getByText(/^พร้อมบันทึก · ประมาณ [\d,.]+ ไร่$/)).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 30_000 });
 
   await expect(mapContainer).toHaveAttribute("data-vertex-count", "4");
-  await expect(page.getByText("พร้อมบันทึก", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^พร้อมบันทึก · ประมาณ [\d,.]+ ไร่$/)).toBeVisible();
   await expect(page.getByRole("button", { name: "บันทึกแปลง" })).toBeEnabled();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
 
+  // Named buttons that a phone does without: pinching zooms there.
+  await expect(page.getByRole("button", { name: "ขยายแผนที่" })).toBeHidden();
   await page.getByRole("button", { name: "บันทึกแปลง" }).click();
   const opened = page.getByLabel("รายละเอียดแปลงที่เลือก").getByRole("heading", { level: 2, name: "แปลงแผนที่" });
   await expect(opened).toBeVisible();

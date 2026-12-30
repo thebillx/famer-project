@@ -9,7 +9,8 @@ import { isTerminalAuthError, usePurgeOnTerminalAuth } from "../lib/tenantQuerie
 import type { FieldBoundary, User } from "../lib/types";
 import { buttonClassName } from "./Button";
 import { MapWorkspaceShell } from "./MapWorkspaceShell";
-import { EmptyState, LoadingBlock } from "./Primitives";
+import { NoticePage, SignInNotice } from "./NoticePage";
+import { LoadingBlock } from "./Primitives";
 
 /** Old field links open the main page with that field chosen. Only the API knows which area holds it. */
 export function FieldRedirect({ edit = false }: { edit?: boolean }) {
@@ -29,24 +30,18 @@ export function FieldRedirect({ edit = false }: { edit?: boolean }) {
     if (target) router.replace(target);
   }, [router, target]);
   const failed = identity.isError || field.isError || (field.isSuccess && !target);
+  if (terminal) return <SignInNotice />;
+  if (failed) {
+    return (
+      <NoticePage title="เปิดแปลงนี้ไม่ได้" description="แปลงอาจถูกลบไปแล้ว หรือบัญชีนี้ไม่มีสิทธิ์เปิด" role="alert">
+        <Link href="/farms" className={buttonClassName({ size: "lg", className: "as-auth-submit" })}>ไปแปลงของฉัน</Link>
+      </NoticePage>
+    );
+  }
   return (
     <MapWorkspaceShell accountLabel={null}>
       <div className="mx-auto w-full max-w-[560px] px-5 py-8">
-        {terminal ? (
-          <EmptyState
-            title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง"
-            description="ระบบซ่อนข้อมูลแปลงไว้จนกว่าจะเข้าสู่ระบบอีกครั้ง"
-            role="alert"
-            action={<Link href="/login?mode=login" className={buttonClassName()}>ไปหน้าเข้าสู่ระบบ</Link>}
-          />
-        ) : failed ? (
-          <EmptyState
-            title="เปิดแปลงนี้ไม่ได้"
-            description="แปลงอาจถูกลบไปแล้ว หรือบัญชีนี้ไม่มีสิทธิ์เปิด"
-            role="alert"
-            action={<Link href="/farms" className={buttonClassName()}>ไปแปลงของฉัน</Link>}
-          />
-        ) : <LoadingBlock label="กำลังเปิดแปลง…" />}
+        <LoadingBlock label="กำลังเปิดแปลง…" />
       </div>
     </MapWorkspaceShell>
   );

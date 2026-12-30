@@ -7,10 +7,11 @@ import { Suspense, useEffect, useState } from "react";
 import { Button, buttonClassName } from "../../../components/Button";
 import { FieldMap, MapStillPicture } from "../../../components/FieldMap";
 import draw from "../../../components/field-draw.module.css";
-import { AppShell, MapWorkspaceShell, mapWorkspaceStyles } from "../../../components/MapWorkspaceShell";
-import { EmptyState, FormInput, LoadingBlock } from "../../../components/Primitives";
+import { MapWorkspaceShell, mapWorkspaceStyles } from "../../../components/MapWorkspaceShell";
+import { NoticePage, SignInNotice } from "../../../components/NoticePage";
+import { FormInput, LoadingBlock } from "../../../components/Primitives";
 import { apiFetch } from "../../../lib/api";
-import { fieldTooLarge } from "../../../lib/fieldSize";
+import { LARGE_FIELD_RAI, approximateRai, fieldTooLarge, nextFieldName } from "../../../lib/fieldSize";
 import { FIRST_FIELD_VIEW, type MapView } from "../../../lib/map-style";
 import { dropMapStill, readMapStill } from "../../../lib/map-still";
 import { useFarmListPermissions } from "../../../lib/permissions";
@@ -37,7 +38,8 @@ function NewField() {
   // Only for arriving from the first-field page; a later visit starts without it.
   const [still] = useState(readMapStill);
   useEffect(dropMapStill, []);
-  const [name, setName] = useState("แปลง 1");
+  // Null until typed in: the suggestion follows the area's own fields.
+  const [typedName, setTypedName] = useState<string | null>(null);
   const [geometry, setGeometry] = useState<GeoJsonPolygon | null>(null);
   const [byCoordinates, setByCoordinates] = useState(false);
   const [pointCount, setPointCount] = useState(0);
@@ -65,9 +67,18 @@ function NewField() {
   const area = pickedArea ?? (areas.some((farm) => farm.id === wantedArea) ? wantedArea! : areas[0]?.id ?? NEW_AREA);
   const isNewArea = area === NEW_AREA;
   const organization = pickedOrganization ?? organizations[0]?.id;
+  const areaFields = useQuery({
+    queryKey: ["fields", identity.data?.id, area],
+    queryFn: ({ signal }) => apiFetch<FieldBoundary[]>(`/api/v1/farms/${area}/fields`, { signal }),
+    enabled: farms.isSuccess && !isNewArea,
+    retry: false
+  });
+  const name = typedName ?? nextFieldName(isNewArea ? [] : areaFields.data ?? []);
 
   const save = useMutation({
     mutationFn: async () => {
+      // The list read again after saving must not rename what is on the page.
+      setTypedName(name);
       let farmId = area;
       if (isNewArea) {
         const farm = await apiFetch<Farm>("/api/v1/farms", {
@@ -91,11 +102,14 @@ function NewField() {
       router.push(`/farms/${field.farm_id}?field=${field.id}`);
     }
   });
-  const terminalAuth = [identity.error, farms.error, ...permissions.errors, save.error].some(isTerminalAuthError);
+  const terminalAuth = [identity.error, farms.error, ...permissions.errors, areaFields.error, save.error].some(isTerminalAuthError);
   usePurgeOnTerminalAuth(terminalAuth);
 
-  if (terminalAuth || !organizations.length || !farms.isSuccess) {
-    const loading = !terminalAuth && (identity.isPending || (identity.isSuccess && (farms.isPending || permissions.isPending || permissions.isFetching)));
+  if (terminalAuth) return <SignInNotice />;
+  // The map opens beside the area's own fields, so it waits for them once; picking another area later does not.
+  const findingPlace = pickedArea === null && areaFields.isLoading;
+  if (!organizations.length || !farms.isSuccess || findingPlace) {
+    const loading = findingPlace || (identity.isPending || (identity.isSuccess && (farms.isPending || permissions.isPending || permissions.isFetching)));
     // The same dark map page as before and after, so waiting does not flash a white one.
     if (loading) {
       return (
@@ -112,39 +126,36 @@ function NewField() {
         </MapWorkspaceShell>
       );
     }
+    if (identity.isError || farms.isError || permissions.isError) {
+      return (
+        <NoticePage title="ยังเปิดหน้าเพิ่มแปลงไม่ได้" description="ตรวจสอบอินเทอร์เน็ต แล้วลองอีกครั้ง" role="alert">
+          <button type="button" className={buttonClassName({ size: "lg", className: "as-auth-submit" })} onClick={() => window.location.reload()}>ลองอีกครั้ง</button>
+        </NoticePage>
+      );
+    }
     return (
-      <AppShell>
-        <div className="mx-auto w-full max-w-[640px] space-y-5 px-5 py-8">
-          <h1 className="text-[2rem] font-bold leading-tight text-[var(--as-ink)]">เพิ่มแปลง</h1>
-          {terminalAuth ? (
-            <EmptyState
-              title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง"
-              description="เข้าสู่ระบบแล้วกลับมาเพิ่มแปลงได้"
-              role="alert"
-              action={<Link href="/login?mode=login" className={buttonClassName()}>ไปหน้าเข้าสู่ระบบ</Link>}
-            />
-          ) : identity.isError || farms.isError || permissions.isError ? (
-            <EmptyState title="ยังเปิดหน้าเพิ่มแปลงไม่ได้" description="ตรวจสอบการเชื่อมต่อและสิทธิ์ของบัญชี แล้วลองอีกครั้ง" role="alert" />
-          ) : (
-            <EmptyState title="บัญชีนี้มีสิทธิ์ดูข้อมูลเท่านั้น" description="ต้องมีสิทธิ์ผู้จัดการแปลงขึ้นไปจึงจะเพิ่มแปลงได้" />
-          )}
-        </div>
-      </AppShell>
+      <NoticePage title="บัญชีนี้ดูได้อย่างเดียว" description="ให้เจ้าของแปลงเป็นคนเพิ่มแปลง">
+        <Link href="/farms" className={buttonClassName({ size: "lg", className: "as-auth-submit" })}>ไปแปลงของฉัน</Link>
+      </NoticePage>
     );
   }
 
   // Open where the last page was looking: the area's own fields, or the first-field backdrop.
-  const nearby = queryClient.getQueryData<FieldBoundary[]>(["fields", identity.data?.id, area])?.[0]?.geometry.coordinates[0][0];
+  const nearby = areaFields.data?.[0]?.geometry.coordinates[0][0];
   const startView: MapView | undefined = nearby
     ? { center: [nearby[0], nearby[1]], zoom: 14 }
     : still || farms.data.length === 0 ? FIRST_FIELD_VIEW : undefined;
 
+  const tooLarge = Boolean(geometry && fieldTooLarge(geometry));
+  // An outline past the limit already has its own message.
+  const rai = geometry && !tooLarge ? approximateRai(geometry) : null;
+  const sizeText = rai === null ? "" : `ประมาณ ${rai.toLocaleString("th-TH", { maximumFractionDigits: 1 })} ไร่`;
   const missing = pointCount < 3
     ? pointCount === 0
       ? byCoordinates ? "ใส่พิกัดอย่างน้อย 3 จุด" : "แตะมุมแปลงบนแผนที่ทีละจุด"
       : `${byCoordinates ? "ใส่พิกัด" : "แตะ"}เพิ่มอีก ${3 - pointCount} จุด`
     : !geometry ? "เส้นขอบแปลงตัดกัน ลองขยับจุด"
-    : fieldTooLarge(geometry) ? "แปลงใหญ่เกินไป ซูมเข้าใกล้แปลงแล้ววาดใหม่"
+    : tooLarge ? "แปลงใหญ่เกินไป ซูมเข้าใกล้แปลงแล้ววาดใหม่"
     : mapStatus === "loading" ? "กำลังเตรียมแผนที่…"
     : !name.trim() ? "ตั้งชื่อแปลงก่อน"
     : isNewArea && !areaName.trim() ? "ตั้งชื่อพื้นที่ก่อน"
@@ -167,7 +178,7 @@ function NewField() {
               <FormInput
                 label="ชื่อแปลง"
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => setTypedName(event.target.value)}
                 placeholder="กรุณากรอกชื่อแปลง"
                 hint={name.trim() ? undefined : "ตั้งชื่อให้รู้ว่าเป็นแปลงไหน เช่น นาหลังบ้าน"}
                 maxLength={200}
@@ -218,7 +229,12 @@ function NewField() {
           ),
           bottom: (
             <div className={`${draw.foot} space-y-3`}>
-              <p className="text-[0.9375rem] font-semibold text-[var(--as-ink)]" role="status">{missing ?? "พร้อมบันทึก"}</p>
+              <p className="text-[0.9375rem] font-semibold text-[var(--as-ink)]" role="status">
+                {save.isPaused ? "ไม่มีอินเทอร์เน็ต ต่อได้แล้วจะบันทึกให้เอง" : [missing ?? "พร้อมบันทึก", sizeText].filter(Boolean).join(" · ")}
+              </p>
+              {rai !== null && rai > LARGE_FIELD_RAI ? (
+                <p className="text-sm font-semibold text-[var(--as-warning)]">ใหญ่กว่าแปลงทั่วไป ถ้าไม่ใช่ ให้ล้างขอบเขตแล้วซูมเข้าใกล้ก่อนวาด</p>
+              ) : null}
               {save.isError ? (
                 <p role="alert" className="rounded-[var(--as-radius-md)] border border-[var(--as-danger)] bg-[var(--as-danger-soft)] p-3 text-sm font-semibold text-[var(--as-danger)]">
                   {/* Once the area is made it is picked, so a new area still showing means that step failed. */}

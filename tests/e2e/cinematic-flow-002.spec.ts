@@ -572,6 +572,14 @@ test("a wheel notch leaves the page in native scroll and moves the cards through
   await page.clock.resume();
 });
 
+test("the home page leads back to the fields once this browser has signed in", async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem("agriscope-signed-in", "1"));
+  await page.goto("/");
+  const header = page.getByRole("navigation", { name: "เมนูหลัก" });
+  await expect(header.getByRole("link", { name: "ไปแปลงของคุณ" })).toHaveAttribute("href", "/farms");
+  await expect(header.getByRole("link", { name: "เข้าสู่ระบบ" })).toHaveCount(0);
+});
+
 test("the landed CTA leads into the product chapter and keeps the header routes", async ({ page }) => {
   await page.goto("/");
   await live(page);

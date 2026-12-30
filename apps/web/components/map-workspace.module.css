@@ -94,7 +94,7 @@
 
 .rail,
 .inspector,
-.mapPane :global(.agri-map-controls) {
+.page :global(.agri-map-controls) {
   border: 1px solid var(--farm-glass-edge, #c8d3ce);
   background: var(--farm-glass, #eef3f0);
   -webkit-backdrop-filter: var(--farm-glass-filter, none);
@@ -472,9 +472,22 @@
   z-index: 3;
   display: grid;
   gap: 4px;
-  width: min(360px, calc(100% - 48px));
+  width: max-content;
+  max-width: min(360px, calc(100% - 48px));
   transform: translate(-50%, -50%);
+  /* Ground pictures are dark and busy; plain text on them cannot be read. */
+  border: 1px solid var(--as-glass-edge);
+  border-radius: 20px;
+  background: var(--as-glass-panel);
+  box-shadow: var(--as-glass-shadow);
+  padding: 18px 22px;
   text-align: center;
+}
+
+.mapEmptyAction { display: none; }
+
+@media (max-width: 720px) {
+  .mapEmptyAction { display: grid; margin-top: 10px; }
 }
 
 .mapEmpty strong {
@@ -532,13 +545,13 @@
   border-bottom: 0;
 }
 
-.mapPane :global(.agri-map-controls) {
+.page :global(.agri-map-controls) {
   display: flex;
   overflow: hidden;
   border-radius: 14px;
 }
 
-.mapPane :global(.agri-map-controls button) {
+.page :global(.agri-map-controls button) {
   display: grid;
   width: 36px;
   height: 36px;
@@ -551,12 +564,12 @@
   line-height: 1;
 }
 
-.mapPane :global(.agri-map-controls button:last-child) {
+.page :global(.agri-map-controls button:last-child) {
   border-right: 0;
 }
 
-.mapPane :global(.agri-map-controls button:hover),
-.mapPane :global(.agri-map-controls button:focus-visible) {
+.page :global(.agri-map-controls button:hover),
+.page :global(.agri-map-controls button:focus-visible) {
   background: #e0e9db;
 }
 
@@ -626,7 +639,7 @@
   white-space: nowrap;
 }
 
-.mapPane :global(.agri-map-controls) { margin: 0; }
+.page :global(.agri-map-controls) { margin: 0; }
 /* The controls own the bottom-right corner; the field panel above always stops short of them. */
 .mapPane :global(.maplibregl-ctrl-bottom-right) { right: var(--farm-gap); bottom: var(--farm-gap); }
 .mapPane :global(.maplibregl-ctrl-bottom-left) { left: var(--map-left); }
@@ -706,7 +719,7 @@
   .workspace[data-list-open="true"] > .inspector { display: none; }
   .mapViewport { top: calc(68px + env(safe-area-inset-top)); }
   /* Phones pinch to zoom; the map stays clear of buttons. */
-  .mapPane :global(.agri-map-controls) { display: none; }
+  .page :global(.agri-map-controls) { display: none; }
 
   .notice {
     top: 47%;
@@ -814,24 +827,24 @@
   .fieldSearch:focus { outline-color: Highlight; }
 
   .fieldButton[aria-pressed="true"],
-  .mapPane :global(.agri-map-controls button:focus-visible) {
+  .page :global(.agri-map-controls button:focus-visible) {
     background: Highlight;
     color: HighlightText;
   }
 
   .mapPane :global(.maplibregl-ctrl-group),
-  .mapPane :global(.agri-map-controls) {
+  .page :global(.agri-map-controls) {
     background: Canvas;
     border-color: ButtonText;
     box-shadow: none;
     color: CanvasText;
   }
 
-  .mapPane :global(.agri-map-controls button) {
+  .page :global(.agri-map-controls button) {
     color: CanvasText;
   }
 
-  .mapPane :global(.agri-map-controls button) {
+  .page :global(.agri-map-controls button) {
     border-color: ButtonText;
   }
 }
