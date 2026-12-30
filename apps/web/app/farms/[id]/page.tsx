@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { buttonClassName } from "../../../components/Button";
 import { AnswerPair, FieldHistoryDisclosure } from "../../../components/FieldEvidence";
 import { FarmOverviewMap, type ChangeZone } from "../../../components/FarmOverviewMap";
+import { FirstResult } from "../../../components/FirstResult";
 import { FieldVisitControl } from "../../../components/FieldVisitControl";
 import { MapCreditsDetails } from "../../../components/MapCredits";
 import { LogoutButton, MapWorkspaceShell, mapWorkspaceStyles as styles } from "../../../components/MapWorkspaceShell";
@@ -66,7 +67,7 @@ function FieldVerdict({
   // FIRST_OBSERVATION and NO_ANALYSIS share an attention value but not a meaning.
   const notMeasured = item?.status === "FIRST_OBSERVATION"
     ? { title: "ยังบอกไม่ได้", body: `มีภาพ${latest ? ` ${latest} ` : ""}ภาพเดียว รออีกภาพมาเทียบ` }
-    : { title: "ยังบอกไม่ได้", body: "ยังไม่ได้วัดความเขียวของแปลงนี้ เปิด “ดูภาพย้อนหลังและตัวเลข” เพื่อเริ่ม" };
+    : { title: "ยังบอกไม่ได้", body: "ยังไม่ได้วัดความเขียวของแปลงนี้" };
   const copy = {
     attention: {
       title: visitHeadline(extent, places),
@@ -82,6 +83,7 @@ function FieldVerdict({
   return (
     <section className={styles.verdict} data-attention={attention} aria-label="สรุปแปลงนี้">
       <h3 ref={titleRef} tabIndex={-1}>{copy.title}</h3>
+      {item?.status === "FIRST_OBSERVATION" && item.level_guidance ? <p>วัดความเขียวครั้งแรกแล้ว: {item.level_guidance.title}</p> : null}
       <p>{copy.body}</p>
       {attention === "attention" && !zone && zoneState !== "missing" ? (
         <p className={styles.verdictPlace} role="status">{zoneState === "loading" ? "กำลังหาว่าอยู่ตรงไหนของแปลง…" : "ยังโหลดตำแหน่งในแปลงไม่ได้"}</p>
@@ -537,6 +539,13 @@ export default function FarmDetailPage() {
                 <section className={styles.verdict} data-attention="pending" aria-label="สรุปแปลงนี้">
                   <h3>กำลังอ่านผล…</h3>
                 </section>
+              ) : selectedInspection?.status === "NO_ANALYSIS" && !latestIsDemoSource ? (
+                <FirstResult
+                  key={selectedField.id}
+                  fieldId={selectedField.id}
+                  identityId={identity.data.id}
+                  onTerminalAuth={handleSatelliteTerminalAuth}
+                />
               ) : (
                 <FieldVerdict
                   attention={attentionByFieldId[selectedField.id] ?? "pending"}

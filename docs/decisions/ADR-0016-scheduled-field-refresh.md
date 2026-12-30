@@ -241,6 +241,14 @@ Unique key: `(usage_date, provider, kind)`. The design-only `api_usage_daily`
 7. **Two new tables and one migration** (§3): approved.
 8. **ADR-0011's "no automatic provider work" stance** is amended for refresh only.
 
+### Amendment, 2026-12-30: the first measurement follows the save
+
+Accepted by the owner. Right after a person saves a new field, the web app calls the
+existing latest-image search and then measures the newest clear image, once. A field
+that still has no measurement offers the same step as one button. No endpoint, table or
+limit is added: both calls are user-triggered paths already covered by the quota guard
+(§4), and opening a field never starts them.
+
 ## Validation plan
 
 Unit tests with a fake provider:
