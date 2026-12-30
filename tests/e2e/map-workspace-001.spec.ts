@@ -692,6 +692,45 @@ test("verdict copy states only what each non-actionable status establishes", asy
   for (const unsupported of ["ภาพเดียว", "สองวัน", "ไปดู", "ปกติ"]) await expect(verdict).not.toContainText(unsupported);
 });
 
+for (const outcome of [
+  { name: "a cloudy image", observation: { status: "POOR_QUALITY", cloud_percent: 82, analysis_eligible: false }, says: "ภาพ 22 ส.ค. มีเมฆมาก (82%) จึงวัดความเขียวไม่ได้ รอภาพรอบใหม่", retry: false },
+  { name: "no image", observation: null, says: "ยังไม่มีภาพดาวเทียมของแปลงนี้ รอภาพรอบใหม่", retry: false },
+  { name: "an image too unclear to measure", observation: {}, error: { status: 422, code: "satellite_insufficient_quality" }, says: "เห็นแปลงไม่ชัดพอจะวัด รอภาพรอบใหม่", retry: false },
+  { name: "the daily limit", observation: {}, error: { status: 503, code: "provider_quota_exhausted" }, says: "ใช้โควต้าประมวลผลภาพดาวเทียมของวันนี้ครบแล้ว", retry: true },
+  { name: "a search that fails", searchFails: true, observation: null, says: "ยังวัดไม่สำเร็จ ลองอีกครั้ง", retry: true }
+]) {
+  test(`an unmeasured field waits for the person, then explains ${outcome.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockWorkspace(page);
+    let searches = 0;
+    const api = `http://localhost:8000/api/v1/fields/${fields[0].id}`;
+    await page.route("http://localhost:8000/api/v1/auth/csrf", (route) => json(route, { csrf_token: "test-csrf" }));
+    await page.route(`${api}/satellite/search-latest`, (route) => {
+      searches += 1;
+      if (outcome.searchFails) return json(route, { error: { code: "internal", message: "down" } }, 500);
+      return json(route, outcome.observation ? { ...latest, field_id: fields[0].id }
+        : { field_id: fields[0].id, status: "no_data", acquisition: null, searched_at: latest.searched_at, message_th: "-" });
+    });
+    await page.route(`${api}/observations`, (route) => json(route, outcome.observation ? [{
+      observation_id: "10000000-0000-0000-0000-000000000009", field_id: fields[0].id, acquired_at: "2026-08-22T03:00:00Z",
+      cloud_percent: 6, source: "Sentinel-2", status: "USABLE", imagery_available: true, geometry_hash: "a".repeat(64),
+      analysis_eligible: true, analysis_ready: false, comparison_eligible: true, ...outcome.observation
+    }] : []));
+    await page.route(`${api}/observations/*/ndvi-summary`, (route) => json(route, { error: { code: outcome.error?.code, message: "-" } }, outcome.error?.status));
+    await page.goto(`/farms/${farm.id}?field=${fields[0].id}`);
+
+    const verdict = page.getByLabel("สรุปแปลงนี้");
+    const measure = verdict.getByRole("button", { name: "วัดความเขียวของแปลงนี้" });
+    await expect(measure).toBeVisible();
+    expect(searches).toBe(0);
+    await measure.click();
+    await expect(verdict.getByRole("status")).toContainText(outcome.says);
+    await expect(verdict.getByRole("heading", { name: "ยังบอกไม่ได้" })).toBeVisible();
+    await expect(verdict.getByRole("button")).toHaveCount(outcome.retry ? 1 : 0);
+    expect(searches).toBe(1);
+  });
+}
+
 test("each field keeps its own zone state: one ready, one failed", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const pair = {

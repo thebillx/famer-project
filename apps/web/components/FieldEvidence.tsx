@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useState } from "react";
 import { ApiError, apiFetch, apiFetchBlob, isQuotaExhausted, QUOTA_EXHAUSTED_MESSAGE } from "../lib/api";
 import { ARCHIVE_NDVI_NOTE, archivedPhoto } from "../lib/archivedPhoto";
@@ -42,11 +42,10 @@ type Measured = { summary: ObservationNdviSummary; raster: ObservationRaster; im
 
 /**
  * One date's measured greenness. Reading a measured date is a cache read; a date that was never
- * measured costs satellite quota, so callers enable it only after the person picks that date.
+ * measured costs satellite quota, so callers run it only after the person saves the field or asks.
  */
-function useMeasured(identityId: string, observation: Observation | undefined, enabled: boolean) {
-  const queryClient = useQueryClient();
-  const query = useQuery({
+export function measuredQuery(queryClient: QueryClient, identityId: string, observation: Observation | undefined) {
+  return queryOptions({
     queryKey: ["observation-analysis", identityId, observation?.field_id, observation?.observation_id, observation?.geometry_hash],
     queryFn: async ({ signal }): Promise<Measured> => {
       const target = observation!;
@@ -64,9 +63,16 @@ function useMeasured(identityId: string, observation: Observation | undefined, e
       }
       return { summary, raster, image };
     },
-    enabled: enabled && Boolean(observation?.analysis_eligible),
     retry: false,
     staleTime: Infinity
+  });
+}
+
+function useMeasured(identityId: string, observation: Observation | undefined, enabled: boolean) {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    ...measuredQuery(queryClient, identityId, observation),
+    enabled: enabled && Boolean(observation?.analysis_eligible)
   });
   const blob = query.data?.image;
   const [url, setUrl] = useState<string>();
@@ -202,7 +208,7 @@ function dateState(item: Observation): string {
   return item.analysis_ready ? "วัดแล้ว" : "ยังไม่ได้วัด";
 }
 
-function unusableNote(item: Observation): string | null {
+export function unusableNote(item: Observation): string | null {
   if (item.status === "POOR_QUALITY") {
     return `ภาพ ${imageDate(item.acquired_at)} มีเมฆมาก${item.cloud_percent === null ? "" : ` (${Math.round(item.cloud_percent)}%)`} จึงวัดความเขียวไม่ได้`;
   }

@@ -130,7 +130,7 @@
 .foldButton[aria-expanded="false"]::before { transform: translateY(-2px) rotate(45deg); }
 .editLink:hover, .foldButton:hover { background: rgb(255 255 255 / .6); }
 /* Folded: the name and the answer stay, the rest gives its room to the map. */
-.inspector[data-folded="true"] :is(.inspectorMore, .visit, .verdict > p) { display: none; }
+.inspector[data-folded="true"] :is(.inspectorMore, .visit, .verdict > p, .verdict > .visitMark, .firstWait) { display: none; }
 .demoNote { width: fit-content; margin: 0; border-radius: 99px; background: rgb(255 255 255 / .75); padding: 2px 10px; color: var(--agri-ink-strong); font-size: 13px; font-weight: 600; }
 
 .otherArea {
@@ -295,6 +295,7 @@
 .verdict h3:focus { outline: none; }
 .verdict > p { margin: 0; color: var(--agri-ink-strong); font-size: 15px; line-height: 1.55; }
 .verdict > .verdictPlace { color: var(--agri-ink-muted); font-size: 14px; }
+.firstWait { display: block; height: 50px; margin-top: 8px; border-radius: 15px; }
 .visit { display: grid; gap: 6px; }
 .visit p { margin: 0; color: var(--agri-attention-ink); font-size: 14px; }
 .visitMark, .visitUndo { font: inherit; cursor: pointer; }
@@ -902,6 +903,9 @@
 .moreDetails { margin-top: 14px; border-top: 1px solid var(--agri-line-subtle); }
 .moreDetails > summary {
   display: flex;
+  /* Room for the focus ring beside the words. */
+  margin: 0 -8px;
+  padding: 0 8px;
   min-height: 48px;
   align-items: center;
   justify-content: space-between;
@@ -924,7 +928,8 @@
 }
 .moreDetails[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
 .moreDetails[open] { padding-bottom: 6px; }
-.moreDetails > summary:focus-visible { outline: 2px solid var(--as-primary-strong, #2f5d3a); outline-offset: 2px; border-radius: 10px; }
+.moreDetails[open] > summary { margin-bottom: 6px; }
+.moreDetails > summary:focus-visible { outline: 2px solid var(--as-primary-strong, #2f5d3a); outline-offset: -2px; border-radius: 10px; }
 
 @media (forced-colors: active) {
   .plainNote, .moreDetails { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }

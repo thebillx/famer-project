@@ -15,6 +15,7 @@ import { FIRST_FIELD_VIEW, type MapView } from "../../../lib/map-style";
 import { dropMapStill, readMapStill } from "../../../lib/map-still";
 import { useFarmListPermissions } from "../../../lib/permissions";
 import { isTerminalAuthError, usePurgeOnTerminalAuth } from "../../../lib/tenantQueries";
+import { markNewField } from "../../../lib/newField";
 import type { Farm, FieldBoundary, GeoJsonPolygon, User } from "../../../lib/types";
 
 const NEW_AREA = "new";
@@ -84,6 +85,7 @@ function NewField() {
       });
     },
     onSuccess: async (field) => {
+      markNewField(field.id);
       // The main page must not open on a list from before this field existed.
       await Promise.all(["farms", "fields", "farm-inspection-overview"].map((root) => queryClient.invalidateQueries({ queryKey: [root] })));
       router.push(`/farms/${field.farm_id}?field=${field.id}`);

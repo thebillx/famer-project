@@ -2,14 +2,15 @@ import { expect, test } from "@playwright/test";
 
 test("farmer creates farm, draws field, saves, and sees it after reload", async ({ page }) => {
   let submittedGeometry: unknown;
-  let ndviRequests = 0;
+  let searches = 0;
+  let measurements = 0;
   page.on("request", (request) => {
     if (request.method() === "POST" && /\/api\/v1\/farms\/[^/]+\/fields$/.test(new URL(request.url()).pathname)) {
       submittedGeometry = request.postDataJSON()?.geometry;
     }
-    if (request.method() === "GET" && /\/api\/v1\/fields\/[^/]+\/satellite\/ndvi-summary$/.test(new URL(request.url()).pathname)) {
-      ndviRequests += 1;
-    }
+    const { pathname } = new URL(request.url());
+    if (request.method() === "POST" && pathname.endsWith("/satellite/search-latest")) searches += 1;
+    if (request.method() === "GET" && /\/observations\/[^/]+\/ndvi-summary$/.test(pathname)) measurements += 1;
   });
   const email = `field-${Date.now()}@example.com`;
   await page.goto("/login");
@@ -219,24 +220,22 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await expect(page).toHaveURL(/\/farms\/[^/]+\?field=/);
   await expect(page.getByRole("heading", { level: 1, name: "North Farm" })).toBeVisible();
   await expect(fieldRow).toHaveAttribute("aria-pressed", "true");
+  // Saving is enough: the latest image is found and measured with no further tap.
+  const verdict = inspector.getByLabel("สรุปแปลงนี้");
+  await expect(verdict).toContainText("วัดความเขียวครั้งแรกแล้ว", { timeout: 20_000 });
+  await expect(verdict).toContainText("มีภาพ 30 ก.ค. ภาพเดียว รออีกภาพมาเทียบ");
+  expect({ searches, measurements }).toEqual({ searches: 1, measurements: 1 });
   await inspector.getByText("ดูภาพย้อนหลังและตัวเลข", { exact: true }).click();
-  await page.getByRole("button", { name: "หาภาพล่าสุด" }).click();
+  const found = inspector.getByRole("group", { name: "เลือกวันที่ของภาพ" }).getByRole("button");
+  await expect(found).toHaveText(/30 ก\.ค\..*วัดแล้ว/);
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
   await expect(page.getByText("ดาวเทียม Sentinel-2", { exact: true })).toBeVisible();
   await expect(page.getByText("12.4%")).toBeVisible();
-  await expect(page.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
-  expect(ndviRequests).toBe(0);
-  // The found image joins the list of dates, and is measured only when the person asks.
-  const found = inspector.getByRole("group", { name: "เลือกวันที่ของภาพ" }).getByRole("button");
-  await expect(found).toHaveText(/30 ก\.ค\..*ยังไม่ได้วัด/);
   await page.reload();
   await expect(fieldRow).toHaveAttribute("aria-pressed", "true");
-  await inspector.getByText("ดูภาพย้อนหลังและตัวเลข", { exact: true }).click();
-  await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
-  await expect(page.getByText("ดาวเทียม Sentinel-2", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
-  await expect(found).toHaveText(/ยังไม่ได้วัด/);
-  expect(ndviRequests).toBe(0);
+  await expect(verdict).toContainText("วัดความเขียวครั้งแรกแล้ว");
+  // Opening the field again asks the satellite for nothing.
+  expect(searches).toBe(1);
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
 });
 
