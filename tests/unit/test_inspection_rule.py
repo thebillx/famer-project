@@ -28,13 +28,24 @@ RAI = 1600.0
     ],
 )
 def test_worth_a_visit(changed_rai, field_rai, expected):
-    assert worth_a_visit(changed_area_sqm=changed_rai * RAI, field_area_sqm=field_rai * RAI) is expected
+    cells = math.ceil(changed_rai * RAI / 100)
+    assert worth_a_visit(
+        changed_area_sqm=changed_rai * RAI, changed_cell_count=cells, field_area_sqm=field_rai * RAI
+    ) is expected
+
+
+@pytest.mark.parametrize(("cells", "expected"), [(1, False), (2, False), (3, True)])
+def test_one_or_two_cells_of_a_small_field_are_not_worth_a_visit(cells, expected):
+    # One 10 m cell is 6.25% of one rai.
+    assert worth_a_visit(
+        changed_area_sqm=cells * 100.0, changed_cell_count=cells, field_area_sqm=RAI
+    ) is expected
 
 
 @pytest.mark.parametrize("areas", [(-1.0, 10.0), (1.0, 0.0), (math.nan, 10.0), (1.0, math.inf)])
 def test_worth_a_visit_rejects_unusable_areas(areas):
     with pytest.raises(ValueError):
-        worth_a_visit(changed_area_sqm=areas[0], field_area_sqm=areas[1])
+        worth_a_visit(changed_area_sqm=areas[0], changed_cell_count=3, field_area_sqm=areas[1])
 
 
 @pytest.mark.parametrize(

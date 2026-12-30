@@ -50,6 +50,7 @@ function FieldVerdict({
   field,
   zone,
   zoneState,
+  newestImageAt,
   visitControl
 }: {
   attention: FieldAttention;
@@ -57,6 +58,8 @@ function FieldVerdict({
   field: FieldBoundary;
   zone: ChangeZone | undefined;
   zoneState: ZoneState;
+  /** When the newest image found for this field was taken, measured or not. */
+  newestImageAt?: string;
   /** Absent for accounts that may not change this field. */
   visitControl?: (focusResult: () => void) => ReactNode;
 }) {
@@ -67,6 +70,8 @@ function FieldVerdict({
   const share = changedShare(areaRai, field.area_rai);
   const latest = item?.latest_acquired_at ? imageDate(item.latest_acquired_at) : null;
   const previous = item?.previous_acquired_at ? imageDate(item.previous_acquired_at) : null;
+  // The answer never passes for one about an image it was not made from.
+  const newer = latest && newestImageAt && Date.parse(newestImageAt) > Date.parse(item!.latest_acquired_at!) ? imageDate(newestImageAt) : null;
   // FIRST_OBSERVATION and NO_ANALYSIS share an attention value but not a meaning.
   const notMeasured = item?.status === "FIRST_OBSERVATION"
     ? { title: "ยังบอกไม่ได้", body: `มีภาพ${latest ? ` ${latest} ` : ""}ภาพเดียว รออีกภาพมาเทียบ` }
@@ -88,7 +93,7 @@ function FieldVerdict({
     // The server uses this status for more than one reason, so no cause (such as cloud) is named.
     insufficient: item?.status === "AWAITING_CONFIRMATION" ? {
       title: "รอภาพถัดไปยืนยัน",
-      body: `${latest ? `ภาพ ${latest} ` : ""}เขียวน้อยลงมากเกือบทั้งแปลงในครั้งเดียว ภาพอาจไม่ชัด หรือเพิ่งเก็บเกี่ยว ถ้าไม่ใช่ ไปดูได้เลย`
+      body: `${latest ? `ภาพ ${latest} ` : ""}เขียวน้อยลงมากเกือบทั้งส่วนที่วัดได้ในครั้งเดียว ภาพอาจไม่ชัด หรือเพิ่งเก็บเกี่ยว ถ้าไม่ใช่ ไปดูได้เลย`
     } : { title: "ยังบอกไม่ได้", body: "ภาพล่าสุดยังเทียบกับครั้งก่อนไม่ได้ รอภาพรอบใหม่" },
     awaiting: notMeasured,
     pending: notMeasured
@@ -97,6 +102,7 @@ function FieldVerdict({
     <section className={styles.verdict} data-attention={attention} aria-label="สรุปแปลงนี้">
       <h3 ref={titleRef} tabIndex={-1}>{copy.title}</h3>
       <p>{copy.body}</p>
+      {newer && newer !== latest ? <p>มีภาพใหม่ {newer} แต่ยังใช้บอกผลไม่ได้ ผลนี้มาจากภาพ {latest}</p> : null}
       {attention === "attention" && !zone && zoneState !== "missing" ? (
         <p className={styles.verdictPlace} role="status">{zoneState === "loading" ? "กำลังหาว่าอยู่ตรงไหนของแปลง…" : "ยังโหลดตำแหน่งในแปลงไม่ได้"}</p>
       ) : null}
@@ -559,6 +565,7 @@ export default function FarmDetailPage() {
                   field={selectedField}
                   zone={selectedZone}
                   zoneState={selectedZoneState}
+                  newestImageAt={satelliteLatest.data?.status === "available" && satelliteLatest.data.field_id === selectedField.id ? satelliteLatest.data.acquisition.acquired_at : undefined}
                   visitControl={permission.canManage && selectedInspection?.latest_observation_id ? (focusResult) => (
                     <FieldVisitControl
                       key={`${selectedField.id}:${selectedInspection.latest_observation_id}`}

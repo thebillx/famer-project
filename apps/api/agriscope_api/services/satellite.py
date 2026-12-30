@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
 from apps.api.agriscope_api.core.config import SettingsSnapshot
@@ -30,7 +31,6 @@ from apps.api.agriscope_api.repositories.satellite import (
 )
 from packages.geospatial.agriscope_geospatial.field_geometry import geometry_fingerprint
 from packages.geospatial.agriscope_geospatial.inspection_rule import (
-    SUDDEN_MEAN_DELTA,
     sudden_whole_field_drop,
     worth_a_visit,
 )
@@ -143,6 +143,15 @@ class ComparisonRasterResult:
     assessable: bool
     support: ComparisonSupportMetadata
     changed_share_of_compared: float = 0.0
+    changed_cell_count: int = 0
+
+
+class _Evidence(NamedTuple):
+    before: ObservationAnalysisRecord
+    after: ObservationAnalysisRecord
+    comparison: ComparisonRasterResult | None
+    unconfirmed: bool
+    needs_inspection: bool
 
 
 @dataclass(frozen=True)
@@ -165,6 +174,7 @@ class ChangeResponse:
     support: ComparisonSupportMetadata
     geometry: dict[str, Any] | None
     synthetic_demo: bool = False
+    changed_cell_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -286,6 +296,12 @@ class SatelliteService:
         by_field: dict[UUID, list[ObservationAnalysisRecord]] = {}
         for analysis in analyses:
             by_field.setdefault(analysis.field_id, []).append(analysis)
+        visits = await SatelliteRepository(
+            self.session,
+            TenantScope(organization_id=farm.organization_id, user_id=user_id, role="viewer"),
+        ).list_field_visits(
+            {analysis.observation_id: geometry_hashes[analysis.field_id] for analysis in analyses}
+        )
 
         items: list[FarmInspectionOverviewItem] = []
         field_names = {field.id: field.name for field in fields}
@@ -332,23 +348,11 @@ class SatelliteService:
                 )
                 continue
 
-            # The image before may itself be a sudden drop that waited for this one to confirm it:
-            # then the question is what is left of the greenness from before that drop.
-            earlier = cached[2] if len(cached) > 2 else None
-            confirming = earlier is not None and self._dropped_suddenly(earlier, previous, field)
-            if confirming:
-                previous = earlier
-
-            try:
-                comparison = _change_geometry(
-                    previous.raster_tiff,
-                    latest.raster_tiff,
-                    field.geometry,
-                    minimum_common_support_ratio=self.settings.satellite_comparison_min_common_support_ratio,
-                )
-            except ApiException as exc:
-                if exc.code not in {"incompatible_observations", "comparison_not_assessable"}:
-                    raise
+            # Up to 19 raster comparisons: off the event loop, so nobody else waits for them.
+            previous, latest, comparison, unconfirmed, needs_inspection = await asyncio.to_thread(
+                self._current_evidence, field, cached, visits
+            )
+            if comparison is None or not comparison.assessable:
                 items.append(
                     FarmInspectionOverviewItem(
                         field_id=field.id,
@@ -363,27 +367,7 @@ class SatelliteService:
                         ndvi_delta=None,
                         direction=None,
                         changed_area_rai=None,
-                        common_support_ratio=None,
-                    )
-                )
-                continue
-
-            if not comparison.assessable:
-                items.append(
-                    FarmInspectionOverviewItem(
-                        field_id=field.id,
-                        status="NOT_ASSESSABLE",
-                        needs_inspection=False,
-                        latest_observation_id=latest.observation_id,
-                        latest_acquired_at=latest.acquired_at,
-                        latest_ndvi_mean=float(latest.ndvi_mean),
-                        previous_observation_id=previous.observation_id,
-                        previous_acquired_at=previous.acquired_at,
-                        previous_ndvi_mean=float(previous.ndvi_mean),
-                        ndvi_delta=None,
-                        direction=None,
-                        changed_area_rai=None,
-                        common_support_ratio=comparison.support.common_support_ratio,
+                        common_support_ratio=comparison.support.common_support_ratio if comparison else None,
                     )
                 )
                 continue
@@ -400,12 +384,6 @@ class SatelliteService:
             else:
                 direction = "unchanged"
             changed_area_rai = round(comparison.changed_area_sqm / 1600, 4)
-            unconfirmed = not confirming and sudden_whole_field_drop(
-                changed_share_of_compared=comparison.changed_share_of_compared, mean_delta=delta
-            )
-            needs_inspection = not unconfirmed and worth_a_visit(
-                changed_area_sqm=comparison.changed_area_sqm, field_area_sqm=float(field.area_sqm)
-            )
             items.append(
                 FarmInspectionOverviewItem(
                     field_id=field.id,
@@ -446,19 +424,9 @@ class SatelliteService:
             else item
             for item in items
         ]
-        visits = await SatelliteRepository(
-            self.session,
-            TenantScope(organization_id=farm.organization_id, user_id=user_id, role="viewer"),
-        ).list_field_visits(
-            {
-                item.latest_observation_id: geometry_hashes[item.field_id]
-                for item in items
-                if item.needs_inspection and item.latest_observation_id is not None
-            }
-        )
         items = [
             replace(item, visited_at=visits[item.latest_observation_id])
-            if item.latest_observation_id in visits
+            if item.needs_inspection and item.latest_observation_id in visits
             else item
             for item in items
         ]
@@ -480,14 +448,62 @@ class SatelliteService:
             ),
         )
 
-    def _dropped_suddenly(
+    def _current_evidence(
+        self,
+        field: FieldRecord,
+        newest_first: list[ObservationAnalysisRecord],
+        visits: dict[UUID, datetime],
+    ) -> _Evidence:
+        """The pair of images that answers for the field now, and what it asks for (ADR-0020).
+
+        A drop stays measured against the image before it, so an equally low image never reads as
+        fine. The reference moves on when the field has recovered or a person has been there.
+        """
+        reference, *later = reversed(newest_first)
+        answer: _Evidence | None = None
+        # True while a drop is open: seen, and neither recovered nor visited.
+        waiting = False
+        # The last image that could not be compared with the reference: the next one tries it too,
+        # so one poor image neither replaces a good reference nor blocks the field for long.
+        missed: ObservationAnalysisRecord | None = None
+        for image in later:
+            comparison = self._compare_for_overview(reference, image, field)
+            if missed is not None and (comparison is None or not comparison.assessable):
+                other = self._compare_for_overview(missed, image, field)
+                if other is not None and other.assessable:
+                    reference, comparison = missed, other
+            if comparison is None or not comparison.assessable:
+                # An image that cannot be compared neither starts a request nor takes one back.
+                if not waiting:
+                    answer = _Evidence(reference, image, comparison, False, False)
+                    missed = image
+                continue
+            missed = None
+            assert comparison.before_mean is not None
+            assert comparison.after_mean is not None
+            assert comparison.changed_area_sqm is not None
+            unconfirmed = not waiting and sudden_whole_field_drop(
+                changed_share_of_compared=comparison.changed_share_of_compared,
+                mean_delta=comparison.after_mean - comparison.before_mean,
+            )
+            needs_inspection = not unconfirmed and worth_a_visit(
+                changed_area_sqm=comparison.changed_area_sqm,
+                changed_cell_count=comparison.changed_cell_count,
+                field_area_sqm=float(field.area_sqm),
+            )
+            answer = _Evidence(reference, image, comparison, unconfirmed, needs_inspection)
+            waiting = unconfirmed or (needs_inspection and image.observation_id not in visits)
+            if not waiting:
+                reference = image
+        assert answer is not None
+        return answer
+
+    def _compare_for_overview(
         self, before: ObservationAnalysisRecord, after: ObservationAnalysisRecord, field: FieldRecord
-    ) -> bool:
-        # The stored means are a cheap first look; only a large fall is worth reading both rasters.
-        if float(after.ndvi_mean) - float(before.ndvi_mean) > SUDDEN_MEAN_DELTA / 2:
-            return False
+    ) -> ComparisonRasterResult | None:
+        """None when the two rasters do not line up."""
         try:
-            comparison = _change_geometry(
+            return _change_geometry(
                 before.raster_tiff,
                 after.raster_tiff,
                 field.geometry,
@@ -496,13 +512,7 @@ class SatelliteService:
         except ApiException as exc:
             if exc.code not in {"incompatible_observations", "comparison_not_assessable"}:
                 raise
-            return False
-        if not comparison.assessable or comparison.before_mean is None or comparison.after_mean is None:
-            return False
-        return sudden_whole_field_drop(
-            changed_share_of_compared=comparison.changed_share_of_compared,
-            mean_delta=comparison.after_mean - comparison.before_mean,
-        )
+            return None
 
     async def mark_field_visited(
         self, *, user_id: UUID, field: FieldRecord, observation_id: UUID
@@ -726,6 +736,7 @@ class SatelliteService:
             support=comparison.support,
             geometry=comparison.geometry,
             synthetic_demo=synthetic_demo,
+            changed_cell_count=comparison.changed_cell_count,
         )
 
     async def _observation_context(self, user_id: UUID, field_id: UUID, observation_id: UUID,
@@ -1337,4 +1348,5 @@ def _change_geometry(
         assessable=True,
         support=support,
         changed_share_of_compared=float(changed_mask.sum()) / common_count,
+        changed_cell_count=int(changed_mask.sum()),
     )

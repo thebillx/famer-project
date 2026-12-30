@@ -476,7 +476,7 @@ if router:
         value = await _cached_first(request, session, user.id, field.id, settings, lambda cached_only: service.compare(
             user_id=user.id, field_id=field_id, before=before, after=after, cached_only=cached_only))
         response.headers.update({"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
-        fields = {key: item for key, item in value.__dict__.items() if key != "synthetic_demo"}
+        fields = {key: item for key, item in value.__dict__.items() if key not in {"synthetic_demo", "changed_cell_count"}}
         return ChangeResponse(
             **{
                 **fields,
@@ -491,7 +491,9 @@ if router:
                         changed_area_sqm=0.0
                         if value.changed_area_sqm is not None
                         and not worth_a_visit(
-                            changed_area_sqm=value.changed_area_sqm, field_area_sqm=float(field.area_sqm)
+                            changed_area_sqm=value.changed_area_sqm,
+                            changed_cell_count=value.changed_cell_count,
+                            field_area_sqm=float(field.area_sqm),
                         )
                         else value.changed_area_sqm,
                         ndvi_delta=value.ndvi_delta,

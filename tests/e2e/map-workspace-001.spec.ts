@@ -1449,7 +1449,7 @@ test("a drop over almost the whole field waits for the next image, and a small d
   const verdict = page.getByLabel("สรุปแปลงนี้");
   await expect(page.getByLabel("แปลงที่บันทึกไว้").locator("li").first()).toHaveText("A01รอภาพยืนยัน");
   await expect(verdict.getByRole("heading", { name: "รอภาพถัดไปยืนยัน" })).toBeVisible();
-  await expect(verdict).toContainText("เขียวน้อยลงมากเกือบทั้งแปลงในครั้งเดียว");
+  await expect(verdict).toContainText("เขียวน้อยลงมากเกือบทั้งส่วนที่วัดได้ในครั้งเดียว");
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "0");
 
   await pick(page, "A02");
@@ -1457,6 +1457,20 @@ test("a drop over almost the whole field waits for the next image, and a small d
   await expect(verdict).toContainText("เขียวน้อยลงแค่ 0.1 ไร่ จากทั้งหมด 3.4 ไร่");
   await expect(verdict).not.toContainText("ไม่มีส่วนไหนเขียวน้อยลง");
 });
+
+for (const { newest, said } of [{ newest: "2026-08-27T03:00:00Z", said: true }, { newest: "2026-08-22T03:00:10Z", said: false }]) {
+  test(`a newer image without an answer is ${said ? "said" : "not claimed for the same day"}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockWorkspace(page, {
+      latestResponse: { ...latest, field_id: fields[0].id, acquisition: { ...latest.acquisition, acquired_at: newest } },
+      inspectionResponse: [flaggedItem(fields[0], { status: "MEASURED", needs_inspection: false, changed_area_rai: 0 })]
+    });
+    await page.goto(`/farms/${farm.id}?field=${fields[0].id}`);
+    const verdict = page.getByLabel("สรุปแปลงนี้");
+    await expect(verdict.getByRole("heading", { name: "ยังไม่ต้องไป" })).toBeVisible();
+    await expect(verdict.getByText("มีภาพใหม่ 27 ส.ค. แต่ยังใช้บอกผลไม่ได้ ผลนี้มาจากภาพ 22 ส.ค.")).toHaveCount(said ? 1 : 0);
+  });
+}
 
 test("a second field gets the next free name beside the first ones", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
