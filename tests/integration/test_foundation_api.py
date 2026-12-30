@@ -2457,6 +2457,102 @@ def test_a_sudden_whole_field_drop_waits_for_the_next_image(
     assert (item["previous_observation_id"] == first) is compared_with_first
 
 
+HALF_LEFT = [[1, 1, 0, 0]] * 4
+HALF_RIGHT = [[0, 0, 1, 1]] * 4
+
+
+@pytest.mark.parametrize(
+    ("later", "status", "answered_by"),
+    [
+        # Still as low, a little lower, or lower again: the same request stays up.
+        ([(0.50, None)], "NEEDS_INSPECTION", 1),
+        ([(0.50, None)] * 6, "NEEDS_INSPECTION", 6),
+        ([(0.50, None), (0.10, None)], "NEEDS_INSPECTION", 2),
+        # Back near the greenness before the drop, and steady after that.
+        ([(0.66, None)], "MEASURED", 1),
+        ([(0.66, None), (0.62, None)], "MEASURED", 2),
+        # Images that cannot be compared with each other do not take the request back.
+        ([(0.50, HALF_LEFT), (0.50, [[0, 0, 0, 1]] * 4)], "NEEDS_INSPECTION", 1),
+    ],
+)
+def test_a_drop_stays_until_the_field_recovers(client: TestClient, later, status, answered_by):
+    _, field, before, _ = _flagged_field(client, f"hold-{abs(hash(str(later)))}@example.com")
+    ids = []
+    with _connect() as conn:
+        for index, (value, mask) in enumerate(later):
+            ids.append(_cached_overview_analysis(
+                conn, field=field, acquired_at=datetime(2026, 9, 1 + index * 3, 3, tzinfo=UTC),
+                value=value, item_id=f"HOLD_{index}", valid_mask=mask
+            ))
+    item = _overview_item(client, field)
+    assert (item["status"], item["needs_inspection"]) == (status, status == "NEEDS_INSPECTION")
+    assert item["latest_observation_id"] == ids[answered_by - 1]
+    if status == "NEEDS_INSPECTION":
+        assert item["previous_observation_id"] == before
+        assert client.post(_visit_path(field, ids[answered_by - 1])).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("images", "compared_with"),
+    [
+        # A poor image between the green one and the loss does not hide the loss.
+        ([(0.70, None), (0.70, [[0, 0, 0, 1]] * 4), (0.50, HALF_LEFT), (0.50, None)], 0),
+        # A poor first image does not block the good ones after it.
+        ([(0.70, [[0, 0, 0, 1]] * 4), (0.70, HALF_LEFT), (0.50, None)], 1),
+    ],
+)
+def test_a_poor_image_does_not_hide_a_drop(client: TestClient, images, compared_with):
+    registered = _register(client, f"poor-image-{compared_with}@example.com")
+    farm = _create_farm(client, registered["organization"]["id"], "Poor Farm")
+    field = _create_field(client, farm["id"], "Poor image")
+    with _connect() as conn:
+        ids = [
+            _cached_overview_analysis(
+                conn, field=field, acquired_at=datetime(2026, 8, 7 + index * 5, 3, tzinfo=UTC),
+                value=value, item_id=f"POOR_{index}", valid_mask=mask
+            )
+            for index, (value, mask) in enumerate(images)
+        ]
+    item = _overview_item(client, field)
+    assert item["status"] == "NEEDS_INSPECTION"
+    assert (item["previous_observation_id"], item["latest_observation_id"]) == (ids[compared_with], ids[-1])
+
+
+def test_a_confirmed_sudden_drop_stays_on_the_fourth_image(client: TestClient):
+    registered = _register(client, "hold-sudden@example.com")
+    farm = _create_farm(client, registered["organization"]["id"], "Sudden Farm")
+    field = _create_field(client, farm["id"], "Sudden drop")
+    with _connect() as conn:
+        ids = [
+            _cached_overview_analysis(
+                conn, field=field, acquired_at=datetime(2026, 8, 7 + index * 5, 3, tzinfo=UTC),
+                value=value, item_id=f"FOURTH_{index}"
+            )
+            for index, value in enumerate((0.70, 0.10, 0.10, 0.10))
+        ]
+    item = _overview_item(client, field)
+    assert item["status"] == "NEEDS_INSPECTION"
+    assert (item["previous_observation_id"], item["latest_observation_id"]) == (ids[0], ids[3])
+
+
+def test_a_visit_ends_the_request_and_only_a_further_drop_asks_again(client: TestClient):
+    _, field, _, latest = _flagged_field(client, "hold-visited@example.com")
+    assert client.post(_visit_path(field, latest)).status_code == 200
+    with _connect() as conn:
+        same = _cached_overview_analysis(
+            conn, field=field, acquired_at=datetime(2026, 9, 1, 3, tzinfo=UTC), value=0.50, item_id="AFTER_SAME"
+        )
+    item = _overview_item(client, field)
+    assert (item["status"], item["previous_observation_id"]) == ("MEASURED", latest)
+    with _connect() as conn:
+        _cached_overview_analysis(
+            conn, field=field, acquired_at=datetime(2026, 9, 6, 3, tzinfo=UTC), value=0.30, item_id="AFTER_LOWER"
+        )
+    item = _overview_item(client, field)
+    assert (item["status"], item["previous_observation_id"]) == ("NEEDS_INSPECTION", same)
+    assert item["visited_at"] is None
+
+
 def _visit_path(field: dict, observation_id: str) -> str:
     return f"/api/v1/fields/{field['id']}/observations/{observation_id}/visit"
 

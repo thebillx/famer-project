@@ -13,6 +13,9 @@ from sqlalchemy import text
 
 from apps.api.agriscope_api.repositories.base import TenantScopedRepository
 
+# How many measured images back an open drop is followed (ADR-0020).
+OVERVIEW_MAX_IMAGES = 20
+
 
 @dataclass(frozen=True)
 class AcquisitionRecord:
@@ -304,7 +307,7 @@ class SatelliteRepository(TenantScopedRepository):
                        ndvi_stddev, sample_count, valid_sample_count, valid_pixel_ratio,
                        raster_tiff, raster_crs, raster_bounds, raster_width, raster_height
                 FROM ranked
-                WHERE analysis_rank <= 3
+                WHERE analysis_rank <= :max_images
                 ORDER BY field_id, acquired_at DESC, observation_id DESC
                 """
             ),
@@ -312,6 +315,7 @@ class SatelliteRepository(TenantScopedRepository):
                 "farm_id": farm_id,
                 "organization_id": self.require_scope(),
                 "algorithm_version": algorithm_version,
+                "max_images": OVERVIEW_MAX_IMAGES,
                 "geometry_hashes": json.dumps(
                     {str(field_id): value for field_id, value in geometry_hashes.items()}
                 ),

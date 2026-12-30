@@ -463,7 +463,8 @@
               "string",
               "null"
             ],
-            "format": "uuid"
+            "format": "uuid",
+            "description": "The image that latest_observation_id is compared with. While a drop is open this is the image before that drop, which can be older than the image just before the latest (ADR-0020)."
           },
           "previous_acquired_at": {
             "type": [
@@ -2421,7 +2422,7 @@
         "operationId": "getFarmInspectionOverview",
         "x-required-role": "Authenticated farm owner or organization owner.",
         "x-organization-scope": "Returns cached inspection evidence only for a visible farm; hidden or non-owned farms return 404 before evidence is exposed.",
-        "x-validation": "Reads only persisted current-geometry observation analyses, compares at most the latest two distinct acquisition times per field using deterministic same-time deduplication and the canonical common-support change threshold, isolates known per-field incompatible raster pairs as NOT_ASSESSABLE, and never calls satellite provider transport or creates analysis.",
+        "x-validation": "Reads only persisted current-geometry observation analyses, follows at most the latest 20 distinct acquisition times per field and keeps a drop measured against the image before it until the field recovers or a visit is marked (ADR-0020), using deterministic same-time deduplication and the canonical common-support change threshold, isolates known per-field incompatible raster pairs as NOT_ASSESSABLE, and never calls satellite provider transport or creates analysis.",
         "security": [
           {
             "accessCookie": []

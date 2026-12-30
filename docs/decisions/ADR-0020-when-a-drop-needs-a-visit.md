@@ -28,6 +28,29 @@ is up most of the time is not believed.
 5. **API.** The overview `status` gains one value, `AWAITING_CONFIRMATION`, with guidance code
    `UNCONFIRMED`. No table changes. The visit mark (ADR-0018) still needs `NEEDS_INSPECTION`.
 
+## Amendment, 2026-12-30: an open drop stays, and one cell is not enough
+
+Accepted by the owner after an independent review. It replaces the pairwise comparison of
+decision 3 and adds to decision 1.
+
+- **An open drop stays.** Comparing only the two latest images took a request back as soon as a
+  second image was equally low. Every new image is now compared with the image **before the
+  drop**, until the field has recovered (the drop from that image is no longer worth a visit) or a
+  person marks the visit. After a visit, the visited image is the new reference, so only a further
+  drop asks again. An image that cannot be compared does not take an open request back.
+  With no open request it does not become the reference either: the next image is compared with
+  the reference first, and with that image only when the reference cannot be compared.
+- **How far back.** The last 20 measured images are followed. A drop older than that ends by
+  itself. It is computed on every read; nothing new is stored.
+- **At least three cells.** A drop of one or two 10 m cells never asks for a visit: one cell is
+  already 6% of one rai. It is still shown as a small drop.
+- **Words.** A sudden drop is said to cover almost all of **the part that could be measured**,
+  because as little as 40% of the field may have been compared.
+- **A newer image without an answer.** When the newest image found is later than the one behind
+  the answer, the page says so and names the date of the image it used.
+- `previous_observation_id` in the overview is therefore the image before the open drop, not
+  always the image just before the latest. No field or table is added.
+
 ## Searches
 
 The free catalog answered 429 to more than about four searches at once. One process now runs at
@@ -35,6 +58,7 @@ most three at a time and tries a refused one again after 1, 2 and 4 seconds.
 
 ## Consequences
 
+- After a harvest the request stays until the visit is marked or the field is green again.
 - A real loss over a whole field can be flagged one image (about five days) later.
 - Small patches in large fields are shown but not flagged.
 - The numbers come from nine places and no field visits. They must be reviewed with the trial's

@@ -618,7 +618,8 @@ class FoundationContractTests(unittest.TestCase):
         validation = operation["x-validation"].lower()
         self.assertIn("persisted", validation)
         self.assertIn("never calls satellite provider", validation)
-        self.assertIn("latest two distinct acquisition times", validation)
+        self.assertIn("latest 20 distinct acquisition times", validation)
+        self.assertIn("until the field recovers or a visit is marked", validation)
         self.assertIn("incompatible raster pairs as not_assessable", validation)
         self.assertEqual(
             operation["responses"]["200"]["content"]["application/json"]["schema"],

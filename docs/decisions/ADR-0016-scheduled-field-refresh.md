@@ -252,6 +252,14 @@ limit is added: the searches use the free catalog, measuring is covered by the q
 (§4), and opening a field never starts them. This amends ADR-0011's "without automatic
 provider work" for the moment after a save only.
 
+### Amendment, 2026-12-30: a lower daily limit
+
+Accepted by the owner. The CDSE quota page now lists 10,000 requests and 10,000 processing units
+a month for general users, not the 30,000 this ADR started from. The starting values become
+`CDSE_DAILY_HARD_LIMIT_REQUESTS=300` and `CDSE_DAILY_SOFT_LIMIT_REQUESTS=250`: at most 9,300
+requests in a 31-day month. It replaces the two limits of owner decision 4; the job may stop at
+the limit and go on the next day. The provider's own account page stays the source of truth.
+
 ## Validation plan
 
 Unit tests with a fake provider:
