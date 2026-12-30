@@ -114,9 +114,11 @@ function DatePanel({ label, field, observation, measured, wanted, decrease }: {
   const xs = ring.map(([x]) => x);
   const ys = ring.map(([, y]) => y);
   const [west, south, east, north] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-  const scale = Math.cos((((south + north) / 2) * Math.PI) / 180);
-  const x = (lon: number) => (lon - west) * scale;
-  const y = (lat: number) => north - lat;
+  // Safari draws nothing in a box a fraction of a degree wide, so the longer side becomes 1000 units.
+  const shrink = Math.cos((((south + north) / 2) * Math.PI) / 180);
+  const unit = 1000 / Math.max((east - west) * shrink, north - south);
+  const x = (lon: number) => (lon - west) * shrink * unit;
+  const y = (lat: number) => (north - lat) * unit;
   const outline = ringsPath(field.geometry.coordinates, x, y);
   const caption = `${label} ${imageDate(observation.acquired_at)}`;
   const bounds = query.data?.raster.bounds;
@@ -126,14 +128,14 @@ function DatePanel({ label, field, observation, measured, wanted, decrease }: {
       <figcaption>{caption}</figcaption>
       <div className={styles.frame}>
         {url && bounds && !failed ? (
-          <svg viewBox={`0 0 ${(east - west) * scale} ${north - south}`} role="img" aria-label={`ความเขียวของแปลง ${field.name} ${caption}`}>
+          <svg viewBox={`0 0 ${x(east)} ${y(south)}`} role="img" aria-label={`ความเขียวของแปลง ${field.name} ${caption}`}>
             <defs><clipPath id={clipId}><path clipRule="evenodd" d={outline} /></clipPath></defs>
             <image
               href={url}
               x={x(bounds[0])}
               y={y(bounds[3])}
-              width={(bounds[2] - bounds[0]) * scale}
-              height={bounds[3] - bounds[1]}
+              width={x(bounds[2]) - x(bounds[0])}
+              height={y(bounds[1]) - y(bounds[3])}
               preserveAspectRatio="none"
               clipPath={`url(#${clipId})`}
               onError={() => setBroken(true)}

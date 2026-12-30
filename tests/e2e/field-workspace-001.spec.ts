@@ -437,6 +437,9 @@ test("[mocked-api] a field to visit shows both dates at once, with the drop only
   }
   await expect(first.getByTestId("ndvi-decrease-area")).toHaveCount(0);
   await expect(last.getByTestId("ndvi-decrease-area")).toHaveCount(1);
+  // Safari draws nothing when the box is a fraction of a degree wide.
+  const box = await last.locator("svg").evaluate((svg: SVGSVGElement) => Math.max(svg.viewBox.baseVal.width, svg.viewBox.baseVal.height));
+  expect(box).toBeCloseTo(1000, 0);
   // The two pictures sit side by side and never overlap.
   const [a, b] = await Promise.all([first.boundingBox(), last.boundingBox()]);
   expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x);

@@ -1511,3 +1511,19 @@ test("the field outline does not wait for slow ground pictures", async ({ page }
   await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true");
   await expect(page.getByText("กำลังโหลดแผนที่...")).toBeVisible();
 });
+
+test("a field that got greener says so before the small part that did not", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const greener = (field: { id: string }, changed_area_rai: number) => flaggedItem(field, {
+    status: "MEASURED", needs_inspection: false, changed_area_rai, ndvi_delta: 0.42, direction: "increased",
+    change_guidance: { code: "INCREASED", tone: "positive", title: "-", meaning: "-", actions: [], caution: "-", policy_version: "agriscope-ndvi-guidance-v1" }
+  });
+  await mockWorkspace(page, { inspectionResponse: [greener(fields[0], 0), greener(fields[1], 0.1)] });
+  await page.goto(`/farms/${farm.id}`);
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await pick(page, "A02");
+  await expect(verdict).toContainText("โดยรวมเขียวขึ้น มีบางส่วนเขียวน้อยลงแค่ 0.1 ไร่ จากทั้งหมด 3.4 ไร่");
+  await pick(page, "A01");
+  await expect(verdict).toContainText("โดยรวมเขียวขึ้น");
+  await expect(verdict).not.toContainText("น้อยลง");
+});

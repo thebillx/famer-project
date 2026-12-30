@@ -187,6 +187,13 @@
   .foot { position: sticky; bottom: 0; z-index: 10; background: #fbfbf7; }
 }
 
+/* iPhone: Safari ignores taps in the strip above its keyboard, so the buttons stay clear of it while typing. */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 900px) {
+    .panel:has(input:focus) .foot { padding-bottom: 52px; }
+  }
+}
+
 /* Phones pinch to zoom; the map stays clear of buttons, and there is no logo bar to sign out from. */
 @media (max-width: 720px) {
   .signOut, .canvas :global(.maplibregl-ctrl-bottom-right) { display: none; }
