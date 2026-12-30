@@ -222,18 +222,17 @@ test("farmer creates farm, draws field, saves, and sees it after reload", async 
   await expect(fieldRow).toHaveAttribute("aria-pressed", "true");
   // Saving is enough: the latest image is found and measured with no further tap.
   const verdict = inspector.getByLabel("สรุปแปลงนี้");
-  await expect(verdict).toContainText("วัดความเขียวครั้งแรกแล้ว", { timeout: 20_000 });
-  await expect(verdict).toContainText("มีภาพ 30 ก.ค. ภาพเดียว รออีกภาพมาเทียบ");
-  expect({ searches, measurements }).toEqual({ searches: 1, measurements: 1 });
+  await expect(verdict.getByRole("heading", { name: "ยังไม่ต้องไป" })).toBeVisible({ timeout: 20_000 });
+  expect({ searches, measurements }).toEqual({ searches: 1, measurements: 2 });
   await inspector.getByText("ดูภาพย้อนหลังและตัวเลข", { exact: true }).click();
   const found = inspector.getByRole("group", { name: "เลือกวันที่ของภาพ" }).getByRole("button");
-  await expect(found).toHaveText(/30 ก\.ค\..*วัดแล้ว/);
+  await expect(found).toHaveText([/30 ก\.ค\..*วัดแล้ว/, /25 ก\.ค\..*เมฆมาก/, /20 ก\.ค\..*วัดแล้ว/]);
   await expect(page.getByText("พบภาพล่าสุด")).toBeVisible();
   await expect(page.getByText("ดาวเทียม Sentinel-2", { exact: true })).toBeVisible();
   await expect(page.getByText("12.4%")).toBeVisible();
   await page.reload();
   await expect(fieldRow).toHaveAttribute("aria-pressed", "true");
-  await expect(verdict).toContainText("วัดความเขียวครั้งแรกแล้ว");
+  await expect(verdict.getByRole("heading", { name: "ยังไม่ต้องไป" })).toBeVisible();
   // Opening the field again asks the satellite for nothing.
   expect(searches).toBe(1);
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();

@@ -17,10 +17,21 @@ async def health() -> dict[str, str]:
 
 
 @app.post("/search")
-async def search(_payload: dict) -> dict:
+async def search(payload: dict) -> dict:
+    # Only the history search leaves out the cloud filter; it also finds earlier passes.
+    earlier = [] if "filter" in payload else [
+        {
+            "type": "Feature",
+            "id": f"S2A_MSIL2A_{day.replace('-', '')}T034541_E2E",
+            "collection": "sentinel-2-l2a",
+            "properties": {"datetime": f"{day}T03:45:41Z", "eo:cloud_cover": cloud},
+        }
+        for day, cloud in (("2026-07-20", 3.0), ("2026-07-25", 91.0))
+    ]
     return {
         "type": "FeatureCollection",
         "features": [
+            *earlier,
             {
                 "type": "Feature",
                 "id": "S2A_MSIL2A_20260730T034541_E2E",

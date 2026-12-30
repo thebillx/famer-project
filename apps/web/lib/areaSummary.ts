@@ -14,6 +14,8 @@ export function areaSummary(items: readonly FarmInspectionOverviewItem[]): AreaS
   const unknown = total - attention - visited - clear;
   if (total === 0) return { tone: "unknown", text: "ยังไม่มีแปลง", attention };
   if (attention) return { tone: "attention", text: `ควรไปดู ${attention} จาก ${total} แปลง`, attention };
+  const first = items.filter((item) => item.status === "FIRST_OBSERVATION").length;
+  if (unknown && unknown === first) return { tone: "unknown", text: `เพิ่งวัดได้ครั้งแรก ${first} จาก ${total} แปลง`, attention };
   if (unknown) return { tone: "unknown", text: `ยังบอกไม่ได้ ${unknown} จาก ${total} แปลง`, attention };
   if (visited) return { tone: "visited", text: "ไปดูครบแล้ว", attention };
   return { tone: "clear", text: total === 1 ? "ยังไม่ต้องไป" : `ยังไม่ต้องไป ทั้ง ${total} แปลง`, attention };
