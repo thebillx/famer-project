@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Literal, TypeAlias
 
+from packages.geospatial.agriscope_geospatial.inspection_rule import worth_a_visit
 from packages.geospatial.agriscope_geospatial.ndvi_guidance import (
     NdviGuidance,
     ndvi_change_guidance,
@@ -73,7 +74,7 @@ class NdviGuidanceResponse(BaseModel):
 
     code: Literal[
         "VERY_LOW", "LOW", "MODERATE", "HIGH",
-        "INSPECT", "DECREASED", "STABLE", "INCREASED", "NOT_ASSESSABLE",
+        "INSPECT", "UNCONFIRMED", "DECREASED", "STABLE", "INCREASED", "NOT_ASSESSABLE",
     ]
     tone: Literal["positive", "neutral", "watch", "insufficient"]
     title: Annotated[str, Field(min_length=1)]
@@ -486,7 +487,13 @@ if router:
                 "guidance": None if value.synthetic_demo else _guidance_response(
                     ndvi_change_guidance(
                         assessable=value.status == "USABLE",
-                        changed_area_sqm=value.changed_area_sqm,
+                        # A drop too small for a visit is not advice to go (ADR-0020).
+                        changed_area_sqm=0.0
+                        if value.changed_area_sqm is not None
+                        and not worth_a_visit(
+                            changed_area_sqm=value.changed_area_sqm, field_area_sqm=float(field.area_sqm)
+                        )
+                        else value.changed_area_sqm,
                         ndvi_delta=value.ndvi_delta,
                     )
                 ),

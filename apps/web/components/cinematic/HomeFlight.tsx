@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } fr
 import { AgriScopeWordmark } from "../AgriScopeWordmark";
 import { FieldExplore, LandedFieldFrame } from "./FieldExplore";
 import { bindHomeFlight, type FlightMode } from "./home-flight-controls";
+import { useAccountLink } from "../../lib/signedIn";
 import styles from "./home-flight.module.css";
 
 const RegistrationForm = dynamic(() => import("../RegistrationForm").then(module => module.RegistrationForm), {
@@ -46,6 +47,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
   const [submitting, setSubmitting] = useState(false);
   const [atField, setAtField] = useState(false);
   const [mode, setMode] = useState<FlightMode | "initial">("initial");
+  const account = useAccountLink();
   const [chapter, setChapter] = useState<(typeof chapters)[number]>(chapters[0]);
 
   useLayoutEffect(() => {
@@ -191,7 +193,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
                   <a href="#results">
                     <span>ดูภาพดาวเทียมจริง</span> <span aria-hidden="true">↓</span>
                   </a>
-                  <a href="/login?mode=login">เข้าสู่ระบบ</a>
+                  <a href={account.href}>{account.label}</a>
                 </nav>
               </div>
             </header>
@@ -235,7 +237,7 @@ export function HomeFlight({ evidence }: { evidence: ReactNode }) {
             <p>สมัคร แล้ววาดแปลงแรกได้เลย</p>
             <div className={styles.accountActions}>
               <a ref={signupTrigger} href="/login?mode=register" aria-haspopup="dialog" onClick={openSignup}>สมัครสมาชิก <span aria-hidden="true">→</span></a>
-              <a href="/login?mode=login">เข้าสู่ระบบ</a>
+              <a href={account.href}>{account.label}</a>
             </div>
           </div>
           <div className={styles.endingFoot}>

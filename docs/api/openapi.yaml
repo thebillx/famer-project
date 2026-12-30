@@ -426,6 +426,7 @@
             "type": "string",
             "enum": [
               "NEEDS_INSPECTION",
+              "AWAITING_CONFIRMATION",
               "MEASURED",
               "NOT_ASSESSABLE",
               "FIRST_OBSERVATION",
@@ -534,7 +535,7 @@
                 "type": "null"
               }
             ],
-            "description": "NEEDS_INSPECTION maps to INSPECT, MEASURED to DECREASED/STABLE/INCREASED by ndvi_delta, NOT_ASSESSABLE to NOT_ASSESSABLE; null for FIRST_OBSERVATION and NO_ANALYSIS. Also null when either compared observation is synthetic demo data."
+            "description": "NEEDS_INSPECTION maps to INSPECT, AWAITING_CONFIRMATION to UNCONFIRMED, MEASURED to DECREASED/STABLE/INCREASED by ndvi_delta, NOT_ASSESSABLE to NOT_ASSESSABLE; null for FIRST_OBSERVATION and NO_ANALYSIS. Also null when either compared observation is synthetic demo data."
           },
           "visited_at": {
             "type": [
@@ -1213,6 +1214,7 @@
               "MODERATE",
               "HIGH",
               "INSPECT",
+              "UNCONFIRMED",
               "DECREASED",
               "STABLE",
               "INCREASED",

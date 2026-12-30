@@ -95,9 +95,6 @@ export function SatelliteStatusCard({
           <h2 className="text-xl font-bold text-[var(--as-ink)]">
             ภาพดาวเทียมล่าสุด
           </h2>
-          <p className="mt-1 text-sm text-[var(--as-ink-muted)]">
-            ค้นหาภาพจากดาวเทียม Sentinel-2 ของแปลงนี้
-          </p>
         </div>
         {!latest.isLoading ? (
           <Button
@@ -106,7 +103,7 @@ export function SatelliteStatusCard({
             onClick={() => search.mutate()}
             disabled={search.isPending}
           >
-            {search.isPending ? "กำลังหาภาพ…" : "หาภาพล่าสุด"}
+            {search.isPending ? "กำลังหาภาพ…" : "หาภาพใหม่"}
           </Button>
         ) : null}
       </div>
@@ -120,11 +117,6 @@ export function SatelliteStatusCard({
         ) : null}
         {!unavailable && result?.status === "available" ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-lg font-bold text-[var(--as-ink)]">
-                พบภาพล่าสุด
-              </p>
-            </div>
             <div data-acquisition-facts className="grid gap-3 md:grid-cols-2">
               <Info
                 label="ถ่ายเมื่อ"

@@ -178,6 +178,22 @@ test("a missing farm says not found", async ({ page }) => {
   await expect(page.getByRole("alert").filter({ hasText: "ไม่พบแปลงหรือคุณไม่มีสิทธิ์เข้าถึง" })).toBeVisible();
 });
 
+test("a rename asked for offline is saved when the connection returns, and the box shows it", async ({ page, context }) => {
+  const api = await mockApi(page);
+  await page.goto(`/farms/${farm.id}`);
+  await page.getByRole("button", { name: `แก้ไข ${field.name}` }).click();
+  await expect(fieldBox(page).getByLabel("จังหวัด")).toHaveCount(0);
+  await context.setOffline(true);
+  await fieldBox(page).getByLabel("ชื่อแปลง").fill("แปลงเหนือริมคลอง");
+  await fieldBox(page).getByRole("button", { name: "บันทึก", exact: true }).click();
+  await expect(fieldBox(page).getByRole("status")).toContainText("ไม่มีอินเทอร์เน็ต");
+  await context.setOffline(false);
+  await expect(page.locator("aside h2")).toHaveText("แปลงเหนือริมคลอง");
+  await expect(fieldBox(page).getByLabel("ชื่อแปลง")).toHaveValue("แปลงเหนือริมคลอง");
+  // Nothing left to save: pressing again cannot bring the old name back.
+  await expect(fieldBox(page).getByRole("button", { name: "บันทึก", exact: true })).toHaveAttribute("aria-disabled", "true");
+});
+
 test("editing a field sends only the name; deleting it stays on the area", async ({ page }) => {
   const api = await mockApi(page);
   await page.goto(`/farms/${farm.id}`);

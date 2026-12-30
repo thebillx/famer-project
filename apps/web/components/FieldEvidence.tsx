@@ -18,6 +18,10 @@ const ANALYSIS_VERSION = "agriscope-ndvi-summary-v1+agriscope-ndvi-raster-v1";
 const AUTH_FAILURES = new Set(["authentication_required", "invalid_refresh_token"]);
 const MAX_DATES = 8;
 
+/** The image itself does not show the field well enough: trying the same one again would not help. */
+export const unmeasurable = (error: unknown): boolean =>
+  error instanceof ApiError && (error.code === "satellite_insufficient_quality" || error.code === "satellite_no_data");
+
 /** Two decimals, or three when the change is too small for two: a real change never reads as 0.00. */
 const digits = (delta: number) => (Math.abs(delta) < 0.01 ? 3 : 2);
 
@@ -139,6 +143,8 @@ function DatePanel({ label, field, observation, measured, wanted, decrease }: {
               <path key={index} d={ringsPath(polygon, x, y)} fillRule="evenodd" className={styles.decrease} data-testid="ndvi-decrease-area" />
             ))}
           </svg>
+        ) : unmeasurable(query.error) ? (
+          <p className={styles.state}>ภาพวันนี้เห็นแปลงไม่ชัด วัดไม่ได้</p>
         ) : failed ? (
           <p className={styles.state} role="alert">{isQuotaExhausted(query.error) ? QUOTA_EXHAUSTED_MESSAGE : "โหลดภาพไม่สำเร็จ"}</p>
         ) : !observation.analysis_eligible ? (
@@ -218,6 +224,7 @@ export function unusableNote(item: Observation): string | null {
 
 /** Older dates, the numbers and the real photos: for people who want to check for themselves. */
 function History({ field, identityId, item, pairShownAbove, onTerminalAuth }: Shared & { pairShownAbove: boolean }) {
+  const queryClient = useQueryClient();
   const history = useObservations(identityId, field.id, true);
   const ordered = useMemo(
     () => [...(history.data ?? [])].sort((a, b) => Date.parse(b.acquired_at) - Date.parse(a.acquired_at)),
@@ -226,10 +233,12 @@ function History({ field, identityId, item, pairShownAbove, onTerminalAuth }: Sh
   const [picked, setPicked] = useState<string | null>(null);
   const selected = ordered.find((entry) => entry.observation_id === (picked ?? item?.latest_observation_id)) ?? ordered[0];
   const isAnswer = Boolean(selected) && selected!.observation_id === item?.latest_observation_id;
+  // Images this visit already found too unclear to measure.
+  const unclear = (entry: Observation) => unmeasurable(queryClient.getQueryState(measuredQuery(queryClient, identityId, entry).queryKey)?.error);
   const older = ordered.filter((entry) => selected && Date.parse(entry.acquired_at) < Date.parse(selected.acquired_at));
   const before = selected?.analysis_eligible
     ? (isAnswer ? older.find((entry) => entry.observation_id === item?.previous_observation_id) : undefined)
-      ?? older.find((entry) => entry.status === "USABLE" && entry.comparison_eligible)
+      ?? older.find((entry) => entry.status === "USABLE" && entry.comparison_eligible && !unclear(entry))
     : undefined;
   // Only a date the person picked may be measured for the first time.
   const wants = (entry: Observation | undefined) => Boolean(entry && (entry.analysis_ready || picked === selected?.observation_id));
@@ -272,7 +281,7 @@ function History({ field, identityId, item, pairShownAbove, onTerminalAuth }: Sh
   const summary = afterMeasured.query.data?.summary;
   const problem = unusableNote(selected);
   const waiting = [before, selected].some((entry) => entry?.analysis_eligible && !wants(entry));
-  const failed = [beforeMeasured.query, afterMeasured.query, change].filter((query) => query.isError);
+  const failed = [beforeMeasured.query, afterMeasured.query, change].filter((query) => query.isError && !unmeasurable(query.error));
   const showPair = !problem && !(pairShownAbove && isAnswer);
   const imagery: PairImagery | null = before && !problem && before.imagery_available && selected.imagery_available ? {
     fieldId: field.id,
@@ -295,7 +304,7 @@ function History({ field, identityId, item, pairShownAbove, onTerminalAuth }: Sh
             onClick={() => setPicked(entry.observation_id)}
           >
             <strong>{imageDate(entry.acquired_at)}</strong>
-            <small>{dateState(entry)}</small>
+            <small>{unclear(entry) ? "เห็นไม่ชัด" : dateState(entry)}</small>
           </button>
         ))}
       </div>
@@ -307,7 +316,7 @@ function History({ field, identityId, item, pairShownAbove, onTerminalAuth }: Sh
         </div>
       ) : null}
       {waiting && !problem ? (
-        <button type="button" className={styles.action} onClick={() => setPicked(selected.observation_id)}>วัดความเขียวของภาพนี้</button>
+        <button type="button" className={styles.action} onClick={() => setPicked(selected.observation_id)}>{selected.analysis_ready ? "วัดภาพก่อนหน้ามาเทียบ" : "วัดความเขียวของภาพนี้"}</button>
       ) : null}
       {failed.length ? (
         <button type="button" className={styles.action} onClick={() => failed.forEach((query) => void query.refetch())}>ลองโหลดอีกครั้ง</button>

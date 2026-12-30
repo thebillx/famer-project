@@ -295,7 +295,9 @@ test("forced-colors keeps a visible system focus outline", async ({ browser }) =
 });
 
 test("phone top bar keeps farms, account switch and sign-out reachable without a menu", async ({ page }) => {
-  await mockWorkspace(page);
+  await mockWorkspace(page, "organization_owner");
+  // This bar belongs to the page while it waits; hold the answer so it stays.
+  await page.route("http://localhost:8000/api/v1/farms", () => undefined);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/farms");
 
@@ -361,7 +363,8 @@ test("farms announces loading before the delayed collection resolves", async ({ 
 });
 
 test("authenticated shell is Thai-first with one primary nav and a working skip target", async ({ page }) => {
-  await mockWorkspace(page);
+  await mockWorkspace(page, "organization_owner");
+  await page.route("http://localhost:8000/api/v1/farms", () => undefined);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/farms");
 
@@ -418,9 +421,9 @@ test("farm smoke routes retain active navigation and loading, permission, and er
   await mockWorkspace(page, "viewer");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/farms");
-  await expect(page.getByText("ยังไม่มีแปลงที่เข้าถึงได้")).toBeVisible();
+  await expect(page.getByText("ยังไม่มีแปลงให้ดู")).toBeVisible();
   await expect(page.getByRole("link", { name: /เพิ่มแปลง/ })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "แปลง", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "ออกจากระบบ" })).toBeVisible();
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/farms/${farm.id}`);
@@ -491,3 +494,41 @@ test("field and satellite failures remain errors rather than empty states", asyn
   await expect(page.getByText("Satellite unavailable")).toHaveCount(0);
   await expect(page.getByText("ยังไม่มีการตรวจสอบภาพดาวเทียมล่าสุด")).toHaveCount(0);
 });
+
+test("an address that leads nowhere says so in Thai and offers a way on", async ({ page }) => {
+  const response = await page.goto("/no-such-page");
+  expect(response?.status()).toBe(404);
+  await expect(page.getByRole("heading", { level: 1, name: "ไม่พบหน้านี้" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "ไปแปลงของฉัน" })).toHaveAttribute("href", "/farms");
+  await expect(page.getByText("This page could not be found")).toHaveCount(0);
+});
+
+test("losing the connection is said once and clears when it is back", async ({ page, context }) => {
+  await mockWorkspace(page, "organization_owner");
+  await page.goto("/farms");
+  await expect(page.getByRole("link", { name: "วาดแปลงแรก" })).toBeVisible();
+  const notice = page.getByRole("status").filter({ hasText: "ไม่มีอินเทอร์เน็ต" });
+  await expect(notice).toHaveCount(0);
+  await context.setOffline(true);
+  await expect(notice).toBeVisible();
+  await context.setOffline(false);
+  await expect(notice).toHaveCount(0);
+});
+
+for (const [name, status, says] of [
+  ["the service is down", 503, "ติดต่อระบบไม่ได้ตอนนี้"],
+  ["too many tries", 429, "ลองหลายครั้งเกินไป"]
+] as const) {
+  test(`signing in does not blame the password when ${name}`, async ({ page }) => {
+    await page.route("http://localhost:8000/api/v1/**", (route) =>
+      new URL(route.request().url()).pathname.endsWith("/csrf")
+        ? json(route, { csrf_token: CSRF_UI_FIXTURE })
+        : json(route, { error: { code: "unavailable", message: "raw detail" } }, status));
+    await page.goto("/login?mode=login");
+    await page.getByLabel("อีเมล").fill("viewer@example.com");
+    await page.getByLabel("รหัสผ่าน").fill("StrongPass12345");
+    await page.locator("form").getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: says })).toBeVisible();
+    await expect(page.getByText(LOGIN_FAILURE)).toHaveCount(0);
+  });
+}

@@ -506,7 +506,7 @@ class FoundationContractTests(unittest.TestCase):
         guidance = schemas["NdviGuidance"]
         self.assertEqual(
             guidance["properties"]["code"]["enum"],
-            ["VERY_LOW", "LOW", "MODERATE", "HIGH", "INSPECT", "DECREASED", "STABLE", "INCREASED", "NOT_ASSESSABLE"],
+            ["VERY_LOW", "LOW", "MODERATE", "HIGH", "INSPECT", "UNCONFIRMED", "DECREASED", "STABLE", "INCREASED", "NOT_ASSESSABLE"],
         )
         self.assertEqual(guidance["properties"]["tone"]["enum"], ["positive", "neutral", "watch", "insufficient"])
         self.assertEqual(guidance["properties"]["policy_version"], {"const": "agriscope-ndvi-guidance-v1"})
@@ -605,7 +605,7 @@ class FoundationContractTests(unittest.TestCase):
         schema = self.document["components"]["schemas"]["FarmInspectionOverviewItem"]
         self.assertEqual(
             schema["properties"]["status"]["enum"],
-            ["NEEDS_INSPECTION", "MEASURED", "NOT_ASSESSABLE", "FIRST_OBSERVATION", "NO_ANALYSIS"],
+            ["NEEDS_INSPECTION", "AWAITING_CONFIRMATION", "MEASURED", "NOT_ASSESSABLE", "FIRST_OBSERVATION", "NO_ANALYSIS"],
         )
         self.assertEqual(schema["properties"]["needs_inspection"], {"type": "boolean"})
         self.assertIn("null", schema["properties"]["ndvi_delta"]["type"])

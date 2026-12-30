@@ -2,12 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import type React from "react";
 import { buttonClassName } from "../../components/Button";
-import { AppShell } from "../../components/MapWorkspaceShell";
+import { AppShell, LogoutButton } from "../../components/MapWorkspaceShell";
+import { NoticePage, SignInNotice } from "../../components/NoticePage";
 import { LoadingBlock } from "../../components/Primitives";
 import { ApiError, apiFetch } from "../../lib/api";
 import { firstArea, useAreaStatuses } from "../../lib/areaSummary";
@@ -51,29 +50,6 @@ function farmErrorCopy(error: unknown): { title: string; description: string } {
     title: "โหลดรายการแปลงไม่สำเร็จ",
     description: "บริการรายการแปลงยังไม่พร้อมใช้งาน กรุณาลองใหม่อีกครั้ง"
   };
-}
-
-function StatePanel({
-  title,
-  description,
-  role,
-  action
-}: {
-  title: string;
-  description: string;
-  role?: "alert" | "status";
-  action?: React.ReactNode;
-}) {
-  return (
-    <section
-      className="rounded-[var(--as-radius-lg)] border border-[var(--as-border)] bg-[var(--as-surface)] p-6 shadow-[var(--as-shadow-sm)]"
-      role={role}
-    >
-      <h2 className="text-lg font-bold text-[var(--as-ink)]">{title}</h2>
-      <p className="mt-2 max-w-2xl text-[var(--as-ink-muted)]">{description}</p>
-      {action ? <div className="mt-5 flex flex-wrap gap-3">{action}</div> : null}
-    </section>
-  );
 }
 
 /**
@@ -131,80 +107,58 @@ export default function FarmsPage() {
   const recheckingFirst = checking && !terminalAuth && userId !== null && drawFirstFor.current === userId;
   if (canDrawFirst || recheckingFirst) return <FirstField />;
 
+  const again = (label: string, onClick: () => void) => (
+    <button type="button" className={buttonClassName({ size: "lg", className: "as-auth-submit" })} onClick={onClick}>{label}</button>
+  );
+  if (terminalAuth) return <SignInNotice />;
+  if (identity.isError) {
+    return (
+      <NoticePage role="alert" title="ตรวจสอบบัญชีไม่สำเร็จ" description="ยังเปิดแปลงไม่ได้ ลองใหม่อีกครั้ง">
+        {again("ลองใหม่", retryIdentity)}
+      </NoticePage>
+    );
+  }
+  if (identitySettled && farms.isError && !hasFarms) {
+    return (
+      <NoticePage
+        role="alert"
+        {...(hasResolvedFarmData
+          ? { title: "ยังยืนยันไม่ได้ว่ารายการแปลงว่างอยู่", description: "โหลดครั้งล่าสุดไม่สำเร็จ จึงยังบอกไม่ได้ว่าไม่มีแปลง" }
+          : farmErrorCopy(farms.error))}
+      >
+        {again("ลองโหลดอีกครั้ง", retryFarms)}
+      </NoticePage>
+    );
+  }
+  if (nothingYet && !permissions.isPending && !permissions.isFetching) {
+    if (permissions.isError) {
+      return (
+        <NoticePage role="alert" title="ยังตรวจสอบสิทธิ์การสร้างแปลงไม่ได้" description="จึงยังเพิ่มแปลงไม่ได้ ลองตรวจสอบอีกครั้ง">
+          {again("ลองตรวจสอบสิทธิ์อีกครั้ง", retryPermissions)}
+        </NoticePage>
+      );
+    }
+    return (
+      <NoticePage
+        {...(permissions.organizations.length === 0
+          ? { title: "บัญชีนี้ยังเพิ่มแปลงไม่ได้", description: "ติดต่อผู้ดูแล AgriScope เพื่อเปิดสิทธิ์ให้บัญชีนี้" }
+          : { title: "ยังไม่มีแปลงให้ดู", description: "บัญชีนี้ดูได้อย่างเดียว เมื่อเจ้าของเพิ่มแปลงแล้วจะเห็นที่นี่" })}
+      >
+        <LogoutButton />
+      </NoticePage>
+    );
+  }
+
   return (
     <AppShell>
       <div className="mx-auto max-w-[1080px] space-y-6 px-5 py-8 sm:px-7">
         <h1 className="text-[2rem] font-bold leading-tight text-[var(--as-ink)]">แปลงของคุณ</h1>
-
-        {identity.isPending || identity.isFetching ? (
-          <LoadingBlock label="กำลังตรวจสอบบัญชี…" />
-        ) : null}
-
-        {terminalAuth ? (
-          <StatePanel
-            role="alert"
-            title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง"
-            description="ข้อมูลพื้นที่ทำงานถูกซ่อนแล้วเพื่อป้องกันการแสดงข้อมูลจากบัญชีก่อนหน้า"
-            action={<Link href="/login?mode=login" className={buttonClassName()}>ไปหน้าเข้าสู่ระบบ</Link>}
-          />
-        ) : null}
-
-        {!terminalAuth && identity.isError ? (
-          <StatePanel
-            role="alert"
-            title="ตรวจสอบบัญชีไม่สำเร็จ"
-            description={identity.error instanceof Error ? identity.error.message : "กรุณาลองใหม่อีกครั้ง"}
-            action={<button type="button" className={buttonClassName()} onClick={retryIdentity}>ลองใหม่</button>}
-          />
-        ) : null}
-
-        {!terminalAuth && identitySettled && farms.isPending ? (
-          <LoadingBlock label="กำลังโหลดรายการแปลง…" />
-        ) : null}
-
-        {!terminalAuth && identitySettled && farms.isError && !hasFarms ? (
-          <StatePanel
-            role="alert"
-            {...(hasResolvedFarmData
-              ? {
-                  title: "ยังยืนยันไม่ได้ว่ารายการแปลงว่างอยู่",
-                  description: "การอัปเดตครั้งล่าสุดไม่สำเร็จ ระบบจึงยังไม่บอกว่าไม่มีแปลงจนกว่าจะตรวจสอบใหม่"
-                }
-              : farmErrorCopy(farms.error))}
-            action={<button type="button" className={buttonClassName()} onClick={retryFarms}>ลองโหลดอีกครั้ง</button>}
-          />
-        ) : null}
-
-        {!terminalAuth && identitySettled && hasFarms ? <LoadingBlock label="กำลังเปิดแปลงของคุณ…" /> : null}
-
-        {nothingYet && (permissions.isPending || permissions.isFetching) ? (
-          <StatePanel
-            role="status"
-            title="กำลังตรวจสอบสิทธิ์การสร้างแปลง…"
-            description="ระบบจะแสดงทางเลือกที่เหมาะกับบทบาทของบัญชีหลังตรวจสอบสิทธิ์เสร็จ"
-          />
-        ) : null}
-
-        {nothingYet && !permissions.isPending && !permissions.isFetching ? (
-          permissions.isError ? (
-            <StatePanel
-              role="alert"
-              title="ยังตรวจสอบสิทธิ์การสร้างแปลงไม่ได้"
-              description="ปุ่มสร้างแปลงจึงถูกปิดไว้เพื่อความปลอดภัย"
-              action={<button type="button" className={buttonClassName({ variant: "secondary" })} onClick={retryPermissions}>ลองตรวจสอบสิทธิ์อีกครั้ง</button>}
-            />
-          ) : permissions.organizations.length === 0 ? (
-            <StatePanel
-              title="บัญชีนี้ยังไม่มีพื้นที่ทำงานขององค์กร"
-              description="เมื่อบัญชีได้รับสมาชิกภาพที่ใช้งานอยู่ รายการแปลงที่เข้าถึงได้จะแสดงที่นี่"
-            />
-          ) : (
-            <StatePanel
-              title="ยังไม่มีแปลงที่เข้าถึงได้"
-              description="บัญชีนี้ยังไม่มีรายการแปลงที่เปิดดูได้ในพื้นที่ทำงานปัจจุบัน"
-            />
-          )
-        ) : null}
+        <LoadingBlock
+          label={!identitySettled ? "กำลังตรวจสอบบัญชี…"
+            : farms.isPending ? "กำลังโหลดรายการแปลง…"
+            : hasFarms ? "กำลังเปิดแปลงของคุณ…"
+            : "กำลังตรวจสอบสิทธิ์การสร้างแปลง…"}
+        />
       </div>
     </AppShell>
   );

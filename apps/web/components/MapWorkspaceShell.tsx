@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type React from "react";
 import { apiFetch } from "../lib/api";
+import { noteSignedIn } from "../lib/signedIn";
 import type { User } from "../lib/types";
 import { AgriScopeWordmark } from "./AgriScopeWordmark";
 import styles from "./map-workspace.module.css";
@@ -15,6 +16,7 @@ export function LogoutButton() {
     mutationFn: () => apiFetch<void>("/api/v1/auth/logout", { method: "POST" }),
     onSuccess: () => {
       queryClient.clear();
+      noteSignedIn(false);
       window.location.replace("/login?mode=login");
     }
   });

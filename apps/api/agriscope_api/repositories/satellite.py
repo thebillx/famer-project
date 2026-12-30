@@ -304,7 +304,7 @@ class SatelliteRepository(TenantScopedRepository):
                        ndvi_stddev, sample_count, valid_sample_count, valid_pixel_ratio,
                        raster_tiff, raster_crs, raster_bounds, raster_width, raster_height
                 FROM ranked
-                WHERE analysis_rank <= 2
+                WHERE analysis_rank <= 3
                 ORDER BY field_id, acquired_at DESC, observation_id DESC
                 """
             ),

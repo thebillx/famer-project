@@ -49,6 +49,16 @@ export function isQuotaExhausted(error: unknown): boolean {
   return error instanceof ApiError && error.code === "provider_quota_exhausted";
 }
 
+/**
+ * What to say when signing in or up fails for a reason that is not the person's own typing;
+ * null when it may be, so the form can ask to check it.
+ */
+export function notYourTyping(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.status === 429) return "ลองหลายครั้งเกินไป รอสักครู่แล้วลองอีกครั้ง";
+  return error.status === null || error.status >= 500 ? "ติดต่อระบบไม่ได้ตอนนี้ ลองอีกครั้งในอีกสักครู่" : null;
+}
+
 function networkError(): ApiError {
   return new ApiError(NETWORK_MESSAGE, { status: null, code: "network_error", requestId: null });
 }

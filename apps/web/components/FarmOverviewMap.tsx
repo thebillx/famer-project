@@ -7,7 +7,7 @@ import maplibregl, {
   type Map,
   type StyleSpecification
 } from "maplibre-gl";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { friendlyRai, interiorPoint, lowestPoint, wholeFieldExtent, type FieldAttention } from "../lib/fieldAttention";
 import { mapStyle } from "../lib/map-style";
 import type { FieldBoundary, GeoJsonMultiPolygon } from "../lib/types";
@@ -38,7 +38,8 @@ export function FarmOverviewMap({
   changeZones = EMPTY_CHANGE_ZONES,
   creditsHostRef,
   emptyMessage,
-  emptyDetail
+  emptyDetail,
+  emptyAction
 }: {
   fields: FieldBoundary[];
   selectedFieldId: string | null;
@@ -51,6 +52,8 @@ export function FarmOverviewMap({
   creditsHostRef: RefObject<HTMLElement | null>;
   emptyMessage?: string;
   emptyDetail?: string;
+  /** The next step, shown on phones only: the list with its own link is folded away there. */
+  emptyAction?: ReactNode;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<Map | null>(null);
@@ -65,6 +68,7 @@ export function FarmOverviewMap({
   const cameraTargetRef = useRef(selectedFieldId);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [groundReady, setGroundReady] = useState(false);
   const [error, setError] = useState(false);
   const [fallbackStyleUsed, setFallbackStyleUsed] = useState(false);
   const styleUrl = mapStyle();
@@ -74,6 +78,8 @@ export function FarmOverviewMap({
   const selectedVertexCount = selected
     ? Math.max(0, (selected.geometry.coordinates[0]?.length ?? 1) - 1)
     : 0;
+
+  const showsEmpty = loaded && !error && fields.length === 0 && Boolean(emptyMessage);
 
   useEffect(() => {
     onSelectRef.current = onSelect;
@@ -90,6 +96,7 @@ export function FarmOverviewMap({
     fallbackStyleUsedRef.current = false;
     cameraFitKeyRef.current = null;
     setLoaded(false);
+    setGroundReady(false);
     setError(false);
     setFallbackStyleUsed(false);
     const firstPoint = fields[0]?.geometry.coordinates[0]?.[0];
@@ -104,7 +111,10 @@ export function FarmOverviewMap({
       cameraTargetRef.current = null;
       fitFields(map, fieldsRef.current, null);
     }), "bottom-right");
-    map.on("load", () => {
+    map.on("load", () => setGroundReady(true));
+    // The outlines are drawn as soon as the style allows: on a slow connection the ground pictures
+    // can take a long while, and where the field is must not wait for them.
+    map.on("style.load", () => {
       map.resize();
       quietBasemap(map);
       if (!map.getSource("farm-fields") || !map.getLayer("farm-fields-fill")) {
@@ -263,14 +273,15 @@ export function FarmOverviewMap({
         data-selected-field-priority={selected ? String(selectedIsPriority) : undefined}
       />
       <div ref={viewportRef} className={styles.mapViewport}>
-        {loaded && !error && fields.length === 0 && emptyMessage ? (
+        {showsEmpty ? (
           <div className={styles.mapEmpty} role="status">
             <strong>{emptyMessage}</strong>
             {emptyDetail ? <span>{emptyDetail}</span> : null}
+            {emptyAction ? <div className={styles.mapEmptyAction}>{emptyAction}</div> : null}
           </div>
         ) : null}
         {loaded && !error ? <MapWatermark className={styles.shortCredit} /> : null}
-        {!loaded && !error ? <div className={styles.loading} role="status">กำลังโหลดแผนที่...</div> : null}
+        {!groundReady && !error && !showsEmpty ? <div className={styles.loading} role="status">กำลังโหลดแผนที่...</div> : null}
         {error ? (
           <div className={`${styles.notice} ${fallbackStyleUsed ? styles.noticeCompact : ""}`} role="alert">
             <h2>โหลดแผนที่พื้นฐานไม่สำเร็จ</h2>
@@ -549,16 +560,17 @@ function installFieldLayers(
         layout: {
           "text-field": ["get", "name"],
           "text-font": ["Noto Sans Regular"],
-          "text-size": 13,
+          "text-size": 14,
           "text-anchor": "top",
           "text-offset": [0, 0.7],
           "text-allow-overlap": true,
           "text-ignore-placement": true
         },
         paint: {
-          "text-color": ["case", ["==", ["get", "id"], selectedFieldId ?? ""], "#202a24", "#36423b"],
-          "text-halo-color": "#ffffff",
-          "text-halo-width": 2,
+          // White on a dark edge reads on satellite ground and on a street map alike.
+          "text-color": "#ffffff",
+          "text-halo-color": "rgba(16, 36, 26, 0.92)",
+          "text-halo-width": 1.6,
           "text-opacity": fieldLabelOpacityExpression(selectedFieldId)
         }
       });
@@ -607,9 +619,6 @@ function setSelectedPaint(map: Map, selectedFieldId: string | null) {
   map.setPaintProperty("farm-fields-line", "line-width", fieldLineWidthExpression(selectedFieldId));
   map.setPaintProperty("farm-fields-line", "line-opacity", fieldLineOpacityExpression(selectedFieldId));
   if (map.getLayer("farm-fields-labels")) {
-    map.setPaintProperty("farm-fields-labels", "text-color", [
-      "case", ["==", ["get", "id"], selectedFieldId ?? ""], "#202a24", "#36423b"
-    ]);
     map.setPaintProperty("farm-fields-labels", "text-opacity", fieldLabelOpacityExpression(selectedFieldId));
   }
 }

@@ -874,7 +874,7 @@ test("terminal auth from inspection overview hides protected farm geometry", asy
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkspace(page, { inspectionTerminal: true });
   await page.goto(`/farms/${farm.id}`);
-  await expect(page.getByRole("heading", { name: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "กรุณาเข้าสู่ระบบ" })).toBeVisible();
   await expect(page.getByLabel("Field map")).toHaveCount(0);
 });
 
@@ -916,7 +916,7 @@ test("seeded demo satellite evidence is labelled synthetic and hides live-provid
   await expect(inspector.getByText("ข้อมูลจำลอง ไม่ใช่ภาพจริง", { exact: true })).toBeVisible();
   await openFieldDetails(page);
   await expect(inspector.getByText("ถ่ายโดย")).toHaveCount(0);
-  await expect(inspector.getByRole("button", { name: "หาภาพล่าสุด" })).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: /หาภาพ(ล่าสุด|ใหม่)/ })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูสรุป NDVI" })).toHaveCount(0);
   expect(providerRequests).toEqual([]);
@@ -948,7 +948,11 @@ test("empty farm keeps the map and one manager action", async ({ page }) => {
   await expect(page.getByLabel("Field map")).toBeVisible();
   await expect(page.getByText("ยังไม่มีแปลงในพื้นที่นี้")).toBeVisible();
   await expect(page.getByRole("link", { name: "+ เพิ่มแปลงแรก", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "วาดแปลงแรก", exact: true })).toBeHidden();
   await captureVisual(page, "workspace-empty");
+  // On a phone the list is folded away, so the map itself offers the next step.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("link", { name: "วาดแปลงแรก", exact: true })).toBeVisible();
 });
 
 test("mobile farm keeps the map dominant and opens selected details as a bottom sheet", async ({ page }) => {
@@ -1264,7 +1268,7 @@ test("terminal auth from farm imagery hides protected farm geometry", async ({ p
   await mockWorkspace(page, { latestTerminal: true });
   await page.goto(`/farms/${farm.id}`);
 
-  await expect(page.getByRole("heading", { name: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "กรุณาเข้าสู่ระบบ" })).toBeVisible();
   await expect(page.getByText(user.display_name)).toHaveCount(0);
   await expect(page.getByLabel("Field map")).toHaveCount(0);
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toHaveCount(0);
@@ -1275,7 +1279,7 @@ test("terminal auth from membership permission hides protected farm geometry", a
   await mockWorkspace(page, { membershipTerminal: true });
   await page.goto(`/farms/${farm.id}`);
 
-  await expect(page.getByRole("heading", { name: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "กรุณาเข้าสู่ระบบ" })).toBeVisible();
   await expect(page.getByText(user.display_name)).toHaveCount(0);
   await expect(page.getByLabel("Field map")).toHaveCount(0);
   await expect(page.getByLabel("รายละเอียดแปลงที่เลือก")).toHaveCount(0);
@@ -1338,7 +1342,7 @@ test("real cached Sentinel-2 demo is labelled real and hides live-provider actio
   await expect(facts).toContainText("ภาพจริงที่เก็บไว้เป็นตัวอย่าง ไม่ใช่ภาพวันนี้");
   // Farmers read this panel: no system words.
   await expect(inspector).not.toContainText(/cache|CDSE|flow|API|เซิร์ฟเวอร์/);
-  await expect(inspector.getByRole("button", { name: "หาภาพล่าสุด" })).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: /หาภาพ(ล่าสุด|ใหม่)/ })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูภาพสีจริงของแปลง" })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "ดูสรุป NDVI" })).toHaveCount(0);
   await expect(inspector).toContainText("ไม่ใช่แนวเขตที่ดินตามโฉนด");
@@ -1433,4 +1437,77 @@ test("interior point returns nothing for a degenerate part", () => {
   expect(interiorPoint([[[0, 0], [1, 0], [0, 0]]])).toBeNull();
   expect(interiorPoint([[[0, 0], [1, 0], [2, 0], [0, 0]]])).toBeNull();
   expect(interiorPoint([])).toBeNull();
+});
+
+test("a drop over almost the whole field waits for the next image, and a small drop is still said", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page, { inspectionResponse: [
+    flaggedItem(fields[1], { status: "MEASURED", needs_inspection: false, changed_area_rai: 0.1 }),
+    flaggedItem(fields[0], { status: "AWAITING_CONFIRMATION", needs_inspection: false })
+  ] });
+  await page.goto(`/farms/${farm.id}`);
+  const verdict = page.getByLabel("สรุปแปลงนี้");
+  await expect(page.getByLabel("แปลงที่บันทึกไว้").locator("li").first()).toHaveText("A01รอภาพยืนยัน");
+  await expect(verdict.getByRole("heading", { name: "รอภาพถัดไปยืนยัน" })).toBeVisible();
+  await expect(verdict).toContainText("เขียวน้อยลงมากเกือบทั้งแปลงในครั้งเดียว");
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-priority-field-count", "0");
+
+  await pick(page, "A02");
+  await expect(verdict.getByRole("heading", { name: "ยังไม่ต้องไป" })).toBeVisible();
+  await expect(verdict).toContainText("เขียวน้อยลงแค่ 0.1 ไร่ จากทั้งหมด 3.4 ไร่");
+  await expect(verdict).not.toContainText("ไม่มีส่วนไหนเขียวน้อยลง");
+});
+
+test("a second field gets the next free name beside the first ones", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page, { fieldsResponse: [{ ...fields[0], name: "แปลง 1" }, { ...fields[1], name: "แปลง 3" }] });
+  await page.route("http://localhost:8000/api/v1/organizations", (route) => json(route, [organization]));
+  await page.goto(`/farms/new?farm=${farm.id}`);
+  const name = page.getByLabel("ชื่อแปลง");
+  await expect(name).toHaveValue("แปลง 2");
+  await expect(page.getByRole("button", { name: "ขยายแผนที่" })).toBeVisible();
+  await name.fill("");
+  await expect(name).toHaveValue("");
+});
+
+test("earlier images are tried from the likely clear ones, not from the newest cloudy one", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const once = flaggedItem(fields[0], {
+    status: "FIRST_OBSERVATION", needs_inspection: false, previous_observation_id: null, previous_acquired_at: null, previous_ndvi_mean: null,
+    ndvi_delta: null, direction: null, changed_area_rai: null, common_support_ratio: null
+  });
+  await mockWorkspace(page, { inspectionResponse: [once], fieldsResponse: [fields[0]] });
+  await mockCsrf(page);
+  const api = `http://localhost:8000/api/v1/fields/${fields[0].id}`;
+  const entry = (id: number, day: string, cloud: number) => ({
+    observation_id: `10000000-0000-0000-0000-0000000000${id}`, field_id: fields[0].id, acquired_at: `2026-08-${day}T03:00:00Z`,
+    cloud_percent: cloud, source: "Sentinel-2", status: "USABLE", imagery_available: true, geometry_hash: "a".repeat(64),
+    analysis_eligible: true, analysis_ready: false, comparison_eligible: true
+  });
+  const tried: string[] = [];
+  await page.route(`${api}/satellite/search-latest`, (route) => json(route, { ...latest, field_id: fields[0].id }));
+  await page.route(`${api}/observations/backfill`, (route) => json(route, {}));
+  await page.route(`${api}/observations`, (route) => json(route, [entry(21, "18", 78), entry(22, "15", 55), entry(23, "12", 12), entry(24, "10", 4)]));
+  await page.route(`${api}/observations/*/ndvi-summary`, (route) => {
+    tried.push(new URL(route.request().url()).pathname.split("/").at(-2)!.slice(-2));
+    return json(route, { error: { code: "satellite_insufficient_quality", message: "-" } }, 422);
+  });
+  await page.goto(`/farms/${farm.id}`);
+  await page.getByLabel("สรุปแปลงนี้").getByRole("button", { name: "หาภาพก่อนหน้ามาเทียบ" }).click();
+  await expect.poll(() => tried).toEqual(["23", "24", "22"]);
+});
+
+test("the field outline does not wait for slow ground pictures", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page);
+  await page.route("https://tiles.openfreemap.org/**", (route) => new URL(route.request().url()).pathname.endsWith(".png")
+    ? undefined
+    : json(route, {
+      version: 8,
+      sources: { ground: { type: "raster", tileSize: 256, tiles: ["https://tiles.openfreemap.org/{z}/{x}/{y}.png"] } },
+      layers: [{ id: "ground", type: "raster", source: "ground" }]
+    }));
+  await page.goto(`/farms/${farm.id}`);
+  await expect(page.getByLabel("Field map")).toHaveAttribute("data-map-layers-ready", "true");
+  await expect(page.getByText("กำลังโหลดแผนที่...")).toBeVisible();
 });

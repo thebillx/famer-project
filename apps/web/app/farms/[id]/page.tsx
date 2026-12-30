@@ -11,6 +11,7 @@ import { FirstResult } from "../../../components/FirstResult";
 import { FieldVisitControl } from "../../../components/FieldVisitControl";
 import { MapCreditsDetails } from "../../../components/MapCredits";
 import { LogoutButton, MapWorkspaceShell, mapWorkspaceStyles as styles } from "../../../components/MapWorkspaceShell";
+import { NoticePage, SignInNotice } from "../../../components/NoticePage";
 import { RecordSettings } from "../../../components/RecordSettings";
 import { apiFetch } from "../../../lib/api";
 import { areaSummary, useAreaStatuses } from "../../../lib/areaSummary";
@@ -27,15 +28,16 @@ const SEARCH_FROM = 7;
 
 const INSPECTION_RANK: Record<FarmInspectionOverviewItem["status"], number> = {
   NEEDS_INSPECTION: 0,
-  MEASURED: 1,
-  NOT_ASSESSABLE: 2,
-  FIRST_OBSERVATION: 3,
-  NO_ANALYSIS: 4
+  AWAITING_CONFIRMATION: 1,
+  MEASURED: 2,
+  NOT_ASSESSABLE: 3,
+  FIRST_OBSERVATION: 4,
+  NO_ANALYSIS: 5
 };
 
 /** List order: fields still to visit, then visited ones, then the rest. */
 function visitRank(item: FarmInspectionOverviewItem | undefined): number {
-  if (!item) return 5;
+  if (!item) return 6;
   return fieldAttention(item) === "visited" ? 0.5 : INSPECTION_RANK[item.status];
 }
 
@@ -75,9 +77,13 @@ function FieldVerdict({
       body: `${zone ? "ส่วนสีส้มเขียวน้อยลง" : "บางส่วนเขียวน้อยลง"}${share ? ` ${share}` : ""}`
     },
     visited: { title: "ไปดูแล้ว", body: "ถ้าภาพรอบใหม่เขียวน้อยลงอีก จะบอกให้ไปดูใหม่" },
-    clear: { title: "ยังไม่ต้องไป", body: `${latest ? `ภาพ ${latest} ${previous ? `เทียบกับ ${previous} ` : ""}` : ""}ไม่มีส่วนไหนเขียวน้อยลงชัดเจน` },
+    // A drop too small to go for is still said: the picture shows it.
+    clear: { title: "ยังไม่ต้องไป", body: `${latest ? `ภาพ ${latest} ${previous ? `เทียบกับ ${previous} ` : ""}` : ""}${areaRai && share ? `เขียวน้อยลงแค่${share.replace(/^ประมาณ /, " ")}` : "ไม่มีส่วนไหนเขียวน้อยลงชัดเจน"}` },
     // The server uses this status for more than one reason, so no cause (such as cloud) is named.
-    insufficient: { title: "ยังบอกไม่ได้", body: "ภาพล่าสุดยังเทียบกับครั้งก่อนไม่ได้ รอภาพรอบใหม่" },
+    insufficient: item?.status === "AWAITING_CONFIRMATION" ? {
+      title: "รอภาพถัดไปยืนยัน",
+      body: `${latest ? `ภาพ ${latest} ` : ""}เขียวน้อยลงมากเกือบทั้งแปลงในครั้งเดียว ภาพอาจไม่ชัด หรือเพิ่งเก็บเกี่ยว ถ้าไม่ใช่ ไปดูได้เลย`
+    } : { title: "ยังบอกไม่ได้", body: "ภาพล่าสุดยังเทียบกับครั้งก่อนไม่ได้ รอภาพรอบใหม่" },
     awaiting: notMeasured,
     pending: notMeasured
   }[attention];
@@ -338,39 +344,31 @@ export default function FarmDetailPage() {
 
   usePurgeOnTerminalAuth(terminalAuth);
 
+  if (terminalAuth) return <SignInNotice />;
+  if (identity.isError) {
+    return (
+      <NoticePage title="ตรวจสอบบัญชีไม่สำเร็จ" description="ยังเปิดแปลงไม่ได้ ลองใหม่อีกครั้ง" role="alert">
+        <Link href="/login?mode=login" className={buttonClassName({ size: "lg", className: "as-auth-submit" })}>กลับไปเข้าสู่ระบบ</Link>
+      </NoticePage>
+    );
+  }
+  if (identitySettled && farm.isError) {
+    return (
+      <NoticePage title="ไม่พบแปลงหรือคุณไม่มีสิทธิ์เข้าถึง" description="แปลงอาจถูกลบไปแล้ว หรือบัญชีนี้ไม่มีสิทธิ์เปิด" role="alert">
+        <Link href="/farms" className={buttonClassName({ size: "lg", className: "as-auth-submit" })}>ไปแปลงของฉัน</Link>
+      </NoticePage>
+    );
+  }
+
   return (
     <MapWorkspaceShell accountLabel={null} showNav={false}>
       {identity.isPending || identity.isFetching ? (
         <CenteredState label="กำลังตรวจสอบบัญชี…" />
       ) : null}
-      {terminalAuth ? (
-        <CenteredState
-          title="เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง"
-          label="ระบบซ่อนข้อมูลพื้นที่ทำงานไว้จนกว่าจะเข้าสู่ระบบใหม่"
-          href="/login?mode=login"
-          action="ไปหน้าเข้าสู่ระบบ"
-        />
-      ) : null}
-      {!terminalAuth && identity.isError ? (
-        <CenteredState
-          title="ตรวจสอบบัญชีไม่สำเร็จ"
-          label="ยังไม่สามารถเปิดพื้นที่ทำงานได้ กรุณาลองใหม่อีกครั้ง"
-          href="/login?mode=login"
-          action="กลับไปเข้าสู่ระบบ"
-        />
-      ) : null}
-      {!terminalAuth && identitySettled && farm.isPending ? (
+      {identitySettled && farm.isPending ? (
         <CenteredState label="กำลังเปิดแผนที่แปลง..." />
       ) : null}
-      {!terminalAuth && identitySettled && farm.isError ? (
-        <CenteredState
-          title="ไม่พบแปลงหรือคุณไม่มีสิทธิ์เข้าถึง"
-          label="แปลงอาจถูกลบไปแล้ว หรือบัญชีนี้ไม่มีสิทธิ์เปิด"
-          href="/farms"
-          action="ไปแปลงของฉัน"
-        />
-      ) : null}
-      {!terminalAuth && identitySettled && farm.isSuccess ? (
+      {identitySettled && farm.isSuccess ? (
         <div className={styles.workspace} data-has-inspector={selectedField ? "true" : "false"} data-list-open={listOpen || undefined}>
           <aside className={`${styles.rail} ${styles.scrollPane}`} aria-label="แปลงทั้งหมด">
             <button
@@ -498,12 +496,11 @@ export default function FarmDetailPage() {
                 creditsHostRef={creditsHostRef}
                 emptyMessage={fields.data?.length ? undefined : "ยังไม่มีแปลงในพื้นที่นี้"}
                 emptyDetail={
-                  fields.data?.length
-                    ? undefined
-                    : permission.canManage
-                      ? "กด “+ เพิ่มแปลง” เพื่อวาดแปลงแรก"
-                      : "เมื่อมีขอบเขตแปลงที่เข้าถึงได้ จะแสดงบนแผนที่"
+                  fields.data?.length || permission.canManage ? undefined : "เมื่อเจ้าของเพิ่มแปลงแล้ว จะเห็นบนแผนที่นี้"
                 }
+                emptyAction={permission.canManage ? (
+                  <Link href={`/farms/new?farm=${farm.data.id}`} className={buttonClassName({})}>วาดแปลงแรก</Link>
+                ) : undefined}
               />
             )}
           </section>
@@ -634,24 +631,10 @@ export default function FarmDetailPage() {
   );
 }
 
-function CenteredState({
-  title,
-  label,
-  href,
-  action
-}: {
-  title?: string;
-  label: string;
-  href?: string;
-  action?: string;
-}) {
+function CenteredState({ label }: { label: string }) {
   return (
     <div className={styles.emptySurface}>
-      <section className={styles.emptyCard} role={title ? "alert" : "status"}>
-        {title ? <h1 className={styles.title}>{title}</h1> : null}
-        <p className={styles.meta}>{label}</p>
-        {href ? <Link href={href} className={buttonClassName({ className: "mt-5" })}>{action ?? "กลับไป"}</Link> : null}
-      </section>
+      <section className={styles.emptyCard} role="status"><p className={styles.meta}>{label}</p></section>
     </div>
   );
 }

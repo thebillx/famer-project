@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 import unittest
 
@@ -26,13 +27,14 @@ def feature(item_id: str, dt: str, cloud: float | None = 20.0) -> dict:
 
 
 class CdseStacClientTests(unittest.IsolatedAsyncioTestCase):
-    def client(self, post_json=None) -> CdseStacClient:
+    def client(self, post_json=None, sleep=asyncio.sleep) -> CdseStacClient:
         return CdseStacClient(
             stac_url="https://stac.dataspace.copernicus.eu/v1/search",
             timeout_seconds=15,
             lookback_days=90,
             max_cloud_cover_percent=80.0,
             post_json=post_json,
+            sleep=sleep,
         )
 
     def test_payload_uses_sentinel_2_collection_persisted_geometry_and_datetime_window(self):
@@ -115,12 +117,46 @@ class CdseStacClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(CdseStacMalformedResponse):
             self.client().select_latest_valid_item({"not_features": []})
 
-    async def test_rate_limit_is_reported_as_unavailable(self):
+    async def test_rate_limit_is_reported_as_unavailable_after_the_retries(self):
+        waits: list[float] = []
+
         async def post_json(_url, _payload, _timeout):
             return 429, {"features": []}
 
+        async def sleep(seconds):
+            waits.append(seconds)
+
         with self.assertRaises(CdseStacRateLimited):
-            await self.client(post_json=post_json).search_latest(GEOMETRY)
+            await self.client(post_json=post_json, sleep=sleep).search_latest(GEOMETRY)
+        self.assertEqual(waits, [1.0, 2.0, 4.0])
+
+    async def test_a_busy_catalog_is_tried_again(self):
+        answers = [429, 200]
+
+        async def post_json(_url, _payload, _timeout):
+            return answers.pop(0), {"features": []}
+
+        async def sleep(_seconds):
+            pass
+
+        result = await self.client(post_json=post_json, sleep=sleep).search_latest(GEOMETRY)
+        self.assertIsNone(result.item)
+        self.assertEqual(answers, [])
+
+    async def test_searches_share_a_few_slots(self):
+        running = most = 0
+
+        async def post_json(_url, _payload, _timeout):
+            nonlocal running, most
+            running += 1
+            most = max(most, running)
+            await asyncio.sleep(0.005)
+            running -= 1
+            return 200, {"features": []}
+
+        # Separate clients, as separate requests have.
+        await asyncio.gather(*(self.client(post_json=post_json).search_latest(GEOMETRY) for _ in range(20)))
+        self.assertEqual(most, 3)
 
     async def test_timeout_is_reported_as_unavailable(self):
         async def post_json(_url, _payload, _timeout):
