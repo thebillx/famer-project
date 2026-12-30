@@ -214,3 +214,15 @@ test("editing a field sends only the name; deleting it stays on the area", async
     { method: "DELETE", path: `/api/v1/fields/${field.id}`, body: null }
   ]);
 });
+
+test("on a phone the save button stays above the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 402, height: 714 });
+  await mockApi(page);
+  await page.goto(`/farms/${farm.id}`);
+  await page.locator('button[aria-controls="field-list"]').click();
+  await page.getByText("ตัวเลือกพื้นที่").click();
+  await page.getByRole("button", { name: "แก้ไขพื้นที่นี้" }).click();
+  const save = await areaBox(page).getByRole("button", { name: "บันทึก" }).boundingBox();
+  // An iPhone 17 leaves 377px above its keyboard, and Safari ignores taps in the lowest strip of that.
+  expect(save!.y + save!.height).toBeLessThan(350);
+});

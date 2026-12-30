@@ -158,10 +158,12 @@ export function RecordSettings({
   }
 
   return (
+    // Near the top on phones: Safari ignores taps in the strip above its keyboard, where a centred
+    // box would put the save button.
     <dialog
       ref={dialogRef}
       aria-label={`แก้ไข${kind}`}
-      className="m-auto w-[min(480px,calc(100vw-24px))] rounded-[24px] border-0 bg-[#fbfbf7] p-6 text-[var(--as-ink)] shadow-[var(--as-shadow-lg)] backdrop:bg-[rgb(9_26_19/0.5)]"
+      className="m-auto max-sm:mt-3 w-[min(480px,calc(100vw-24px))] rounded-[24px] border-0 bg-[#fbfbf7] p-6 text-[var(--as-ink)] shadow-[var(--as-shadow-lg)] backdrop:bg-[rgb(9_26_19/0.5)]"
       onCancel={(event) => {
         // Escape goes through React too, so the page and the dialog never disagree.
         event.preventDefault();

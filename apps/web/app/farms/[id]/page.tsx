@@ -71,6 +71,12 @@ function FieldVerdict({
   const notMeasured = item?.status === "FIRST_OBSERVATION"
     ? { title: "ยังบอกไม่ได้", body: `มีภาพ${latest ? ` ${latest} ` : ""}ภาพเดียว รออีกภาพมาเทียบ` }
     : { title: "ยังบอกไม่ได้", body: "ยังไม่ได้วัดความเขียวของแปลงนี้" };
+  // A field that got greener says so first: the small drop alone would read as bad news.
+  const greener = item?.change_guidance?.code === "INCREASED";
+  const smallDrop = areaRai && share ? `เขียวน้อยลงแค่${share.replace(/^ประมาณ /, " ")}` : null;
+  const clearBody = greener
+    ? `โดยรวมเขียวขึ้น${smallDrop ? ` มีบางส่วน${smallDrop}` : ""}`
+    : smallDrop ?? "ไม่มีส่วนไหนเขียวน้อยลงชัดเจน";
   const copy = {
     attention: {
       title: visitHeadline(extent, places),
@@ -78,7 +84,7 @@ function FieldVerdict({
     },
     visited: { title: "ไปดูแล้ว", body: "ถ้าภาพรอบใหม่เขียวน้อยลงอีก จะบอกให้ไปดูใหม่" },
     // A drop too small to go for is still said: the picture shows it.
-    clear: { title: "ยังไม่ต้องไป", body: `${latest ? `ภาพ ${latest} ${previous ? `เทียบกับ ${previous} ` : ""}` : ""}${areaRai && share ? `เขียวน้อยลงแค่${share.replace(/^ประมาณ /, " ")}` : "ไม่มีส่วนไหนเขียวน้อยลงชัดเจน"}` },
+    clear: { title: "ยังไม่ต้องไป", body: `${latest ? `ภาพ ${latest} ${previous ? `เทียบกับ ${previous} ` : ""}` : ""}${clearBody}` },
     // The server uses this status for more than one reason, so no cause (such as cloud) is named.
     insufficient: item?.status === "AWAITING_CONFIRMATION" ? {
       title: "รอภาพถัดไปยืนยัน",
